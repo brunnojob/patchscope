@@ -8,7 +8,7 @@ It is a deterministic, MIT-licensed tool. It needs no account, model subscriptio
 
 ## Try the sample first
 
-Open [the browser demo](https://brunnojob.github.io/patchscope/) and choose **Explore the example**. No signup is required. The bundled synthetic diff changes four files and produces five prompts: workflow privileges, destructive SQL, removed tests, workflow behavior and dependency reproducibility.
+Open [the browser demo](https://brunnojob.github.io/patchscope/) and choose **Explore the example**. No signup is required. The bundled synthetic diff changes four files and produces four prompts: workflow privileges, destructive SQL, removed tests and dependency reproducibility.
 
 Prefer the terminal? With Node.js 22+ and Git:
 

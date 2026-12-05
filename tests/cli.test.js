@@ -13,7 +13,7 @@ test("CLI reads an actual patch and emits a parseable JSON report", () => {
     ),
   );
   assert.equal(result.summary.files, 4);
-  assert.equal(result.summary.counts.high, 3);
+  assert.equal(result.summary.counts.high, 1);
 });
 test("CLI accepts stdin and fails on malformed patches", () => {
   const patch = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b";
@@ -79,7 +79,7 @@ test("Action writes output paths, summaries and reports without requiring a GitH
     );
     const report = JSON.parse(await readFile(variables["report-json"], "utf8"));
     assert.equal(report.summary.files, 4);
-    assert.equal(variables["high-count"], "3");
+    assert.equal(variables["high-count"], "1");
     assert.equal(variables["suppressed-count"], "0");
     assert.equal(JSON.parse(await readFile(variables["report-sarif"], "utf8")).version, "2.1.0");
     assert.ok(

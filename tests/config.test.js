@@ -19,8 +19,8 @@ test("suppression requires exact rule and path; optional line narrows the match"
   const entry = { rule: "destructive-sql", path: "src/db/migrate.sql", line: 1, reason: " Disposable fixture database; reviewed in issue 42. " };
   const report = analyzeDiff(examples.release, { suppressions: [entry] });
   assert.equal(report.summary.suppressed, 1);
-  assert.equal(report.summary.findings, 4);
-  assert.equal(report.summary.counts.high, 2);
+  assert.equal(report.summary.findings, 3);
+  assert.equal(report.summary.counts.high, 0);
   assert.equal(report.suppressed[0].justification, entry.reason.trim());
   assert.match(toMarkdown(report), /Suppressed prompts/);
   for (const change of [{ path: "migrate.sql" }, { path: "src/db/*.sql" }, { line: 2 }, { rule: "tls" }]) {

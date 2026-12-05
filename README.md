@@ -17,7 +17,7 @@
 
 </div>
 
-![PatchScope review map with five prompts and a file diff](docs/preview.jpg)
+![PatchScope review map with four prompts and a file diff](docs/preview.jpg)
 
 ---
 
@@ -33,7 +33,7 @@ Every prompt explains **what matched, why it matters and what to check next**. T
 
 [Watch the 18-second walkthrough](https://brunnojob.github.io/patchscope/docs/launch/demo.html) · [Download MP4](https://github.com/brunnojob/patchscope/raw/main/docs/launch/patchscope-demo.mp4) · [Follow the practical tutorial](docs/launch/tutorial.md)
 
-Rendered from the actual bundled fixture output. The CI panel illustrates the reporting integration; it is not a GitHub screen recording. [Transcript](docs/launch/transcript.md).
+The archived video predates context-aware priorities (it shows five prompts); the current CLI produces four. Rendered from the actual bundled fixture output at recording time. The CI panel illustrates the reporting integration; it is not a GitHub screen recording. [Transcript](docs/launch/transcript.md).
 
 ## Try it in 30 seconds
 
@@ -41,19 +41,18 @@ Rendered from the actual bundled fixture output. The CI panel illustrates the re
 2. Click **Explore the example**, or paste `git diff --no-ext-diff --no-color HEAD` output.
 3. Filter prompts, inspect changed lines and export a Markdown checklist for your pull request.
 
-The bundled example has **4 changed files and 5 review prompts**. Also try the skipped-test example or a documentation-only patch with no matched rules.
+The bundled example has **4 changed files and 4 review prompts**. Also try the skipped-test example or a documentation-only patch with no matched rules.
 
 ## From patch to review plan
 
 A release patch changes a workflow, drops a SQL table, removes tests and updates a dependency manifest. PatchScope turns those changes into a prioritized checklist:
 
 ```text
-4 files · 5 review prompts
-HIGH    Review this workflow privilege boundary
+4 files · 4 review prompts
 HIGH    Potentially destructive SQL
-HIGH    A test file was removed
-MEDIUM  GitHub Actions behavior changed
+MEDIUM  Review this workflow privilege boundary
 MEDIUM  Check dependency reproducibility
+MEDIUM  A test file was removed
 ```
 
 Each prompt includes its file, a line number when available, the reason it matched and a concrete action. Export the checklist to your PR, then use the diff viewer to inspect the context. Run `npm run demo` to reproduce this example locally.
@@ -72,9 +71,10 @@ Each prompt includes its file, a line number when available, the reason it match
 | Signal | Review prompt |
 | --- | --- |
 | Private-key headers or credential-like literals | Verify values and replace real credentials with secret references |
-| `permissions: write-all` or `pull_request_target` | Review the workflow privilege boundary |
+| `pull_request_target` with a visible PR-head checkout followed by execution, or direct PR input in `run` | High-priority workflow review |
+| Added `permissions: write-all` or `pull_request_target` without execution evidence | Medium-priority context review |
 | `DROP` or `TRUNCATE` SQL | Confirm environment, backups and recovery |
-| Deleted test files | Confirm replacement coverage |
+| Deleted test files | Medium-priority replacement-coverage review; exact complete moves are recorded under suppressed prompts |
 | Skipped or exclusive test markers | Check which tests actually run |
 | Known TLS verification bypass patterns | Restore certificate verification |
 | Dynamic `eval` / `exec` calls | Trace input and execution context |
@@ -83,6 +83,14 @@ Each prompt includes its file, a line number when available, the reason it match
 | Binary changes or large file changes | Make space for a separate review |
 
 These are **heuristics, not a security audit**. A match can be intentional; no matches do not establish safety. Dependency and test prompts describe the patch, not the whole repository. There is no invented risk percentage or claim that the tool understands an entire application.
+
+## Context and alert noise
+
+Workflow privilege prompts sort before other prompts of the same severity. High priority requires a supported visible execution path under `pull_request_target`: PR-head checkout followed by a command/local action in the same job, or direct interpolation of PR input into `run`. A trigger or `write-all` addition alone is medium; ordinary workflow edits are informational. A specific privilege prompt replaces the generic workflow prompt.
+
+The bundled demo only shows the trigger and permission changes, so its workflow prompt is **medium**, not a claim that untrusted code executes. Missing hunks, YAML anchors, reusable workflows, indirect shell/data flows and conditions are not resolved. This is an indentation-based diff heuristic, not a YAML validator or security analyzer. Even a high prompt does not prove exploitation or account for platform execution protections. See [GitHub's guidance](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target).
+
+Unchanged Git renames do not count as deleted tests. For delete/add moves, the complete deleted content must reappear exactly in a new test file in the same patch, with one replacement per deletion. Such prompts remain traceable under **Suppressed prompts** in Markdown, JSON and SARIF. Matching assertion names alone, partial matches, changed setup, changed literals and disabled tests do not establish equivalence; their deletion warnings remain. This deliberately conservative check does not prove test discovery or import resolution after a move.
 
 ## Browser workspace
 
