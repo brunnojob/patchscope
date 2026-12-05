@@ -7,9 +7,8 @@ const patch = (path, body) =>
 test("release example reports workflow privileges, destructive SQL, removed tests and manifest context", () => {
   const report = analyzeDiff(examples.release);
   assert.equal(report.summary.files, 4);
-  assert.equal(report.summary.counts.high, 3);
+  assert.equal(report.summary.counts.high, 1);
   for (const rule of [
-    "workflow",
     "workflow-privilege",
     "destructive-sql",
     "deleted-tests",

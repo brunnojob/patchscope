@@ -4,28 +4,18 @@
     "files": 4,
     "additions": 5,
     "deletions": 5,
-    "findings": 5,
+    "findings": 4,
     "suppressed": 0,
     "level": "high",
     "counts": {
-      "high": 3,
-      "medium": 2,
+      "high": 1,
+      "medium": 3,
       "info": 0
     }
   },
   "findings": [
     {
       "id": "finding-2",
-      "rule": "workflow-privilege",
-      "severity": "high",
-      "path": ".github/workflows/deploy.yml",
-      "line": 3,
-      "title": "Review this workflow privilege boundary",
-      "reason": "An added line uses broad write permissions or pull_request_target.",
-      "action": "Use the minimum token permissions and keep untrusted code away from privileged execution."
-    },
-    {
-      "id": "finding-3",
       "rule": "destructive-sql",
       "severity": "high",
       "path": "src/db/migrate.sql",
@@ -35,34 +25,34 @@
       "action": "Confirm target environment, backups, migration sequencing and a recovery plan."
     },
     {
-      "id": "finding-4",
-      "rule": "deleted-tests",
-      "severity": "high",
-      "path": "tests/session.test.js",
-      "line": null,
-      "title": "A test file was removed",
-      "reason": "Removing tests can hide a regression or reduce coverage.",
-      "action": "Check whether equivalent tests were moved or replaced."
-    },
-    {
       "id": "finding-1",
-      "rule": "workflow",
+      "rule": "workflow-privilege",
       "severity": "medium",
       "path": ".github/workflows/deploy.yml",
-      "line": null,
-      "title": "GitHub Actions behavior changed",
-      "reason": "Workflow changes can alter what executes and which credentials it receives.",
-      "action": "Review triggers, permissions, action pinning and handling of untrusted pull requests."
+      "line": 3,
+      "title": "Review this workflow privilege boundary",
+      "reason": "The patch adds pull_request_target or write-all, but does not show a supported untrusted-code execution path. Missing context does not establish safety.",
+      "action": "Inspect the complete workflow, checkout refs, executed code and token permissions before approving."
     },
     {
-      "id": "finding-5",
+      "id": "finding-4",
       "rule": "lockfile",
       "severity": "medium",
       "path": "package.json",
       "line": null,
       "title": "Check dependency reproducibility",
       "reason": "A dependency manifest changed, but this patch contains no compatible lockfile kept or added in the same directory. Workspace lockfiles may live at an ancestor directory, and some ecosystems do not require one.",
-      "action": "Confirm the project\u2019s dependency or workspace policy and regenerate the appropriate lockfile if applicable."
+      "action": "Confirm the project’s dependency or workspace policy and regenerate the appropriate lockfile if applicable."
+    },
+    {
+      "id": "finding-3",
+      "rule": "deleted-tests",
+      "severity": "medium",
+      "path": "tests/session.test.js",
+      "line": null,
+      "title": "A test file was removed",
+      "reason": "Removing tests can hide a regression or reduce coverage.",
+      "action": "Check whether equivalent tests were moved or replaced."
     }
   ],
   "suppressed": [],

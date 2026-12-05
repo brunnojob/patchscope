@@ -1,3 +1,4 @@
+import { isTest, movedTestFiles, workflowReview } from "./review-context.js";
 import { validateConfig, configureFindings } from "./config.js";
 export const limits = Object.freeze({
   bytes: 2_000_000,
@@ -154,10 +155,6 @@ export function parseDiff(input) {
       : [],
   };
 }
-const isTest = (path) =>
-  /(^|\/)(__tests__|tests?|specs?)(\/|$)|(^|\/)(test_[^/]+|[^/]+(?:\.test|\.spec|_test)\.[^/]+)$/i.test(
-    path,
-  );
 const isManifest = (path) =>
   /(^|\/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|go\.mod|Cargo\.toml|pom\.xml|Gemfile)$/i.test(
     path,
@@ -176,6 +173,7 @@ export function analyzeDiff(input, options = {}) {
   const config = validateConfig(options);
   const parsed = parseDiff(input),
     findings = [];
+  const movedTests = movedTestFiles(parsed.files);
   const emit = (rule, severity, file, line, title, reason, action) =>
     findings.push({
       id: `finding-${findings.length + 1}`,
@@ -202,7 +200,7 @@ export function analyzeDiff(input, options = {}) {
     if (file.status === "deleted" && isTest(file.path))
       emit(
         "deleted-tests",
-        "high",
+        "medium",
         file,
         null,
         "A test file was removed",
@@ -233,16 +231,9 @@ export function analyzeDiff(input, options = {}) {
         "At least 400 added or removed lines increase the review surface.",
         "Separate mechanical changes from behavior changes, or review the file in smaller passes.",
       );
-    if (/^\.github\/workflows\//.test(file.path) && file.additions)
-      emit(
-        "workflow",
-        "medium",
-        file,
-        null,
-        "GitHub Actions behavior changed",
-        "Workflow changes can alter what executes and which credentials it receives.",
-        "Review triggers, permissions, action pinning and handling of untrusted pull requests.",
-      );
+    const workflow = workflowReview(file);
+    if (workflow) emit(workflow.rule, workflow.severity, file, workflow.line,
+      workflow.title, workflow.reason, workflow.action);
     const seen = new Set();
     for (const line of additions) {
       const text = line.text;
@@ -300,17 +291,6 @@ export function analyzeDiff(input, options = {}) {
           "Test execution scope changed",
           "An added skip or exclusive-test marker can change which tests run.",
           "Remove temporary focus markers and explain any intentional skips.",
-        );
-      if (
-        /^\s*permissions\s*:\s*write-all\b/.test(text) ||
-        /^\s*pull_request_target\s*:/.test(text)
-      )
-        addOnce(
-          "workflow-privilege",
-          "high",
-          "Review this workflow privilege boundary",
-          "An added line uses broad write permissions or pull_request_target.",
-          "Use the minimum token permissions and keep untrusted code away from privileged execution.",
         );
       if (
         /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/.test(
@@ -377,10 +357,18 @@ export function analyzeDiff(input, options = {}) {
       "Run the relevant suite and add a regression test when behavior changes.",
     );
   const order = { high: 0, medium: 1, info: 2 };
-  const { active, suppressed } = configureFindings(findings, config);
+  const { active: configured, suppressed } = configureFindings(findings, config);
+  const active = configured.filter((finding) => {
+    const destination = finding.rule === "deleted-tests" && movedTests.get(finding.path);
+    if (!destination) return true;
+    suppressed.push({ ...finding, justification: `Complete deleted test content reappears unchanged in added test file ${destination}. Verify test discovery and imports after the move.` });
+    return false;
+  });
   active.sort(
     (a, b) =>
-      order[a.severity] - order[b.severity] || a.path.localeCompare(b.path),
+      order[a.severity] - order[b.severity] ||
+      Number(b.rule === "workflow-privilege") - Number(a.rule === "workflow-privilege") ||
+      a.path.localeCompare(b.path),
   );
   const counts = { high: 0, medium: 0, info: 0 };
   for (const finding of active) counts[finding.severity]++;
