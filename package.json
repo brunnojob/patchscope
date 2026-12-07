@@ -1,16 +1,59 @@
 {
   "name": "patchscope",
-  "version": "2.0.1",
-  "private": true,
+  "version": "2.1.0",
+  "description": "Review Git diffs for breaking changes, secrets, and regression risks.",
+  "license": "MIT",
   "type": "module",
-  "description": "Local-first Git diff triage for humans. Browser, CLI and GitHub Actions.",
-  "scripts": {
-    "dev": "node scripts/serve.mjs",
-    "check": "node scripts/check.mjs",
-    "test": "node --test",
-    "demo": "node scripts/cli.mjs docs/example.diff --format markdown"
+  "bin": {
+    "patchscope": "scripts/cli.mjs"
   },
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "scripts/cli*.mjs",
+    "scripts/config.mjs",
+    "src/index.js",
+    "src/index.d.ts",
+    "src/engine.js",
+    "src/config.js",
+    "src/review-context.js",
+    "src/change-risk.js",
+    "src/sarif.js"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brunnojob/patchscope.git"
+  },
+  "homepage": "https://github.com/brunnojob/patchscope#readme",
+  "bugs": "https://github.com/brunnojob/patchscope/issues",
+  "keywords": [
+    "git",
+    "diff",
+    "code-review",
+    "cli",
+    "sarif",
+    "secrets"
+  ],
   "engines": {
     "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "npm run check",
+    "check": "node scripts/check.mjs",
+    "test": "node --test",
+    "prepublishOnly": "npm run build && npm test",
+    "dev": "node scripts/serve.mjs",
+    "demo": "node scripts/cli.mjs docs/example.diff --markdown",
+    "test:package": "node scripts/check-package.mjs"
   }
 }

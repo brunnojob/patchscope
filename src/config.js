@@ -2,6 +2,7 @@ export const ruleIds = Object.freeze([
   "binary", "deleted-tests", "environment", "large-file", "workflow",
   "private-key", "credential", "destructive-sql", "test-scope",
   "workflow-privilege", "tls", "dynamic-code", "lockfile", "test-coverage",
+  "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema",
 ]);
 
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);

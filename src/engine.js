@@ -1,33 +1,40 @@
 import { isTest, movedTestFiles, workflowReview } from "./review-context.js";
 import { validateConfig, configureFindings } from "./config.js";
+import { branchPoints, breakingChanges, criticalPath, moduleFor, secretRule, severityRank } from "./change-risk.js";
 export const limits = Object.freeze({
   bytes: 2_000_000,
   files: 500,
   lines: 60000,
 });
 function pathName(raw, stripPrefix = true) {
-  let value = raw.trim();
+  let value = raw;
   if (value.startsWith('"')) {
     const end = value.lastIndexOf('"');
     value = value
       .slice(1, end > 0 ? end : undefined)
-      .replace(/(?:\\[0-7]{3})+/g, (sequence) =>
-        new TextDecoder().decode(
+      .replace(/((?:\\[0-7]{3})+)|\\(.)/g, (_, sequence, char) => sequence
+        ? new TextDecoder().decode(
           Uint8Array.from(sequence.match(/[0-7]{3}/g), (oct) =>
             parseInt(oct, 8),
           ),
-        ),
-      )
-      .replace(
-        /\\([\\"nt])/g,
-        (_, char) => ({ n: "\n", t: "\t" })[char] || char,
-      );
+        ) : ({ a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" })[char] || char);
   } else value = value.split("\t")[0];
   if (value === "/dev/null") return null;
   return (stripPrefix ? value.replace(/^[ab]\//, "") : value).replace(
     /[\r\n\x00-\x1f]/g,
     " ",
   );
+}
+function gitPath(header) {
+  // Git leaves spaces unquoted in some headers. Mode-only and binary changes
+  // may have no ---/+++ lines, so recover the repeated path from the header.
+  if (header.startsWith("a/")) {
+    const half = (header.length - 1) / 2;
+    if (header.slice(half, half + 3) === " b/" && header.slice(2, half) === header.slice(half + 3))
+      return pathName(header.slice(half + 1));
+  }
+  const names = header.match(/"(?:\\.|[^"\\])*"|\S+/g) || [];
+  return pathName(names[1] || names[0] || "untitled");
 }
 export function parseDiff(input) {
   if (typeof input !== "string" || !input.trim())
@@ -65,8 +72,7 @@ export function parseDiff(input) {
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
     if (line.startsWith("diff --git ")) {
-      const names = line.slice(11).match(/"(?:\\.|[^"\\])*"|\S+/g) || [];
-      start(pathName(names[1] || names[0] || "untitled"));
+      start(gitPath(line.slice(11)));
       continue;
     }
     if (
@@ -137,6 +143,11 @@ export function parseDiff(input) {
     }
     if (line.startsWith("rename to "))
       current.path = pathName(line.slice(10), false);
+    if (line.startsWith("copy from ")) {
+      current.previousPath = pathName(line.slice(10), false);
+      current.status = "copied";
+    }
+    if (line.startsWith("copy to ")) current.path = pathName(line.slice(8), false);
     if (/^(Binary files |GIT binary patch)/.test(line)) current.binary = true;
   }
   if (!files.length)
@@ -169,10 +180,17 @@ const lockfilesFor = (path) => {
   return [];
 };
 const directory = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
-export function analyzeDiff(input, options = {}) {
+const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const breakingRules = {
+  signature: ["A public callable may break callers", "A visible public declaration was removed or its signature changed.", "Check existing callers and preserve compatibility or document the migration."],
+  route: ["A public route may break clients", "A visible HTTP method or path was removed or replaced.", "Check consumers and document or phase in the route change."],
+  schema: ["A schema change may break clients", "A visible schema type, field, or constraint was removed or changed.", "Check compatibility with existing clients and stored data before release."],
+};
+
+export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
   const config = validateConfig(options);
-  const parsed = parseDiff(input),
-    findings = [];
+  const parsed = allowEmpty && input === "" ? { files: [], warnings: [] } : parseDiff(input);
+  const findings = [];
   const movedTests = movedTestFiles(parsed.files);
   const emit = (rule, severity, file, line, title, reason, action) =>
     findings.push({
@@ -187,6 +205,21 @@ export function analyzeDiff(input, options = {}) {
     });
   for (const file of parsed.files) {
     const additions = file.lines.filter((line) => line.kind === "add");
+    file.module = moduleFor(file.path);
+    file.critical = criticalPath(file.path) || Boolean(file.previousPath && criticalPath(file.previousPath));
+    file.branchPoints = branchPoints(file);
+    const workflow = workflowReview(file);
+    if (file.critical && !workflow)
+      emit("critical-file", "medium", file, null,
+        "A critical path changed", "The path matches an authentication, permissions, data, or deployment rule.",
+        "Review with the owning team and exercise the affected behavior before merging.");
+    if (!isTest(file.path) && file.branchPoints.added - file.branchPoints.removed >= 5)
+      emit("branch-complexity", "medium", file, null,
+        "Branching increased in the changed code", "The diff adds at least five net branch points to one source file.",
+        "Review the new decision paths and cover boundary cases with tests.");
+    for (const [kind, evidence] of Object.entries(breakingChanges(file))) {
+      if (evidence) emit(`breaking-${kind}`, "high", file, evidence.line, ...breakingRules[kind]);
+    }
     if (file.binary)
       emit(
         "binary",
@@ -231,19 +264,18 @@ export function analyzeDiff(input, options = {}) {
         "At least 400 added or removed lines increase the review surface.",
         "Separate mechanical changes from behavior changes, or review the file in smaller passes.",
       );
-    const workflow = workflowReview(file);
     if (workflow) emit(workflow.rule, workflow.severity, file, workflow.line,
       workflow.title, workflow.reason, workflow.action);
     const seen = new Set();
     for (const line of additions) {
       const text = line.text;
-      if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
       const addOnce = (rule, severity, title, reason, action) => {
         if (seen.has(rule)) return;
         seen.add(rule);
         emit(rule, severity, file, line.new, title, reason, action);
       };
-      if (/-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/.test(text))
+      const secret = secretRule(text, file.path);
+      if (secret === "private-key")
         addOnce(
           "private-key",
           "high",
@@ -251,23 +283,15 @@ export function analyzeDiff(input, options = {}) {
           "An added line matches a private-key header. The value is omitted from reports.",
           "Verify the source. If a real key was exposed, remove it and rotate it through your provider.",
         );
-      const credential =
-        /\b(?:api[_-]?key|secret|token|password)\b["']?\s*[:=]\s*["']([^"'\s]{16,})["']/i.exec(
-          text,
-        );
-      if (
-        credential &&
-        !/example|sample|placeholder|changeme|your[_-]|^x+$|^0+$|^test/i.test(
-          credential[1],
-        )
-      )
+      if (secret === "credential")
         addOnce(
           "credential",
           "high",
-          "A credential-like assignment was added",
-          "A named credential field contains a long literal. This heuristic cannot establish whether it is a real secret.",
+          "A possible credential was added",
+          "An added line matches a credential format or a long literal in a named credential field. The value is omitted from reports.",
           "Replace real credentials with a secret reference. Verify and rotate any exposed value.",
         );
+      if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
       if (
         /\b(?:drop\s+(?:table|database|schema)|truncate\s+(?:table\s+)?[a-z_])/i.test(
           text,
@@ -356,7 +380,6 @@ export function analyzeDiff(input, options = {}) {
       "Source code changed, but this patch contains no changed test files. Existing tests may already cover it.",
       "Run the relevant suite and add a regression test when behavior changes.",
     );
-  const order = { high: 0, medium: 1, info: 2 };
   const { active: configured, suppressed } = configureFindings(findings, config);
   const active = configured.filter((finding) => {
     const destination = finding.rule === "deleted-tests" && movedTests.get(finding.path);
@@ -366,13 +389,30 @@ export function analyzeDiff(input, options = {}) {
   });
   active.sort(
     (a, b) =>
-      order[a.severity] - order[b.severity] ||
+      severityRank[b.severity] - severityRank[a.severity] ||
       Number(b.rule === "workflow-privilege") - Number(a.rule === "workflow-privilege") ||
-      a.path.localeCompare(b.path),
+      compareText(a.path, b.path),
   );
   const counts = { high: 0, medium: 0, info: 0 };
   for (const finding of active) counts[finding.severity]++;
-  const files = parsed.files.map(({ lines, ...file }) => file);
+  const fileLevels = new Map();
+  for (const finding of active) {
+    if (!fileLevels.has(finding.path)) fileLevels.set(finding.path, finding.severity);
+  }
+  const modules = new Map();
+  const files = parsed.files.map(({ lines, ...file }) => {
+    file.level = fileLevels.get(file.path) ?? "clear";
+    if (!modules.has(file.module)) modules.set(file.module, {
+      name: file.module, files: 0, additions: 0, deletions: 0, criticalFiles: 0, level: "clear",
+    });
+    const module = modules.get(file.module);
+    module.files++;
+    module.additions += file.additions;
+    module.deletions += file.deletions;
+    module.criticalFiles += Number(file.critical);
+    if (severityRank[file.level] > severityRank[module.level]) module.level = file.level;
+    return file;
+  });
   return {
     version: 1,
     summary: {
@@ -381,6 +421,7 @@ export function analyzeDiff(input, options = {}) {
       deletions: files.reduce((s, f) => s + f.deletions, 0),
       findings: active.length,
       suppressed: suppressed.length,
+      criticalFiles: files.filter((file) => file.critical).length,
       level: counts.high
         ? "high"
         : counts.medium
@@ -397,6 +438,7 @@ export function analyzeDiff(input, options = {}) {
       severityOverrides: Object.fromEntries(Object.entries(config.rules).filter(([, value]) => value !== "off")),
     },
     files,
+    modules: [...modules.values()].sort((a, b) => severityRank[b.level] - severityRank[a.level] || compareText(a.name, b.name)),
     warnings: parsed.warnings,
     scope:
       "Heuristic diff triage. Not a security audit or proof that a change is safe.",
@@ -413,6 +455,13 @@ export function toMarkdown(report) {
     "",
     `**${summary.files} files · +${summary.additions} / -${summary.deletions} · ${summary.findings} review prompts**`,
     "",
+    ...(report.modules?.length ? [
+      "## Changed modules", "",
+      "| Module | Files | Added | Removed | Critical | Risk |",
+      "| --- | ---: | ---: | ---: | ---: | --- |",
+      ...report.modules.map((m) => `| ${markdown(m.name)} | ${m.files} | ${m.additions} | ${m.deletions} | ${m.criticalFiles} | ${m.level.toUpperCase()} |`),
+      "",
+    ] : []),
     report.scope,
     "",
     ...(report.configuration?.disabledRules.length ? [

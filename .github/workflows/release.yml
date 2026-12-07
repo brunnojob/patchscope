@@ -1,0 +1,103 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      prerelease: ${{ steps.publish.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Publish the version matching the tag
+        id: publish
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          version=$(node -p "require('./package.json').version")
+          test "$RELEASE_TAG" = "v$version" || { echo "Tag must match package.json ($version)." >&2; exit 1; }
+          channel=latest
+          prerelease=false
+          if [[ "$version" == *-* ]]; then
+            channel=next
+            prerelease=true
+          fi
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          pack=$(npm pack --json)
+          tarball=$(jq -er '.[0].filename' <<< "$pack")
+          local_integrity=$(jq -er '.[0].integrity' <<< "$pack")
+          if existing=$(npm view "patchscope@$version" dist.integrity --json 2>"$RUNNER_TEMP/npm-view.err"); then
+            if [[ -n "$existing" ]]; then
+              if [[ "$(jq -er . <<< "$existing")" != "$local_integrity" ]]; then
+                # npm preserves permission bits, so the bootstrap archive can differ across platforms.
+                published=$(npm pack "patchscope@$version" --json --pack-destination "$RUNNER_TEMP")
+                published_tarball=$(jq -er '.[0].filename' <<< "$published")
+                python3 - "$tarball" "$RUNNER_TEMP/$published_tarball" <<'PY'
+          import hashlib
+          import sys
+          import tarfile
+
+          def contents(path):
+              with tarfile.open(path, "r:gz") as archive:
+                  return sorted(
+                      (member.name, member.type, hashlib.file_digest(archive.extractfile(member), "sha256").hexdigest())
+                      for member in archive if not member.isdir()
+                  )
+
+          if contents(sys.argv[1]) != contents(sys.argv[2]):
+              sys.exit("npm already has this version with different contents.")
+          PY
+              fi
+              echo "The verified package is already published."
+              exit 0
+            fi
+          elif ! grep -q 'E404' "$RUNNER_TEMP/npm-view.err"; then
+            cat "$RUNNER_TEMP/npm-view.err" >&2
+            exit 1
+          fi
+          npm publish "./$tarball" --access public --tag "$channel"
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.ref_name }}
+      PRERELEASE: ${{ needs.publish.outputs.prerelease }}
+    steps:
+      - name: Create the GitHub release
+        shell: bash
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes)
+          if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" "${args[@]}"
