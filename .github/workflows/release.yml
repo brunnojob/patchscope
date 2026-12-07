@@ -49,13 +49,30 @@ jobs:
           fi
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           pack=$(npm pack --json)
+          tarball=$(jq -er '.[0].filename' <<< "$pack")
           local_integrity=$(jq -er '.[0].integrity' <<< "$pack")
           if existing=$(npm view "patchscope@$version" dist.integrity --json 2>"$RUNNER_TEMP/npm-view.err"); then
             if [[ -n "$existing" ]]; then
-              test "$(jq -er . <<< "$existing")" = "$local_integrity" || {
-                echo "npm already has this version with different contents." >&2
-                exit 1
-              }
+              if [[ "$(jq -er . <<< "$existing")" != "$local_integrity" ]]; then
+                # npm preserves permission bits, so the bootstrap archive can differ across platforms.
+                published=$(npm pack "patchscope@$version" --json --pack-destination "$RUNNER_TEMP")
+                published_tarball=$(jq -er '.[0].filename' <<< "$published")
+                python3 - "$tarball" "$RUNNER_TEMP/$published_tarball" <<'PY'
+          import hashlib
+          import sys
+          import tarfile
+
+          def contents(path):
+              with tarfile.open(path, "r:gz") as archive:
+                  return sorted(
+                      (member.name, member.type, hashlib.file_digest(archive.extractfile(member), "sha256").hexdigest())
+                      for member in archive if not member.isdir()
+                  )
+
+          if contents(sys.argv[1]) != contents(sys.argv[2]):
+              sys.exit("npm already has this version with different contents.")
+          PY
+              fi
               echo "The verified package is already published."
               exit 0
             fi
@@ -63,7 +80,6 @@ jobs:
             cat "$RUNNER_TEMP/npm-view.err" >&2
             exit 1
           fi
-          tarball=$(jq -er '.[0].filename' <<< "$pack")
           npm publish "./$tarball" --access public --tag "$channel"
 
   github-release:

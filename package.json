@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "patchscope": "./scripts/cli.mjs"
+    "patchscope": "scripts/cli.mjs"
   },
   "main": "./src/index.js",
   "types": "./src/index.d.ts",
