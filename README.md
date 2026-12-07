@@ -55,7 +55,7 @@ MEDIUM  Check dependency reproducibility
 MEDIUM  A test file was removed
 ```
 
-Each prompt includes its file, a line number when available, the reason it matched and a concrete action. Export the checklist to your PR, then use the diff viewer to inspect the context. Run `npm run demo` to reproduce this example locally.
+Each prompt includes its file, a line number when available, the reason it matched and a concrete action. Select the file path on a prompt to jump to its highlighted line. Prompts for an entire file open the diff without highlighting a line. Export the checklist to your PR or run `npm run demo` to reproduce this example locally.
 
 ## Choose your workflow
 
