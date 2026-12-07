@@ -21,24 +21,40 @@ function sizeLabel() {
   $("inputSize").textContent =
     `${$("patch").value.length.toLocaleString("en")} characters · up to 2 MB`;
 }
-function inspectFile(index) {
+const previewLimit = 1500;
+
+function inspectFile(index, finding) {
   const file = patchFiles[index];
   if (!file) return;
   $("filePicker").value = String(index);
-  $("diff").innerHTML = file.binary
+  const diff = $("diff");
+  // All current line-level findings use new-file coordinates.
+  const targetIndex = finding?.line == null
+    ? -1
+    : file.lines.findIndex((line) => line.new === finding.line);
+  const firstLine = targetIndex < previewLimit
+    ? 0
+    : Math.min(targetIndex - 20, file.lines.length - previewLimit);
+  const lastLine = Math.min(firstLine + previewLimit, file.lines.length);
+  diff.innerHTML = file.binary
     ? '<div class="empty-state">Binary content is not available in this patch.</div>'
     : file.lines.length
-      ? file.lines
-          .slice(0, 1500)
-          .map(
-            (line) =>
-              `<div class="diff-line ${line.kind}"><span>${line.old ?? ""}</span><span>${line.new ?? ""}</span><b>${line.kind === "add" ? "+" : line.kind === "remove" ? "−" : " "}</b><code>${esc(line.text)}</code></div>`,
-          )
-          .join("") +
-        (file.lines.length > 1500
-          ? '<div class="empty-state">Preview limited to 1,500 lines. All supported lines were analyzed.</div>'
+      ? file.lines.slice(firstLine, lastLine).map((line, offset) => {
+          const target = firstLine + offset === targetIndex;
+          return `<div class="diff-line ${line.kind}${target ? " is-target" : ""}"${target ? ' tabindex="-1"' : ""}><span>${line.old ?? ""}</span><span>${line.new ?? ""}</span><b>${line.kind === "add" ? "+" : line.kind === "remove" ? "−" : " "}</b><code>${esc(line.text)}</code></div>`;
+        }).join("") + (file.lines.length > previewLimit
+          ? `<div class="empty-state">Showing diff rows ${firstLine + 1}–${lastLine} of ${file.lines.length}. All supported lines were analyzed.</div>`
           : "")
       : '<div class="empty-state">No readable hunks for this file.</div>';
+  diff.scrollTop = 0;
+  diff.scrollLeft = 0;
+  if (!finding) return;
+  const target = diff.querySelector(".is-target");
+  (target ?? diff).focus({ preventScroll: true });
+  (target ?? diff).scrollIntoView({ block: "nearest", inline: "nearest" });
+  notify(target
+    ? `Showing ${file.path}, new line ${finding.line}.`
+    : `Showing ${file.path}. No exact diff line is available for this prompt.`);
 }
 function renderFindings() {
   if (!report) return;
@@ -49,7 +65,7 @@ function renderFindings() {
     ? findings
         .map(
           (f) =>
-            `<article class="finding"><div class="finding-top"><span class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button data-path="${esc(f.path)}" class="path-button">${esc(f.path)}${f.line ? `:${f.line}` : ""} ↗</button></div><h4>${esc(f.title)}</h4><p>${esc(f.reason)}</p><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label></article>`,
+            `<article class="finding"><div class="finding-top"><span class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} ↗</button></div><h4>${esc(f.title)}</h4><p>${esc(f.reason)}</p><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label></article>`,
         )
         .join("")
     : `<div class="empty-state"><strong>${report.findings.length ? "No signals in this filter." : "A focused patch. No heuristic flags."}</strong><p>${report.findings.length ? "Choose another severity to see more prompts." : "Review the change and run the relevant tests as usual."}</p></div>`;
@@ -118,8 +134,12 @@ document
 $("filter").onchange = renderFindings;
 $("filePicker").onchange = () => inspectFile(Number($("filePicker").value));
 $("findings").onclick = (event) => {
-  const path = event.target.closest("[data-path]")?.dataset.path;
-  if (path) inspectFile(patchFiles.findIndex((file) => file.path === path));
+  const id = event.target.closest("[data-finding]")?.dataset.finding;
+  const finding = report?.findings.find((item) => item.id === id);
+  if (finding) {
+    const index = patchFiles.findIndex((file) => file.path === finding.path);
+    inspectFile(index, finding);
+  }
 };
 $("clear").onclick = () => {
   $("patch").value = "";

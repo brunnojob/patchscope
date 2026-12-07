@@ -800,6 +800,16 @@ h1 em {
 .diff-line.hunk code {
   color: #9984b3;
 }
+.diff-line.is-target {
+  background: #eee6ff;
+  outline: 2px solid #6741b5;
+  outline-offset: -2px;
+}
+.diff-line.is-target > span,
+.diff-line.is-target > b,
+.diff-line.is-target > code {
+  color: #402969;
+}
 .empty-state {
   padding: 28px 20px;
   font-size: 12px;
