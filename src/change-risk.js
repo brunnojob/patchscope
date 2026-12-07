@@ -1,0 +1,188 @@
+import { isTest } from "./review-context.js";
+
+const codeFile = /\.(?:[cm]?[jt]sx?|py|go|rs|java|rb|cs|php)$/i;
+const comment = /^\s*(?:#|\/\/|\/?\*)/;
+const literal = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|(?:\/\/|#).*$/g;
+const branch = /\b(?:if|elif|else\s+if|for|while|case|catch|except)\b|&&|\|\||\?\?/g;
+
+export const severityRank = Object.freeze({ clear: 0, info: 1, medium: 2, high: 3 });
+
+export function moduleFor(path) {
+  const parts = path.split("/");
+  if (parts.length === 1) return ".";
+  const workspace = /^(?:apps|packages|services|libs|crates)$/.test(parts[0]);
+  return parts.slice(0, workspace && parts.length > 2 ? 2 : 1).join("/");
+}
+
+export function criticalPath(path) {
+  if (isTest(path) || /^(?:docs|examples)\//i.test(path) || /\.md$/i.test(path)) return false;
+  return /^\.github\/workflows\/|(?:^|\/)(?:auth|authentication|authorization|permissions|security|billing|payments|migrations|deploy|deployment|infra|terraform|k8s)(?:\/|[._-]|$)|(?:^|\/)(?:CODEOWNERS|Dockerfile(?:\.[^/]+)?|middleware\.[^/]+)$/i.test(path);
+}
+
+const providerToken = /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{35})\b/;
+const namedSecret = /(?<![\w.-])[\w.-]*(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret|token|password)\b["']?\s*[:=]\s*(?:"([^"\s]{16,})"|'([^'\s]{16,})'|([\w/+.-]{16,})(?=\s*(?:[#;,}]|$)))/i;
+const placeholder = /example|sample|placeholder|changeme|your[_-]|^x+$|^0+$|^test/i;
+
+export function secretRule(text, path) {
+  if (/-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----/.test(text))
+    return "private-key";
+  if (providerToken.test(text) || /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s/]+:[^@\s/]+@/i.test(text))
+    return "credential";
+  const match = namedSecret.exec(text);
+  if (match?.[3] && !/(?:^|\/)\.env(?:\.[^/]+)?$|\.(?:ya?ml|toml|ini|cfg|conf|properties)$/i.test(path)) return null;
+  const value = match?.slice(1).find(Boolean);
+  return value && !placeholder.test(value) ? "credential" : null;
+}
+
+export function branchPoints(file) {
+  const count = { added: 0, removed: 0 };
+  if (file.binary || !codeFile.test(file.path)) return count;
+  const operators = /\.py$/i.test(file.path) ? /\b(?:and|or)\b/g : null;
+  for (const line of file.lines) {
+    if ((line.kind !== "add" && line.kind !== "remove") || comment.test(line.text)) continue;
+    const code = line.text.replace(literal, " ");
+    const points = (code.match(branch)?.length ?? 0) + (operators ? code.match(operators)?.length ?? 0 : 0);
+    count[line.kind === "add" ? "added" : "removed"] += points;
+  }
+  return count;
+}
+
+const normalize = (text) => text.trim().replace(/\s+/g, " ");
+const jsFunction = /^\s*export\s+(?:default\s+)?(?:async\s+)?function\s*\*?\s+(\w+)\s*\(([^()]*)\)\s*(?::\s*([^={]+))?/;
+const jsArrow = /^\s*export\s+(?:const|let)\s+(\w+)\s*=\s*(?:async\s*)?\(([^()]*)\)\s*(?::\s*([^=]+))?=>/;
+const pyFunction = /^(?:async\s+)?def\s+([a-zA-Z]\w*)\s*\(([^()]*)\)\s*(?:->\s*([^:]+))?:/;
+const jsRoute = /^\s*(?:app|api|router|server)\s*\.\s*(get|post|put|patch|delete|head|options|all)\s*\(\s*(['"])(\/[^'"]*)\2/i;
+const pyRoute = /^\s*@\w+\.(get|post|put|patch|delete|head|options|route)\(\s*(['"])(\/[^'"]*)\2/;
+const graphType = /^\s*(?:extend\s+)?(type|input|interface|enum)\s+(\w+)[^{]*\{/;
+const graphField = /^\s*(\w+)\s*(\([^()]*\))?\s*:\s*([[!\]\w]+)/;
+const yamlKey = /^(\s*)(?:"([^"]+)"|'([^']+)'|([/\w{}.-]+))\s*:\s*(.*)$/;
+const apiMethod = /^(?:get|post|put|patch|delete|head|options|trace)$/i;
+
+function callable(text, isPython) {
+  const match = isPython ? pyFunction.exec(text) : jsFunction.exec(text) ?? jsArrow.exec(text);
+  if (!match) return null;
+  const params = match[2].trim();
+  // Nested types and defaults require a parser. Keep their presence without guessing compatibility.
+  const parts = /[<{\["']/.test(params) ? null : params.split(",").map(normalize).filter(Boolean);
+  return { key: match[1], params: parts, isPython, returns: normalize(match[3] ?? "").replace(/\s*;$/, "") };
+}
+
+function signatureChanged(old, next) {
+  if (old.returns && next.returns && old.returns !== next.returns) return true;
+  if (!old.params || !next.params) return false;
+  const compatible = (before, after) => {
+    const split = (parameter) => {
+      const declaration = normalize(parameter.split("=")[0]).replace(/\?/, "");
+      if (old.isPython) return declaration;
+      // JavaScript and TypeScript call sites pass arguments positionally.
+      return declaration.replace(/^(\.\.\.)?\w+\s*:?\s*/, "$1");
+    };
+    // Default values and optional markers do not change an existing positional parameter's type.
+    return split(before) === split(after) &&
+      (!/[?=]/.test(before) || /[?=]/.test(after));
+  };
+  return old.params.length > next.params.length ||
+    old.params.some((parameter, index) => !compatible(parameter, next.params[index])) ||
+    next.params.slice(old.params.length).some((parameter) => !/[?=]|^\.\.\.|^\*/.test(parameter));
+}
+
+function compare(before, after, changed) {
+  for (const [key, old] of before) {
+    const next = after.get(key);
+    if (old.changed && !old.required && (!next || changed(old, next))) return { line: next?.line ?? null };
+  }
+  return null;
+}
+
+function publicSurface(file, options, side) {
+  const surfaces = { signatures: new Map(), routes: new Map(), schemas: new Map() };
+  let graphParent = null;
+  const yamlParents = [];
+  const put = (map, key, line, shape = {}) => map.set(key, {
+    ...shape, changed: line.kind !== "context", line: line.new,
+  });
+  for (const line of file.lines) {
+    if (line.kind === "hunk") {
+      const context = line.text.split(" @@")[1] ?? "";
+      graphParent = options.graph ? graphType.exec(context) : null;
+      yamlParents.length = 0;
+      continue;
+    }
+    if (line[side] === null || comment.test(line.text)) continue;
+    const text = line.text;
+    const route = (options.js ? jsRoute : pyRoute).exec(text);
+    if ((options.js || options.py) && route) {
+      const flaskMethods = route[1] === "route" && /\bmethods\s*=\s*\[([^\]]*)\]/.exec(text);
+      const methods = flaskMethods ? (flaskMethods[1].match(/\b[A-Z]+\b/g) ?? [])
+        : [route[1] === "route" ? "get" : route[1]];
+      for (const method of methods) put(surfaces.routes, method.toLowerCase() + " " + route[3], line);
+    }
+    if (options.js || options.py) {
+      const signature = callable(text, options.py);
+      if (signature) put(surfaces.signatures, signature.key, line, signature);
+    }
+    if (options.graph) {
+      const type = graphType.exec(text);
+      if (type) {
+        graphParent = type;
+        put(surfaces.schemas, graphParent[2], line, { shape: graphParent[1] });
+      } else if (/^\s*}/.test(text)) graphParent = null;
+      const field = graphParent && graphField.exec(text);
+      if (field) put(surfaces.schemas, graphParent[2] + "." + field[1], line, {
+        shape: normalize((field[2] ?? "") + field[3]),
+      });
+      const enumValue = graphParent?.[1] === "enum" && /^\s*(\w+)\s*(?:@|#|$)/.exec(text);
+      if (enumValue) put(surfaces.schemas, graphParent[2] + "." + enumValue[1], line);
+    }
+    if (options.openapi) {
+      const match = yamlKey.exec(text);
+      if (!match) {
+        const item = /^(\s*)-\s+([\w.-]+)\s*$/.exec(text);
+        const parent = yamlParents.at(-1);
+        if (item && parent?.key === "required" && item[1].length >= parent.indent)
+          put(surfaces.schemas, JSON.stringify([...yamlParents.map(({ key }) => key), item[2]]), line, { required: true });
+        continue;
+      }
+      const key = match[2] ?? match[3] ?? match[4];
+      const indent = match[1].length;
+      while (yamlParents.length && indent <= yamlParents.at(-1).indent) yamlParents.pop();
+      const parents = yamlParents.map((entry) => entry.key);
+      if (key.startsWith("/")) {
+        put(surfaces.routes, key, line);
+      } else if (parents.at(-1)?.startsWith("/") && apiMethod.test(key)) {
+        put(surfaces.routes, key.toLowerCase() + " " + parents.at(-1), line);
+      }
+      const qualified = JSON.stringify([...parents, key]);
+      if (parents.includes("schemas") || parents.includes("schema") || parents.includes("properties")) {
+        if (parents.at(-1) === "properties" || parents.at(-1) === "schemas" || /^(?:type|format)$/.test(key)) {
+          put(surfaces.schemas, qualified, line, { shape: normalize(match[5]) });
+        }
+        const required = key === "required" && /^\[([^\]]*)\]/.exec(match[5]);
+        if (required) for (const item of required[1].split(",").map((value) => value.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean)) {
+          put(surfaces.schemas, JSON.stringify([...parents, key, item]), line, { required: true });
+        }
+      }
+      if (!match[5] && yamlParents.length < 64) yamlParents.push({ key, indent });
+    }
+  }
+  return surfaces;
+}
+
+export function breakingChanges(file) {
+  if (file.binary || (!file.deletions && file.status === "added") || isTest(file.path)) return {};
+  const options = {
+    js: /\.[cm]?[jt]sx?$/i.test(file.path),
+    py: /\.py$/i.test(file.path),
+    graph: /\.(?:graphql|gql|graphqls)$/i.test(file.path),
+    openapi: /(?:openapi|swagger)[^/]*\.ya?ml$/i.test(file.path),
+  };
+  if (!Object.values(options).some(Boolean) || (!file.deletions && !options.openapi)) return {};
+  const before = publicSurface(file, options, "old"), after = publicSurface(file, options, "new");
+  const required = [...after.schemas.entries()].find(([key, item]) => item.required && item.changed && !before.schemas.has(key));
+  return {
+    signature: compare(before.signatures, after.signatures, signatureChanged),
+    route: compare(before.routes, after.routes, () => false),
+    schema: required ? { line: required[1].line }
+      : compare(before.schemas, after.schemas, (old, next) => old.shape !== next.shape),
+  };
+}

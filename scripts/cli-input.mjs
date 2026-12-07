@@ -1,0 +1,159 @@
+import { execFile } from "node:child_process";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+import { limits } from "../src/engine.js";
+
+const exec = promisify(execFile);
+const repositoryName = /^[a-z\d](?:[a-z\d-]*[a-z\d])?\/[\w.-]+$/i;
+const githubHosts = new Set(["github.com", "api.github.com", "patch-diff.githubusercontent.com"]);
+const diffOptions = [
+  "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
+  "--src-prefix=a/", "--dst-prefix=b/", "--find-renames", "-l1000", "--submodule=short", "--unified=8",
+];
+
+async function readPatch(stream) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const buffer = Buffer.from(chunk);
+    size += buffer.length;
+    if (size > limits.bytes) throw new Error("Patch exceeds 2 MB. Review a smaller change.");
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function git(cwd, args) {
+  try {
+    const { stdout } = await exec("git", ["-c", "core.fsmonitor=false", "-c", "diff.suppressBlankEmpty=false", "--no-pager", ...args], {
+      cwd, encoding: "buffer", maxBuffer: limits.bytes, timeout: 10_000, windowsHide: true,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
+    });
+    return stdout.toString("utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") throw new Error("Git is required for local repository analysis.");
+    if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+      throw new Error("Patch exceeds 2 MB. Review a smaller change.");
+    if (error.killed) throw new Error("Git timed out after 10 seconds.");
+    if (args[0] === "rev-parse" && args.includes("HEAD") && error.code === 1) return "";
+    throw new Error(error.stderr?.toString("utf8").trim() || "Git could not read the requested change.");
+  }
+}
+
+async function localPatch(directory, revision, staged) {
+  const root = (await git(directory, ["rev-parse", "--show-toplevel"])).replace(/\r?\n$/, "");
+  const diff = ["diff", ...diffOptions];
+  if (revision?.startsWith("-")) throw new Error("A Git revision cannot start with '-'.");
+  if (revision?.includes("..")) return git(root, [...diff, revision, "--"]);
+  if (revision) {
+    const commit = (await git(root, ["rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`])).trim();
+    return git(root, ["show", "--format=", "--diff-merges=first-parent", ...diffOptions, commit, "--"]);
+  }
+  if (staged) return git(root, [...diff, "--cached", "--"]);
+  const head = (await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"])).trim();
+  if (head) return git(root, [...diff, head, "--"]);
+  // Git recognizes the empty tree for the repository's object format.
+  const { stdout } = await exec("git", ["rev-parse", "--show-object-format"], {
+    cwd: root, encoding: "utf8", timeout: 10_000, windowsHide: true,
+  });
+  const { createHash } = await import("node:crypto");
+  const emptyTree = createHash(stdout.trim()).update("tree 0\0").digest("hex");
+  return git(root, [...diff, emptyTree, "--"]);
+}
+
+function githubURL(value, repository) {
+  if (/^[1-9]\d*$/.test(value) && repository) value = `https://github.com/${repository}/pull/${value}`;
+  let url;
+  try { url = new URL(value); } catch { /* Report the expected format below. */ }
+  const match = /^\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)(?:\.diff)?\/?$/.exec(url?.pathname ?? "");
+  if (url?.origin !== "https://github.com" || url.username || url.password || !match || !repositoryName.test(match[1]))
+    throw new Error("Use a GitHub PR URL, or --repo owner/repo --pr NUMBER.");
+  if (repository && repository.toLowerCase() !== match[1].toLowerCase())
+    throw new Error("--repo and the pull request URL refer to different repositories.");
+  return `https://github.com/${match[1]}/pull/${match[2]}.diff`;
+}
+
+export async function fetchGitHub(url, request = fetch) {
+  const signal = AbortSignal.timeout(15_000);
+  try {
+    for (let redirects = 0; redirects <= 4; redirects++) {
+      const target = new URL(url);
+      if (target.protocol !== "https:" || target.port || target.username || target.password ||
+          !githubHosts.has(target.hostname))
+        throw new Error("GitHub redirected to an unsupported destination.");
+      const response = await request(target, { redirect: "manual", signal, headers: { "User-Agent": "patchscope" } });
+      if (response.status >= 300 && response.status < 400 && response.headers.has("location")) {
+        url = new URL(response.headers.get("location"), target).href;
+        await response.body?.cancel();
+        continue;
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`GitHub returned HTTP ${response.status}. Check public access, rate limits, and patch size.`);
+      }
+      if (response.headers.get("content-type")?.includes("text/html")) {
+        await response.body?.cancel();
+        throw new Error("GitHub returned a page instead of a patch. Check that the target is public.");
+      }
+      if (!response.body) throw new Error("GitHub returned no response body.");
+      return await readPatch(response.body);
+    }
+  } catch (error) {
+    if (signal.aborted) throw new Error("GitHub request timed out after 15 seconds.");
+    if (error instanceof TypeError) throw new Error("Could not connect to GitHub.", { cause: error });
+    throw error;
+  }
+  throw new Error("GitHub returned too many redirects.");
+}
+
+async function latestPatch(repository) {
+  const commits = JSON.parse(await fetchGitHub(`https://api.github.com/repos/${repository}/commits?per_page=1`));
+  const sha = commits[0]?.sha;
+  if (!/^[0-9a-f]{40}$/.test(sha ?? "")) throw new Error("GitHub returned no default-branch commit.");
+  return fetchGitHub(`https://github.com/${repository}/commit/${sha}.diff`);
+}
+
+async function pathStatus(path) {
+  try {
+    return await stat(path);
+  } catch (error) {
+    if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+    return null;
+  }
+}
+
+export async function selectInput({ target, repo, pr, staged }) {
+  const repoPath = repo && resolve(repo);
+  const repoStatus = repoPath && await pathStatus(repoPath);
+  const remote = repo && repositoryName.test(repo) && !repoStatus;
+  if (pr !== undefined || remote) {
+    if (target || staged || (repo && !remote))
+      throw new Error("GitHub targets cannot be combined with local paths, revisions, or --staged.");
+    const url = pr === undefined ? null : githubURL(pr, repo);
+    return { kind: "remote", read: () => url ? fetchGitHub(url) : latestPatch(repo) };
+  }
+  if (target === "-") {
+    if (staged || repo) throw new Error("Stdin cannot be combined with --staged or --repo.");
+    return { kind: "patch", read: () => readPatch(process.stdin) };
+  }
+  const targetPath = target && resolve(target);
+  const targetStatus = targetPath && await pathStatus(targetPath);
+  if (targetStatus?.isFile()) {
+    if (staged || repo) throw new Error("A patch file cannot be combined with --staged or --repo.");
+    return { kind: "patch", read: () => readPatch(createReadStream(targetPath)) };
+  }
+  if (targetStatus?.isDirectory() && repo) throw new Error("Specify the repository path only once.");
+  if (repoPath && !repoStatus?.isDirectory()) throw new Error("Repository directory not found. Check --repo.");
+  if (targetStatus && !targetStatus.isFile() && !targetStatus.isDirectory())
+    throw new Error("Use a regular patch file or a Git repository directory.");
+  const revision = targetStatus?.isDirectory() ? undefined : target;
+  if (revision && staged) throw new Error("A revision cannot be combined with --staged.");
+  if (revision && /\.(?:diff|patch)$/i.test(revision))
+    throw new Error("Patch file not found. Check the path.");
+  return {
+    kind: "local",
+    read: () => localPatch(repoPath ?? (targetStatus?.isDirectory() ? targetPath : process.cwd()), revision, staged),
+  };
+}

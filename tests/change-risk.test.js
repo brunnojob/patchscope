@@ -1,0 +1,94 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { analyzeDiff, parseDiff, toMarkdown, toSarif } from "../src/index.js";
+
+function diff(path, oldLines, newLines) {
+  return [
+    "diff --git a/" + path + " b/" + path, "--- a/" + path, "+++ b/" + path,
+    "@@ -1," + oldLines.length + " +1," + newLines.length + " @@",
+    ...oldLines.map((line) => "-" + line), ...newLines.map((line) => "+" + line),
+  ].join("\n");
+}
+
+const finding = (path, oldLines, newLines, rule) =>
+  analyzeDiff(diff(path, oldLines, newLines)).findings.find((item) => item.rule === rule);
+
+test("reports visible signature changes and preserves optional positional additions", () => {
+  const rule = "breaking-signature";
+  const file = "src/api.ts";
+  const original = ["export function load(id: string): Item {"];
+  assert.equal(finding(file, original, ["export function load(id: number): Item {"], rule)?.line, 1);
+  assert.equal(finding(file, original, ["function load(id: string): Item {"], rule)?.line, null);
+  assert.equal(finding(file, original, ["export function load(key: string, cache?: boolean): Item {"], rule), undefined);
+  assert.ok(finding(file, original, ["export function load(id: string, cache: boolean): Item {"], rule));
+  assert.ok(finding("src/api.py", ["def load(item_id):"], ["def load(key):"], rule));
+  assert.equal(finding(file, ["function helper(a) {"], ["function helper(a, b) {"], rule), undefined);
+});
+
+test("detects removed literal routes and changed GraphQL or OpenAPI schemas", () => {
+  assert.ok(finding("src/routes.js", ['router.get("/accounts", a);'], ['router.post("/accounts", a);'], "breaking-route"));
+  assert.equal(finding("src/routes.js", ['router.get("/accounts", a);'], ['router.get("/accounts", b);'], "breaking-route"), undefined);
+  assert.ok(finding("src/routes.py", ['@app.get("/accounts")'], ['@app.get("/members")'], "breaking-route"));
+  assert.ok(finding("src/routes.py", ['@app.route("/accounts", methods=["GET"])'], ['@app.route("/accounts", methods=["POST"])'], "breaking-route"));
+  const gql = ["type User {", "  id: ID!", "}"];
+  assert.ok(finding("schema.graphql", gql, ["type User {", "  id: String", "}"], "breaking-schema"));
+  assert.equal(finding("schema.graphql", gql, ["type User {", "  id: ID!", "  email: String", "}"], "breaking-schema"), undefined);
+  assert.ok(finding("schema.graphql", ["enum State {", "  OPEN", "  CLOSED", "}"], ["enum State {", "  CLOSED", "}"], "breaking-schema"));
+  const schema = ["components:", "  schemas:", "    User:", "      type: object", "      properties:", "        email:", "          type: string"];
+  assert.ok(finding("openapi.yaml", schema, schema.slice(0, -2), "breaking-schema"));
+  assert.ok(finding("openapi.yaml", schema, [...schema, "      required:", "        - email"], "breaking-schema"));
+  assert.equal(finding("openapi.yaml", [...schema, "      required: [email]"], schema, "breaking-schema"), undefined);
+  assert.ok(finding("openapi.yaml", ["paths:", "  /users:", "    get:"], ["paths:", "  /users:", "    post:"], "breaking-route"));
+});
+
+test("detects provider tokens, private key headers and unquoted settings without leaking values", () => {
+  const token = "gh" + "p_" + "aB123z".repeat(6);
+  const password = "az2848f92188b12cd";
+  const patch = [
+    diff("src/constants.js", [], ["// " + token, 'const header = "-----BEGIN ' + 'ENCRYPTED PRIVATE KEY-----";']),
+    diff("config/.env.production", [], ["APP_PASSWORD=" + password]),
+    diff("src/env.js", [], ["const token = process.env.SERVICE_ACCESS_TOKEN;"]),
+  ].join("\n");
+  const report = analyzeDiff(patch);
+  assert.deepEqual(report.findings.filter((item) => item.rule === "credential").map((item) => item.path),
+    ["config/.env.production", "src/constants.js"]);
+  assert.ok(report.findings.some((item) => item.rule === "private-key"));
+  for (const output of [JSON.stringify(report), toMarkdown(report), JSON.stringify(toSarif(report))]) {
+    assert.ok(!output.includes(token));
+    assert.ok(!output.includes(password));
+  }
+});
+
+test("groups module impact, flags critical paths and estimates branch deltas", () => {
+  const path = "apps/web/src/auth/session.ts";
+  const report = analyzeDiff(diff(path, ["if (a) ok();"], [
+    "if (a && b) ok();", "if (c || d) ok();", "while (ready) go();", "if (e) ok();",
+    '// if (ignored)', 'const label = "if && while";',
+  ]));
+  assert.deepEqual(report.files[0].branchPoints, { added: 6, removed: 1 });
+  assert.equal(report.summary.criticalFiles, 1);
+  assert.deepEqual(report.modules[0], {
+    name: "apps/web", files: 1, additions: 6, deletions: 1, criticalFiles: 1, level: "medium",
+  });
+  assert.ok(report.findings.some((item) => item.rule === "branch-complexity"));
+  assert.ok(report.findings.some((item) => item.rule === "critical-file"));
+
+  const old = "a/auth/config.yml";
+  const next = "settings/config.yml";
+  const move = analyzeDiff("diff --git a/" + old + " b/" + next + "\nsimilarity index 100%\nrename from " + old + "\nrename to " + next);
+  assert.equal(move.files[0].critical, true);
+});
+
+test("handles Git path headers with spaces and copy-only metadata", () => {
+  const binary = parseDiff("diff --git a/space b/nested.bin b/space b/nested.bin\nBinary files a/space b/nested.bin and b/space b/nested.bin differ");
+  assert.equal(binary.files[0].path, "space b/nested.bin");
+  assert.equal(binary.files[0].binary, true);
+  const spaced = parseDiff(diff(" space.txt ", ["old"], ["new"]));
+  assert.equal(spaced.files[0].path, " space.txt ");
+  const escaped = '"a/literal\\\\303"';
+  const literal = parseDiff(`diff --git ${escaped} ${escaped.replace("a/", "b/")}\nold mode 100644\nnew mode 100755`);
+  assert.equal(literal.files[0].path, "literal\\303");
+  const copied = parseDiff("diff --git a/old b/new\nsimilarity index 100%\ncopy from old\ncopy to new");
+  assert.equal(copied.files[0].status, "copied");
+  assert.equal(copied.files[0].previousPath, "old");
+});
