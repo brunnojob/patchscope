@@ -111,11 +111,7 @@ function example(name) {
   $("patch").value = examples[name];
   sizeLabel();
   analyze();
-  $("workspace").scrollIntoView({
-    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? "instant"
-      : "smooth",
-  });
+  if (report) $("resultTitle").focus();
 }
 $("analyze").onclick = analyze;
 $("patch").oninput = sizeLabel;
