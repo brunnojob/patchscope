@@ -76,6 +76,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `workflow-secret` | High | GitHub secret expression interpolated directly into a workflow `run` script |
 | `ci-check-removed` | Medium | Recognized lint or typecheck commands removed from a workflow without visible replacement |
 | `unpinned-action` | Medium | Added or changed workflow step `uses` reference not pinned to a full 40-character commit SHA |
+| `dockerfile-root-user`, `dockerfile-latest-tag` | Medium | Added `USER root` or `FROM <image>:latest` in a `Dockerfile*` |
 | `deleted-tests`, `test-scope` | Medium | Removed test file or added skip or focus marker |
 | `lockfile` | Medium | Same-directory dependency manifest and lockfile changes diverge in either direction |
 | `critical-file`, `critical-route` | Medium, high | Dockerfiles, CODEOWNERS, built-in or configured paths, and configured HTTP route declarations |
