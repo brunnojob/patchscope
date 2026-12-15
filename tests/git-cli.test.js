@@ -38,6 +38,7 @@ test("help and version work outside Git", async (t) => {
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /^Usage: patchscope/);
   assert.match(help.stdout, /--staged/);
+  assert.match(help.stdout, /--commit SHA/);
   const version = invoke(root, ["--version"]);
   assert.equal(version.status, 0, version.stderr);
   assert.equal(version.stdout.trim(), pkg.version);
@@ -160,6 +161,39 @@ test("scan chooses staged, unstaged or merge-base changes and validates conflict
   assert.match(table.stdout, /Impact\s+Files\s+Added/);
   for (const flags of [["--base", "base", "--staged"], ["--base", "--help"], ["--staged", "--unstaged"], ["--base=-n"]])
     assert.equal(invoke(directory, ["scan", ...flags]).status, 1);
+});
+
+test("scan --commit selects only the commit's patch, not the index or working tree", async (t) => {
+  const { root, directory, git } = await fixture(t);
+  await writeFile(join(directory, "first.md"), "first\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+  const initial = git("rev-parse", "HEAD").trim();
+  await writeFile(join(directory, "second.md"), "second\n");
+  git("add", ".");
+  git("commit", "-qm", "second");
+  const second = git("rev-parse", "HEAD").trim();
+  await writeFile(join(directory, "first.md"), "unstaged\n");
+  await writeFile(join(directory, "staged.md"), "staged\n");
+  git("add", "staged.md");
+  const files = (cwd, ...flags) => json(invoke(cwd, ["scan", "--json", ...flags])).files.map((file) => file.path);
+  assert.deepEqual(files(directory, "--commit", initial), ["first.md"]);
+  assert.deepEqual(files(root, "--repo", directory, "--commit", second.slice(0, 12)), ["second.md"]);
+  assert.deepEqual(files(directory, "--staged"), ["staged.md"]);
+
+  git("branch", "deadbeef", initial);
+  assert.deepEqual(files(directory, "deadbeef"), ["first.md"]);
+  const prefix = second.slice(0, 12);
+  git("branch", prefix, initial);
+  assert.deepEqual(files(directory, "--commit", prefix.toUpperCase()), ["second.md"]);
+
+  const blob = git("rev-parse", "HEAD:first.md").trim();
+  for (const flags of [
+    ["--commit"], ["--commit=--help"], ["--commit", "HEAD"], ["--commit", "deadbeef"], ["--commit", blob],
+    ["--commit", second, "--staged"], ["--commit", second, "--unstaged"],
+    ["--commit", second, "--base", "HEAD"], ["--commit", second, "HEAD"],
+    ["--commit", second, "-"], ["--commit", second, "--repo", "some-owner/some-repo"],
+  ]) assert.equal(invoke(directory, ["scan", ...flags]).status, 1, flags.join(" "));
 });
 
 test("init installs a least-privilege workflow and never replaces existing files", async (t) => {

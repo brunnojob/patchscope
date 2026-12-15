@@ -14,6 +14,7 @@ Use Git and Node.js 22 or later. The examples below use the npm package. To run 
 | --- | --- |
 | Review all tracked local changes | `npx --yes patchscope` |
 | Review only staged changes | `npx --yes patchscope scan --staged` |
+| Review a single commit | `npx --yes patchscope scan --commit <sha>` |
 | Review the unstaged working-tree diff | `npx --yes patchscope scan --unstaged` |
 | Compare the working tree to the merge base with `main` | `npx --yes patchscope scan --base main --format table` |
 | Write a JSON report and fail on critical findings | `npx --yes patchscope scan --format json --fail-on critical > review.json` |

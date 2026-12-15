@@ -17,6 +17,7 @@ Review staged and unstaged tracked changes in the current Git repository.
 Pass - to read a unified diff from stdin.
 
   --staged                 Review only changes staged for commit
+  --commit SHA             Review the patch introduced by a single commit
   --unstaged               Review only tracked changes outside the index
   --base REF               Review changes between the merge base with REF and the working tree
   --repo PATH|OWNER/REPO   Use a local repository or the latest public GitHub commit
@@ -38,6 +39,7 @@ const optionTypes = {
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
   staged: { type: "boolean" },
+  commit: { type: "string" },
   unstaged: { type: "boolean" },
   base: { type: "string" },
   "action-ref": { type: "string" },
@@ -74,8 +76,10 @@ function parseOptions() {
   }
   if (values["action-ref"]) throw new Error("--action-ref is only available with init.");
   if (positionals.length > 1) throw new Error("Specify one revision, range, path, or stdin target.");
-  if ([values.base, values.staged, values.unstaged].filter(Boolean).length > 1)
-    throw new Error("Choose one of --base, --staged, or --unstaged.");
+  if ([values.base, values.commit, values.staged, values.unstaged].filter(Boolean).length > 1)
+    throw new Error("Choose one of --base, --commit, --staged, or --unstaged.");
+  if (values.commit && !/^[a-f\d]{4,64}$/i.test(values.commit))
+    throw new Error("--commit expects a full or abbreviated Git commit SHA.");
   if ([values.json, values.markdown, values.format].filter(Boolean).length > 1)
     throw new Error("Choose one output format.");
   values.format ??= values.json ? "json" : values.markdown ? "markdown" : undefined;
