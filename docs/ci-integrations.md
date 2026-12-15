@@ -5,10 +5,11 @@ a job artifact. These examples use the published CLI pinned to 2.1.0 and Node
 22. The first run needs access to the npm registry; the analysis itself runs
 locally and doesn't require an API token.
 
-The commands compare committed content only. They turn off external diff
-drivers and text conversion, and never install or run the proposed project's
-code. As with any PR job, don't expose protected credentials to untrusted
-branches, and treat changes to these YAML files as code.
+The commands compare committed content only and turn off external diff drivers
+and text conversion. They run the pinned CLI from a temporary directory so npm
+does not read the project's configuration or use project-local packages. Keep
+protected credentials out of PR jobs for untrusted branches and treat changes to
+these YAML files as code.
 
 ## GitLab CI
 
@@ -25,8 +26,14 @@ patchscope:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   script:
     - base="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-${CI_MERGE_REQUEST_DIFF_BASE_SHA:?Missing merge request diff base}}"
-    - git diff --no-ext-diff --no-textconv "$base" HEAD -- > patchscope.diff
-    - npx --yes patchscope@2.1.0 - --format markdown --fail-on high < patchscope.diff > patchscope.md
+    - review_dir="$(mktemp -d)"
+    - git diff --no-ext-diff --no-textconv "$base" HEAD -- > "$review_dir/patchscope.diff"
+    - |
+      status=0
+      (cd "$review_dir" && npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0 - --format markdown --fail-on high) \
+        < "$review_dir/patchscope.diff" > "$review_dir/patchscope.md" || status=$?
+      mv -fT "$review_dir/patchscope.md" patchscope.md
+      exit "$status"
   artifacts:
     when: always
     paths:
@@ -50,8 +57,14 @@ pipelines:
       - step:
           name: PatchScope review
           script:
-            - git diff --no-ext-diff --no-textconv "${BITBUCKET_PR_DESTINATION_COMMIT:?Missing PR destination commit}" HEAD -- > patchscope.diff
-            - npx --yes patchscope@2.1.0 - --format markdown --fail-on high < patchscope.diff > patchscope.md
+            - review_dir="$(mktemp -d)"
+            - git diff --no-ext-diff --no-textconv "${BITBUCKET_PR_DESTINATION_COMMIT:?Missing PR destination commit}" HEAD -- > "$review_dir/patchscope.diff"
+            - |
+              status=0
+              (cd "$review_dir" && npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0 - --format markdown --fail-on high) \
+                < "$review_dir/patchscope.diff" > "$review_dir/patchscope.md" || status=$?
+              mv -fT "$review_dir/patchscope.md" patchscope.md
+              exit "$status"
           artifacts:
             upload:
               - name: patchscope-review
