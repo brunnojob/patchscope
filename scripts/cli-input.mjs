@@ -39,6 +39,13 @@ const commitAt = async (root, ref, noMatch = false) => (
   await git(root, ["rev-parse", "--verify", ...(noMatch ? ["--quiet"] : []), "--end-of-options", `${ref}^{commit}`], { noMatch })
 ).trim();
 
+async function commitBySHA(root, sha) {
+  const [object, ...otherMatches] = (await git(root, ["rev-parse", `--disambiguate=${sha.toLowerCase()}`])).trim().split("\n");
+  if (!object || otherMatches.length || (await git(root, ["cat-file", "-t", object])).trim() !== "commit")
+    throw new Error("--commit expects a Git commit SHA that resolves to exactly one object.");
+  return object;
+}
+
 async function workingDiff(root, args) {
   // A tracked .gitattributes file can select a locally configured external
   // filter even when --no-ext-diff and --no-textconv are in effect.
@@ -50,13 +57,13 @@ async function workingDiff(root, args) {
   return git(root, args, { overrides });
 }
 
-async function localPatch(root, { revision, staged, unstaged, base }) {
+async function localPatch(root, { revision, staged, unstaged, base, commit }) {
   const diff = ["diff", ...diffOptions];
   if (revision?.startsWith("-")) throw new Error("A Git revision cannot start with '-'.");
   if (revision?.includes("..")) return git(root, [...diff, revision, "--"]);
-  if (revision) {
-    const commit = await commitAt(root, revision);
-    return git(root, ["show", "--format=", "--diff-merges=first-parent", ...diffOptions, commit, "--"]);
+  if (commit || revision) {
+    const sha = commit ? await commitBySHA(root, commit) : await commitAt(root, revision);
+    return git(root, ["show", "--format=", "--diff-merges=first-parent", ...diffOptions, sha, "--"]);
   }
   if (staged) return git(root, [...diff, "--cached", "--"]);
   if (unstaged) return workingDiff(root, [...diff, "--"]);
@@ -165,5 +172,5 @@ export async function selectInput({ target, repo, pr, staged, unstaged, base, co
   if (revision && /\.(?:diff|patch)$/i.test(revision))
     throw new Error("Patch file not found. Check the path.");
   const root = await gitRoot(repoPath ?? (targetStatus?.isDirectory() ? targetPath : process.cwd()));
-  return { kind: "local", root, read: () => localPatch(root, { revision: commit ?? revision, staged, unstaged, base }) };
+  return { kind: "local", root, read: () => localPatch(root, { revision, staged, unstaged, base, commit }) };
 }

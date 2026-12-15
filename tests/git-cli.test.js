@@ -181,9 +181,15 @@ test("scan --commit selects only the commit's patch, not the index or working tr
   assert.deepEqual(files(root, "--repo", directory, "--commit", second.slice(0, 12)), ["second.md"]);
   assert.deepEqual(files(directory, "--staged"), ["staged.md"]);
 
+  git("branch", "deadbeef", initial);
+  assert.deepEqual(files(directory, "deadbeef"), ["first.md"]);
+  const prefix = second.slice(0, 12);
+  git("branch", prefix, initial);
+  assert.deepEqual(files(directory, "--commit", prefix.toUpperCase()), ["second.md"]);
+
   const blob = git("rev-parse", "HEAD:first.md").trim();
   for (const flags of [
-    ["--commit"], ["--commit=--help"], ["--commit", "HEAD"], ["--commit", blob],
+    ["--commit"], ["--commit=--help"], ["--commit", "HEAD"], ["--commit", "deadbeef"], ["--commit", blob],
     ["--commit", second, "--staged"], ["--commit", second, "--unstaged"],
     ["--commit", second, "--base", "HEAD"], ["--commit", second, "HEAD"],
     ["--commit", second, "-"], ["--commit", second, "--repo", "some-owner/some-repo"],
