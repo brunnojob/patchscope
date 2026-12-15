@@ -85,7 +85,7 @@ function workflowEntries(file, side = "new") {
     const entry = { key, value, path: [...parents.map((p) => p.key), key],
       indent: indent + (sequenceItem ? 2 : 0), line: line[side], changed, segment, changedScript: changed ? [value] : [] };
     entries.push(entry);
-    if (/^[|>][+-]?\d?$/.test(entry.value)) block = entry;
+    if (/^[|>](?:[+-][1-9]?|[1-9][+-]?)?$/.test(entry.value)) block = entry;
     else if (!entry.value && parents.length < 64) parents.push({ key, indent: entry.indent });
   }
   return entries;

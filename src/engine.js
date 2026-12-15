@@ -414,7 +414,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
     return file;
   });
   return {
-    version: 1,
+    version: 2,
     summary: {
       files: files.length,
       additions: files.reduce((s, f) => s + f.additions, 0),
@@ -482,10 +482,12 @@ export function toMarkdown(report, { maxLength = Infinity } = {}) {
   const footer = "\n---\nGenerated with [PatchScope](https://brunnojob.github.io/patchscope/).\n";
   const omission = "\nSome details were omitted. See the complete Markdown report in the workflow outputs.\n";
   const lines = [];
-  let length = footer.length;
+  const bytes = (value) => new TextEncoder().encode(value).length;
+  let length = bytes(footer);
+  const sectionBudget = maxLength - bytes(omission);
   for (const section of [header, overview, notes, ...details]) {
-    const size = section.join("\n").length + 1;
-    if (length + size > maxLength - omission.length) {
+    const size = bytes(section.join("\n")) + 1;
+    if (length + size > sectionBudget) {
       lines.push(omission);
       break;
     }

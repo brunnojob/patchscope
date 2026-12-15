@@ -43,7 +43,7 @@ test("direct secret interpolation is reported for inline and block run scripts",
   const expression = "${{ secrets['DEPLOY_VALUE'] }}";
   for (const steps of [
     [`      - run: echo "${expression}"`],
-    ["      - name: Use token", "        run: |", `          tool --value "${expression}"`],
+    ["      - name: Use token", "        run: |2-", `          tool --value "${expression}"`],
   ]) {
     const report = analyzeDiff(patch(workflow, [], job(steps)));
     assert.equal(byRule(report, "workflow-secret")[0].severity, "high");
@@ -145,7 +145,7 @@ test("Markdown escapes paths and suppression text and bounds complete comment se
   for (const raw of ["<b>", "| [link]", "@reviewers", "eval(fixture)", "\u202e", "Confirmed\n"])
     assert.ok(!markdown.includes(raw));
   const bounded = toMarkdown(report, { maxLength: 520 });
-  assert.ok(bounded.length <= 520);
+  assert.ok(Buffer.byteLength(bounded) <= 520);
   assert.match(bounded, /omitted/);
   assert.equal(bounded.match(/<code>/g)?.length, bounded.match(/<\/code>/g)?.length);
 });

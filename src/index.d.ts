@@ -57,7 +57,7 @@ export interface ModuleImpact {
   level: RiskLevel;
 }
 export interface Report {
-  version: 1;
+  version: 2;
   summary: Omit<ModuleImpact, "name"> & {
     findings: number;
     suppressed: number;

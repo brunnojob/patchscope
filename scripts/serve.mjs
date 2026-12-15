@@ -1,9 +1,14 @@
 import http from "node:http";
-import { readFile } from "node:fs/promises";
-import { resolve, extname, sep } from "node:path";
-const args = process.argv.slice(2),
-  root = process.cwd(),
-  port = Number(args[args.indexOf("--port") + 1]) || 4173;
+import { readFile, realpath } from "node:fs/promises";
+import { dirname, extname, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const { values } = parseArgs({ options: {
+  host: { type: "string", default: "127.0.0.1" },
+  port: { type: "string", default: "4173" },
+} });
+const root = await realpath(dirname(fileURLToPath(new URL("../index.html", import.meta.url))));
 const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -12,34 +17,44 @@ const types = {
   ".json": "application/json",
   ".jpg": "image/jpeg",
   ".png": "image/png",
+  ".gif": "image/gif",
   ".mp4": "video/mp4",
   ".md": "text/plain; charset=utf-8",
 };
-http
-  .createServer(async (req, res) => {
-    try {
-      const path = resolve(
-        root,
-        "." + decodeURIComponent(new URL(req.url, "http://localhost").pathname),
-      );
-      if (!path.startsWith(root + sep) && path !== root) {
-        res.writeHead(403);
-        res.end();
-        return;
-      }
-      const target =
-        path === root || req.url.endsWith("/")
-          ? resolve(path, "index.html")
-          : path;
-      const content = await readFile(target);
-      res.writeHead(200, {
-        "content-type": types[extname(target)] || "text/plain",
-        "cache-control": "no-store",
-      });
-      res.end(content);
-    } catch {
-      res.writeHead(404);
-      res.end("Not found");
+const publicFiles = new Set(["index.html", "sw.js", "robots.txt", "sitemap.xml"]);
+function isPublic(path) {
+  const [directory] = path.split("/");
+  return !path.includes("\\") && !path.split("/").some((part) => part.startsWith(".")) &&
+    (publicFiles.has(path) || ["src", "docs"].includes(directory));
+}
+
+http.createServer(async (req, res) => {
+  try {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.writeHead(405, { allow: "GET, HEAD" }).end();
+      return;
     }
-  })
-  .listen(port, "0.0.0.0", () => console.log(`PatchScope ready on ${port}`));
+    const pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+    const path = pathname.slice(1) + (pathname.endsWith("/") ? "index.html" : "");
+    if (!isPublic(path)) {
+      res.writeHead(404).end("Not found");
+      return;
+    }
+    const target = await realpath(resolve(root, path));
+    if (!isPublic(relative(root, target).split(sep).join("/"))) {
+      res.writeHead(404).end("Not found");
+      return;
+    }
+    const content = await readFile(target);
+    res.writeHead(200, {
+      "content-type": types[extname(target)] || "text/plain; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    }).end(req.method === "HEAD" ? undefined : content);
+  } catch {
+    res.writeHead(404).end("Not found");
+  }
+}).listen(Number(values.port), values.host, () => {
+  const host = values.host.includes(":") ? `[${values.host}]` : values.host;
+  console.log(`PatchScope ready at http://${host}:${values.port}/`);
+});
