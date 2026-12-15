@@ -24,7 +24,7 @@ test("Actions audit recognizes list triggers, write-all and a changed head check
     ["on: [pull_request_target, push]"],
     ['"permissions": "write-all"'],
     ["on: pull_request_target", ...job([
-      "      - uses: actions/checkout@v4",
+      "      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567",
       "        with:",
       "          repository: ${{ github.event.pull_request.head.repo.full_name }}",
     ])],

@@ -272,7 +272,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
         "At least 400 added or removed lines increase the review surface.",
         "Separate mechanical changes from behavior changes, or review the file in smaller passes.",
       );
-    for (const { rule, severity, line, title, reason, action } of workflowReview(file))
+    const workflowFindings = workflowReview(file, { checkActionPins: config.rules["unpinned-action"] !== "off" });
+    for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
     const seen = new Set();
     for (const line of additions) {

@@ -3,7 +3,7 @@ export const ruleIds = Object.freeze([
   "private-key", "credential", "destructive-sql", "test-scope",
   "workflow-privilege", "tls", "dynamic-code", "lockfile", "test-coverage",
   "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema",
-  "workflow-secret", "ci-check-removed", "critical-route",
+  "workflow-secret", "ci-check-removed", "critical-route", "unpinned-action",
 ]);
 export const configLimit = 256_000;
 
