@@ -1,6 +1,9 @@
-import { isTest, movedTestFiles, workflowReview } from "./review-context.js";
-import { validateConfig, configureFindings } from "./config.js";
+import { isTest, isWorkflow, movedTestFiles, workflowReview } from "./review-context.js";
+import { validateConfig, configureFindings, matchesPath } from "./config.js";
 import { branchPoints, breakingChanges, criticalPath, moduleFor, secretRule, severityRank } from "./change-risk.js";
+import { dependencyMismatches } from "./dependencies.js";
+import { markdownLiteral, markdownText } from "./markdown.js";
+
 export const limits = Object.freeze({
   bytes: 2_000_000,
   files: 500,
@@ -49,6 +52,7 @@ export function parseDiff(input) {
   const files = [];
   let current = null,
     hunk = false,
+    incomplete = false,
     oldLine = 0,
     newLine = 0,
     oldRemaining = 0,
@@ -72,6 +76,7 @@ export function parseDiff(input) {
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
     if (line.startsWith("diff --git ")) {
+      if (hunk) incomplete = true;
       start(gitPath(line.slice(11)));
       continue;
     }
@@ -93,12 +98,20 @@ export function parseDiff(input) {
     if (!current) continue;
     const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (header) {
+      if (hunk) incomplete = true;
       oldLine = Number(header[1]);
       newLine = Number(header[3]);
       oldRemaining = Number(header[2] ?? 1);
       newRemaining = Number(header[4] ?? 1);
+      if (![oldLine, newLine, oldRemaining, newRemaining].every(Number.isSafeInteger) ||
+          (!oldLine && oldRemaining) || (!newLine && newRemaining) ||
+          oldLine + oldRemaining > Number.MAX_SAFE_INTEGER || newLine + newRemaining > Number.MAX_SAFE_INTEGER) {
+        incomplete = true;
+        hunk = false;
+        continue;
+      }
       current.hunks++;
-      hunk = true;
+      hunk = oldRemaining > 0 || newRemaining > 0;
       current.lines.push({ kind: "hunk", text: line, old: null, new: null });
       continue;
     }
@@ -131,7 +144,11 @@ export function parseDiff(input) {
           new: newLine++,
         });
       } else if (line.startsWith("\\ No newline")) continue;
-      else hunk = false;
+      else {
+        incomplete = true;
+        hunk = false;
+      }
+      if (oldRemaining < 0 || newRemaining < 0) incomplete = true;
       if (oldRemaining <= 0 && newRemaining <= 0) hunk = false;
       continue;
     }
@@ -159,27 +176,13 @@ export function parseDiff(input) {
   );
   return {
     files,
-    warnings: unsupported.length
-      ? [
-          "Some file sections contain no supported hunks. Their content could not be inspected.",
-        ]
-      : [],
+    incomplete: incomplete || hunk,
+    warnings: [
+      ...(unsupported.length ? ["Some file sections contain no supported hunks. Their content could not be inspected."] : []),
+      ...(incomplete || hunk ? ["Some hunks are incomplete or malformed. Review the complete patch."] : []),
+    ],
   };
 }
-const isManifest = (path) =>
-  /(^|\/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|go\.mod|Cargo\.toml|pom\.xml|Gemfile)$/i.test(
-    path,
-  );
-const lockfilesFor = (path) => {
-  const name = path.split("/").at(-1).toLowerCase();
-  if (name === "package.json") return ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"];
-  if (name === "pyproject.toml" || /^requirements.*\.txt$/.test(name)) return ["poetry.lock", "uv.lock", "Pipfile.lock"];
-  if (name === "go.mod") return ["go.sum"];
-  if (name === "cargo.toml") return ["Cargo.lock"];
-  if (name === "gemfile") return ["Gemfile.lock"];
-  return [];
-};
-const directory = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const breakingRules = {
   signature: ["A public callable may break callers", "A visible public declaration was removed or its signature changed.", "Check existing callers and preserve compatibility or document the migration."],
@@ -189,7 +192,8 @@ const breakingRules = {
 
 export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
   const config = validateConfig(options);
-  const parsed = allowEmpty && input === "" ? { files: [], warnings: [] } : parseDiff(input);
+  const parsed = allowEmpty && typeof input === "string" && !input.trim()
+    ? { files: [], warnings: [], incomplete: false } : parseDiff(input);
   const findings = [];
   const movedTests = movedTestFiles(parsed.files);
   const emit = (rule, severity, file, line, title, reason, action) =>
@@ -206,24 +210,31 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
   for (const file of parsed.files) {
     const additions = file.lines.filter((line) => line.kind === "add");
     file.module = moduleFor(file.path);
-    file.critical = criticalPath(file.path) || Boolean(file.previousPath && criticalPath(file.previousPath));
+    const paths = [file.path, file.previousPath].filter(Boolean);
+    const configuredPath = paths.some((path) => matchesPath(path, config.criticalPaths));
+    const builtInPath = paths.some(criticalPath);
+    const breaking = breakingChanges(file, config.criticalRoutes);
+    file.critical = configuredPath || builtInPath || Boolean(breaking.criticalRoute);
     file.branchPoints = branchPoints(file);
-    const workflow = workflowReview(file);
-    if (file.critical && !workflow)
+    if (configuredPath || (builtInPath && !isWorkflow(file.path)))
       emit("critical-file", "medium", file, null,
-        "A critical path changed", "The path matches an authentication, permissions, data, or deployment rule.",
+        "A critical path changed", "The path matches a built-in or configured critical path.",
         "Review with the owning team and exercise the affected behavior before merging.");
     if (!isTest(file.path) && file.branchPoints.added - file.branchPoints.removed >= 5)
       emit("branch-complexity", "medium", file, null,
         "Branching increased in the changed code", "The diff adds at least five net branch points to one source file.",
         "Review the new decision paths and cover boundary cases with tests.");
-    for (const [kind, evidence] of Object.entries(breakingChanges(file))) {
-      if (evidence) emit(`breaking-${kind}`, "high", file, evidence.line, ...breakingRules[kind]);
+    for (const [kind, wording] of Object.entries(breakingRules)) {
+      if (breaking[kind]) emit(`breaking-${kind}`, "high", file, breaking[kind].line, ...wording);
     }
+    if (breaking.criticalRoute)
+      emit("critical-route", "high", file, breaking.criticalRoute.line,
+        "A configured critical HTTP route changed", "An added or removed route declaration matches criticalRoutes.",
+        "Verify behavior with the route owner and exercise affected clients before merging.");
     if (file.binary)
       emit(
         "binary",
-        "info",
+        "low",
         file,
         null,
         "Binary content needs a separate review",
@@ -240,19 +251,16 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
         "Removing tests can hide a regression or reduce coverage.",
         "Check whether equivalent tests were moved or replaced.",
       );
-    if (
-      /(^|\/)\.env(?:\.[^/]+)?$/.test(file.path) &&
-      !/example|sample|template/.test(file.path) &&
-      file.additions
-    )
+    const environmentPaths = paths.filter((path) => /(?:^|\/)\.env[^/]*$/.test(path));
+    if (environmentPaths.length)
       emit(
         "environment",
-        "high",
+        environmentPaths.some((path) => !/(?:^|[._-])(?:example|sample|template)(?:[._-]|$)/i.test(path)) ? "high" : "low",
         file,
         null,
-        "An environment file has new content",
+        "An environment file changed",
         "Environment files can contain deployment-specific or private values.",
-        "Confirm that this file belongs in version control and inspect every new value.",
+        "Verify the version-control policy and inspect the affected configuration.",
       );
     if (file.additions + file.deletions >= 400)
       emit(
@@ -264,8 +272,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
         "At least 400 added or removed lines increase the review surface.",
         "Separate mechanical changes from behavior changes, or review the file in smaller passes.",
       );
-    if (workflow) emit(workflow.rule, workflow.severity, file, workflow.line,
-      workflow.title, workflow.reason, workflow.action);
+    for (const { rule, severity, line, title, reason, action } of workflowReview(file))
+      emit(rule, severity, file, line, title, reason, action);
     const seen = new Set();
     for (const line of additions) {
       const text = line.text;
@@ -278,7 +286,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
       if (secret === "private-key")
         addOnce(
           "private-key",
-          "high",
+          "critical",
           "Private-key material may be present",
           "An added line matches a private-key header. The value is omitted from reports.",
           "Verify the source. If a real key was exposed, remove it and rotate it through your provider.",
@@ -288,7 +296,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
           "credential",
           "high",
           "A possible credential was added",
-          "An added line matches a credential format or a long literal in a named credential field. The value is omitted from reports.",
+          "An added line matches a credential format or a high-entropy or credential-like literal. The value is omitted from reports.",
           "Replace real credentials with a secret reference. Verify and rotate any exposed value.",
         );
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
@@ -305,7 +313,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
           "Confirm target environment, backups, migration sequencing and a recovery plan.",
         );
       if (
-        /\b(?:it|test|describe)\.(?:skip|only)\s*\(|@pytest\.mark\.skip/.test(
+        isTest(file.path) && /\b(?:it|test|describe|suite|specify|context)\s*\.\s*(?:skip|only|skipIf|skipUnless)\b|@pytest\.mark\.skip(?:if)?\b|\b(?:pytest\.skip|t\.Skip(?:f|Now)?|(?:xit|xtest|xdescribe))\s*\(/.test(
           text,
         )
       )
@@ -338,24 +346,16 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
         );
     }
   }
-  const manifests = parsed.files.filter(
-    (file) => isManifest(file.path) && file.additions + file.deletions,
-  );
-  for (const manifest of manifests) {
-    const compatible = lockfilesFor(manifest.path);
-    const folder = directory(manifest.path);
-    if (parsed.files.some((file) =>
-      file.status !== "deleted" &&
-      directory(file.path) === folder &&
-      compatible.includes(file.path.split("/").at(-1)),
-    )) continue;
+  for (const { file, manifestOnly } of dependencyMismatches(parsed.files)) {
     emit(
       "lockfile",
       "medium",
-      manifest,
+      file,
       null,
       "Check dependency reproducibility",
-      "A dependency manifest changed, but this patch contains no compatible lockfile kept or added in the same directory. Workspace lockfiles may live at an ancestor directory, and some ecosystems do not require one.",
+      manifestOnly
+        ? "A dependency manifest changed, but this patch contains no compatible lockfile kept or added in the same directory. Workspace lockfiles may live at an ancestor directory, and some ecosystems do not require one."
+        : "A lockfile changed without a compatible manifest change in the same directory. Workspace and transitive updates can be intentional.",
       "Confirm the project’s dependency or workspace policy and regenerate the appropriate lockfile if applicable.",
     );
   }
@@ -373,7 +373,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
   )
     emit(
       "test-coverage",
-      "info",
+      "low",
       runtime[0],
       null,
       "Confirm behavior is covered",
@@ -393,7 +393,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
       Number(b.rule === "workflow-privilege") - Number(a.rule === "workflow-privilege") ||
       compareText(a.path, b.path),
   );
-  const counts = { high: 0, medium: 0, info: 0 };
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 };
   for (const finding of active) counts[finding.severity]++;
   const fileLevels = new Map();
   for (const finding of active) {
@@ -414,7 +414,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
     return file;
   });
   return {
-    version: 1,
+    version: 2,
     summary: {
       files: files.length,
       additions: files.reduce((s, f) => s + f.additions, 0),
@@ -422,13 +422,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
       findings: active.length,
       suppressed: suppressed.length,
       criticalFiles: files.filter((file) => file.critical).length,
-      level: counts.high
-        ? "high"
-        : counts.medium
-          ? "medium"
-          : counts.info
-            ? "info"
-            : "clear",
+      level: active[0]?.severity ?? "clear",
       counts,
     },
     findings: active,
@@ -439,59 +433,66 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
     },
     files,
     modules: [...modules.values()].sort((a, b) => severityRank[b.level] - severityRank[a.level] || compareText(a.name, b.name)),
+    incomplete: parsed.incomplete,
     warnings: parsed.warnings,
     scope:
       "Heuristic diff triage. Not a security audit or proof that a change is safe.",
   };
 }
-const markdown = (value) =>
-  String(value)
-    .replace(/[\r\n]/g, " ")
-    .replace(/([\\`*_{}\[\]<>|])/g, "\\$1");
-export function toMarkdown(report) {
+export function toMarkdown(report, { maxLength = Infinity } = {}) {
   const { summary } = report;
-  return [
+  const header = [
     "# PatchScope review checklist",
     "",
     `**${summary.files} files · +${summary.additions} / -${summary.deletions} · ${summary.findings} review prompts**`,
     "",
-    ...(report.modules?.length ? [
+  ];
+  const overview = report.modules?.length ? [
       "## Changed modules", "",
       "| Module | Files | Added | Removed | Critical | Risk |",
       "| --- | ---: | ---: | ---: | ---: | --- |",
-      ...report.modules.map((m) => `| ${markdown(m.name)} | ${m.files} | ${m.additions} | ${m.deletions} | ${m.criticalFiles} | ${m.level.toUpperCase()} |`),
+      ...report.modules.map((m) => `| ${markdownLiteral(m.name)} | ${m.files} | ${m.additions} | ${m.deletions} | ${m.criticalFiles} | ${m.level.toUpperCase()} |`),
       "",
-    ] : []),
-    report.scope,
+    ] : [];
+  const notes = [markdownText(report.scope),
     "",
-    ...(report.configuration?.disabledRules.length ? [
-      `Disabled rules: ${report.configuration.disabledRules.map(markdown).join(", ")}.`, "",
+    ...(report.configuration?.disabledRules?.length ? [
+      `Disabled rules: ${report.configuration.disabledRules.map(markdownText).join(", ")}.`, "",
     ] : []),
-    ...report.warnings.map((w) => `> ${w}`),
-    ...report.findings.flatMap((f) => [
-      `## ${f.severity.toUpperCase()} · ${f.title}`,
-      "",
-      `File: ${markdown(f.path)}${f.line ? ` · new line ${f.line}` : ""}`,
-      "",
-      f.reason,
-      "",
-      `- [ ] ${f.action}`,
-      "",
-    ]),
-    ...(report.findings.length
-      ? []
-      : [
-          "No active heuristic flags. Review and test the patch normally.",
-          "",
-        ]),
-    ...((report.suppressed ?? []).length ? [
-      "## Suppressed prompts", "",
-      ...report.suppressed.flatMap((f) => [
-        `- ${markdown(f.rule)} · ${markdown(f.path)}${f.line ? `:${f.line}` : ""}: ${markdown(f.justification)}`,
-      ]), "",
-    ] : []),
-    "---",
-    "Generated locally with [PatchScope](https://brunnojob.github.io/patchscope/) by [brunnodev](https://brunnodev.store).",
+    ...report.warnings.map((w) => `> ${markdownText(w)}`),
     "",
-  ].join("\n");
+  ];
+  const details = report.findings.map((f) => [
+      `## ${f.severity.toUpperCase()} · ${markdownText(f.title)}`,
+      "",
+      `File: ${markdownLiteral(f.path)}${f.line ? ` · new line ${f.line}` : ""}`,
+      "",
+      markdownText(f.reason),
+      "",
+      `- [ ] ${markdownText(f.action)}`,
+      "",
+  ]);
+  if (!report.findings.length)
+    details.push(["No active heuristic flags. Review and test the patch normally.", ""]);
+  if (report.suppressed?.length) {
+    details.push(["## Suppressed prompts", ""]);
+    for (const f of report.suppressed)
+      details.push([`- ${markdownText(f.rule)} · ${markdownLiteral(f.path)}${f.line ? `:${f.line}` : ""}: ${markdownLiteral(f.justification)}`]);
+  }
+  const footer = "\n---\nGenerated with [PatchScope](https://brunnojob.github.io/patchscope/).\n";
+  const omission = "\nSome details were omitted. See the complete Markdown report in the workflow outputs.\n";
+  const lines = [];
+  const bytes = (value) => new TextEncoder().encode(value).length;
+  let length = bytes(footer);
+  const sectionBudget = maxLength - bytes(omission);
+  for (const section of [header, overview, notes, ...details]) {
+    const size = bytes(section.join("\n")) + 1;
+    if (length + size > sectionBudget) {
+      lines.push(omission);
+      break;
+    }
+    lines.push(...section);
+    length += size;
+  }
+  return lines.join("\n") + footer;
 }

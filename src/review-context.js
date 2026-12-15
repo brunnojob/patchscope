@@ -1,6 +1,6 @@
 // Diff-only heuristics. Missing context never establishes safety or equivalence.
 export const isTest = (path) =>
-  /(^|\/)(__tests__|tests?|specs?)(\/|$)|(^|\/)(test_[^/]+|[^/]+(?:\.test|\.spec|_test)\.[^/]+)$/i.test(path);
+  /(^|\/)(__tests__|tests?|specs?)(\/|$)|(^|\/)(test_[^/]+|(?:test|spec)\.[^/]+|[^/]+(?:\.test|\.spec|_test)\.[^/]+)$/i.test(path);
 
 export function movedTestFiles(files) {
   // Require the complete deleted file to reappear, not just a shared assertion.
@@ -37,6 +37,8 @@ export function movedTestFiles(files) {
 const unquote = (value) => value.replace(/^(['"])(.*)\1$/, "$2");
 const prInput = /\$\{\{[^}]*github\.(?:event\.pull_request\.(?:head|title|body)|head_ref)\b[^}]*\}\}/;
 const prRef = /\$\{\{[^}]*github\.(?:event\.pull_request\.head\.(?:sha|ref)|head_ref)\b[^}]*\}\}|refs\/pull\//;
+const headRepository = /\$\{\{[^}]*github\.event\.pull_request\.head\.repo\.full_name\b[^}]*\}\}/;
+const secretExpression = /\$\{\{[^\r\n}]*\bsecrets\s*(?:\.|\[)[^\r\n}]+\}\}/i;
 
 // Deliberately recognize project/dependency execution, not every shell command.
 // For example, `echo ok` after a checkout does not execute the checked-out code.
@@ -44,20 +46,23 @@ const runsProjectCode = (value) => /(?:^|[\n;&|])\s*(?:npm\s+(?:ci|install|test|
 
 // Read the visible indentation structure, not a full YAML document. Reset at
 // gaps so separate jobs or missing steps cannot be joined into a high signal.
-function workflowEntries(file) {
+function workflowEntries(file, side = "new") {
   const entries = [];
   let parents = [], block = null, previous = null, segment = 0, sequence = 0;
   for (const line of file.lines) {
-    if (line.kind !== "add" && line.kind !== "context") continue;
-    if (previous !== null && line.new !== previous + 1) {
+    if (line[side] === null) continue;
+    if (previous !== null && line[side] !== previous + 1) {
       parents = []; block = null; segment++;
     }
-    previous = line.new;
+    previous = line[side];
     const indent = line.text.search(/\S/);
     if (indent < 0) continue;
     if (block && indent > block.indent) {
       block.value += `\n${line.text}`;
-      if (line.kind === "add") block.changed = true;
+      if (line.kind !== "context") {
+        block.changed = true;
+        block.changedScript.push(line.text);
+      }
       continue;
     }
     block = null;
@@ -66,23 +71,29 @@ function workflowEntries(file) {
     const sequenceItem = /^-\s/.test(text);
     // YAML permits sequence dashes at the same indentation as `steps:`.
     while (parents.length && (parents.at(-1).indent > indent ||
-      (parents.at(-1).indent === indent && !(sequenceItem && parents.at(-1).key === "steps")))) parents.pop();
-    if (sequenceItem) parents.push({ key: `@${++sequence}`, indent });
+      (parents.at(-1).indent === indent && !(sequenceItem && ["steps", "on"].includes(parents.at(-1).key))))) parents.pop();
+    if (sequenceItem && parents.length < 64) parents.push({ key: `@${++sequence}`, indent });
     const match = /^(?:-\s+)?([\w-]+|"[^"\n]+"|'[^'\n]+')\s*:\s*(.*)$/.exec(text);
-    if (!match) continue;
+    if (!match) {
+      if (sequenceItem && parents.at(-2)?.key === "on" && /^-\s+['"]?pull_request_target['"]?(?:\s+#.*)?$/.test(text))
+        entries.push({ path: ["on", "pull_request_target"], segment, changed: line.kind !== "context", line: line[side] });
+      continue;
+    }
     const key = unquote(match[1]);
-    const entry = { key, value: match[2].replace(/\s+#.*$/, "").trim(), path: [...parents.map((p) => p.key), key],
-      indent: indent + (sequenceItem ? 2 : 0), line: line.new, changed: line.kind === "add", segment };
+    const value = match[2].replace(/\s+#.*$/, "").trim();
+    const changed = line.kind !== "context";
+    const entry = { key, value, path: [...parents.map((p) => p.key), key],
+      indent: indent + (sequenceItem ? 2 : 0), line: line[side], changed, segment, changedScript: changed ? [value] : [] };
     entries.push(entry);
-    if (/^[|>][+-]?\d?$/.test(entry.value)) block = entry;
-    else if (!entry.value) parents.push({ key, indent: entry.indent });
+    if (/^[|>](?:[+-][1-9]?|[1-9][+-]?)?$/.test(entry.value)) block = entry;
+    else if (!entry.value && parents.length < 64) parents.push({ key, indent: entry.indent });
   }
   return entries;
 }
 
-export function workflowReview(file) {
-  if (!/^\.github\/workflows\/[^/]+\.ya?ml$/i.test(file.path) || !file.additions) return null;
-  const entries = workflowEntries(file);
+export const isWorkflow = (path) => /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(path);
+
+function workflowPrivilege(entries) {
   const triggers = entries.filter((e) =>
     (e.path.join(".") === "on" && /(?:^|[\s\[,{'"])pull_request_target(?:$|[\s\]},:'"])/.test(e.value)) ||
     e.path.join(".") === "on.pull_request_target");
@@ -96,6 +107,7 @@ export function workflowReview(file) {
     steps.get(id).entries.push(e);
   }
   const checkoutByJob = new Map();
+  let privilegedCheckout;
   for (const step of steps.values()) {
     const uses = step.entries.find((e) => e.path.length === 5 && e.key === "uses");
     const run = step.entries.find((e) => e.path.length === 5 && e.key === "run");
@@ -113,18 +125,66 @@ export function workflowReview(file) {
     }
     if (uses && /^['"]?actions\/checkout@/.test(uses.value)) {
       const ref = step.entries.find((e) => e.path.at(-2) === "with" && e.key === "ref");
+      const repo = step.entries.find((e) => e.path.at(-2) === "with" && e.key === "repository");
       // A subsequent checkout changes the visible workspace provenance.
       checkoutByJob.delete(step.job);
-      if (ref && prRef.test(ref.value)) checkoutByJob.set(step.job, { ...ref, changed: ref.changed || uses.changed });
+      const head = ref && prRef.test(ref.value) ? ref : repo && headRepository.test(repo.value) ? repo : null;
+      if (head) {
+        checkoutByJob.set(step.job, { ...head, changed: head.changed || uses.changed });
+        if ((trigger || broad.some((e) => e.segment === head.segment && (e.path.length === 1 || e.path[1] === step.entries[0].path[1]))) &&
+            (head.changed || uses.changed || trigger?.changed)) privilegedCheckout ??= head;
+      }
     }
   }
-  const boundary = [...triggers, ...broad].find((e) => e.changed);
+  const boundary = privilegedCheckout ?? [...triggers, ...broad].find((e) => e.changed);
   if (boundary) return { rule: "workflow-privilege", severity: "medium", line: boundary.line,
     title: "Review this workflow privilege boundary",
-    reason: "The patch adds pull_request_target or write-all, but does not show a supported untrusted-code execution path. Missing context does not establish safety.",
+    reason: privilegedCheckout
+      ? "A workflow with elevated privileges explicitly checks out a pull request head."
+      : "The patch adds pull_request_target or grants write-all permissions.",
     action: "Inspect the complete workflow, checkout refs, executed code and token permissions before approving." };
-  return { rule: "workflow", severity: "info", line: null,
+  return null;
+}
+
+const runStep = (entry) => entry.key === "run" && entry.path.at(-2)?.startsWith("@") &&
+  (entry.path.length === 2 || entry.path.at(-3) === "steps");
+const checks = {
+  lint: /^(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?lint(?:[\s:]|$)|(?:npx\s+|pnpm\s+exec\s+)?(?:eslint|stylelint|shellcheck|golangci-lint|actionlint)(?:\s|$)|ruff\s+check\b)/i,
+  typecheck: /^(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:type[-:]?check|check:types)(?:[\s:]|$)|(?:npx\s+|pnpm\s+exec\s+)?(?:tsc|pyright|mypy)(?:\s|$))/i,
+};
+
+function commandChecks(script, pattern) {
+  return script.split(/\n|&&|\|\||;/).some((command) => pattern.test(unquote(command.trim())));
+}
+
+export function workflowReview(file) {
+  if (!isWorkflow(file.path)) return [];
+  const entries = workflowEntries(file);
+  const findings = [];
+  const privilege = workflowPrivilege(entries);
+  if (privilege) findings.push(privilege);
+  const runs = entries.filter(runStep);
+  const exposure = runs.find((entry) => entry.changedScript.some((line) =>
+    !line.trimStart().startsWith("#") && secretExpression.test(line)));
+  if (exposure) findings.push({ rule: "workflow-secret", severity: "high", line: exposure.line,
+    title: "A secret is interpolated into a workflow script",
+    reason: "An added run command references GitHub Actions secrets directly. The command and secret names are omitted.",
+    action: "Pass secrets through a step environment variable and keep values out of arguments, traces, and logs." });
+  if (file.deletions) {
+    const before = workflowEntries(file, "old").filter(runStep);
+    for (const [check, pattern] of Object.entries(checks)) {
+      const removed = before.filter((entry) => commandChecks(entry.changedScript.join("\n"), pattern));
+      const added = runs.filter((entry) => entry.changed && commandChecks(entry.value, pattern) &&
+        commandChecks(entry.changedScript.join("\n"), pattern));
+      if (removed.length > added.length) findings.push({ rule: "ci-check-removed", severity: "medium", line: null,
+        title: `A CI ${check} command was removed`,
+        reason: `The workflow diff removes more recognized ${check} commands than it adds.`,
+        action: "Confirm that equivalent checks still run on every relevant pull request." });
+    }
+  }
+  if (!findings.length) findings.push({ rule: "workflow", severity: "low", line: null,
     title: "GitHub Actions behavior changed",
-    reason: "Workflow content changed without a matched privilege-boundary signal in the visible diff.",
-    action: "Review triggers, permissions, action pinning and handling of untrusted pull requests." };
+    reason: "The patch changes a GitHub Actions workflow.",
+    action: "Review triggers, permissions, action pinning and handling of untrusted pull requests." });
+  return findings;
 }

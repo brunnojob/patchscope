@@ -1,17 +1,18 @@
 # Security policy
 
-## Supported version
+## Supported versions
 
-Use the latest v2 release. Security fixes target the latest release; older tags are immutable snapshots and do not receive backports.
+Use the latest v2 release. Security fixes target the latest release.
 
-## Reporting a vulnerability
+## Reporting
 
-Do not open a public issue containing credentials, private patches or exploit details. Email **contato@brunnodev.store** with the affected version, a minimal synthetic reproduction and the expected impact. Never include live secrets or proprietary code. Public issues are appropriate for ordinary bugs with sanitized examples.
+Email **contato@brunnodev.store** with the affected version, a minimal synthetic patch, and the expected impact. Keep live credentials and private code out of reports. Use public issues for ordinary bugs with sanitized examples.
 
 ## Trust boundaries
 
-PatchScope parses a supplied diff using bounded heuristics. It does not execute patch content, prove vulnerabilities, replace a secret scanner or establish that a change is safe. Reports omit raw source lines and detected credential values, but filenames and configured suppression reasons can still contain sensitive information.
+- **Engine and CLI.** PatchScope parses unified diffs as data. It never invokes commands contained in a patch. Local Git scans disable external diff drivers, text conversion, filesystem-monitor commands, and configured content filters for working-tree diffs. Keep Git and PatchScope updated.
+- **Workbench.** The analysis runs in the browser with a content security policy that blocks outbound programmatic requests from the page. The service worker caches only static app assets. Patch input, local JSON configuration, and report data live in page memory. Downloads and copying a checklist happen on request.
+- **GitHub Action.** PR mode uses the workflow token to read the PR and its base configuration and to write the optional comment on the same PR. The generated workflow uses `pull_request_target` for fork access and references trusted Action code. Keep checkout of the PR head, local actions from that head, package setup for the target repository, and PR-provided shell expressions out of this workflow. Pin the Action to a reviewed commit SHA.
+- **Outputs.** Findings omit source snippets and matched credential literals. Paths and suppression reasons are still report data and may be sensitive. PR Markdown renders these values as escaped code text and limits comment and summary sizes. JSON and SARIF consumers should treat strings as untrusted. Review reports before sharing them.
 
-The browser and local CLI analyze patches locally. Explicit CLI GitHub targets download public patches over HTTPS. The opt-in CLI cache stores the latest report without saving the input patch. The Action writes reports and an optional job summary within GitHub Actions. Sharing and retention follow the consuming workflow.
-
-Run pull-request analysis with `pull_request` and read-only permissions. Do not run untrusted code through `pull_request_target`. If configuration affects review policy, use a trusted configuration file. Pin reviewed Action commit SHAs in production.
+PatchScope signals are bounded heuristics. Inputs are limited to 2 MB, 500 files, and 60,000 lines. The PR Action compares parsed totals with GitHub metadata and checks the base and head revision before posting. Treat omitted context and binary files as requiring source review. If a real credential was exposed, revoke or rotate it through the provider.

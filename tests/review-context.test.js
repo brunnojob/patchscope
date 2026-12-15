@@ -29,7 +29,7 @@ test("privileged workflow changes without execution evidence remain medium", () 
 });
 test("ordinary, read-only and narrow permission changes are informational", () => {
   for (const text of ["permissions:\n  contents: read", "permissions:\n  issues: write", "on: push", risky("on: pull_request")]) {
-    assert.equal(review(text).summary.level, "info");
+    assert.equal(review(text).summary.level, "low");
     assert.equal(privilege(text), undefined);
   }
 });

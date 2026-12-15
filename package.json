@@ -1,11 +1,11 @@
 {
   "name": "patchscope",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Review Git diffs for breaking changes, secrets, and regression risks.",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "patchscope": "scripts/cli.mjs"
+    "patchscope": "bin/patchscope.js"
   },
   "main": "./src/index.js",
   "types": "./src/index.d.ts",
@@ -17,14 +17,19 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "bin/patchscope.js",
     "scripts/cli*.mjs",
     "scripts/config.mjs",
-    "src/index.js",
+    "scripts/init.mjs",
+    "scripts/read-text.mjs",
     "src/index.d.ts",
+    "src/index.js",
     "src/engine.js",
     "src/config.js",
     "src/review-context.js",
     "src/change-risk.js",
+    "src/dependencies.js",
+    "src/markdown.js",
     "src/sarif.js"
   ],
   "repository": {

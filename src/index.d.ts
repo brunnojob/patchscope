@@ -1,4 +1,4 @@
-export type Severity = "high" | "medium" | "info";
+export type Severity = "critical" | "high" | "medium" | "low";
 export type RiskLevel = Severity | "clear";
 export type FileStatus = "added" | "modified" | "deleted" | "renamed" | "copied";
 
@@ -7,11 +7,14 @@ export const ruleIds: readonly [
   "private-key", "credential", "destructive-sql", "test-scope",
   "workflow-privilege", "tls", "dynamic-code", "lockfile", "test-coverage",
   "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema",
+  "workflow-secret", "ci-check-removed", "critical-route",
 ];
 export type RuleId = typeof ruleIds[number];
 
 export interface Config {
-  rules?: Partial<Record<RuleId, Severity | "off">>;
+  rules?: Partial<Record<RuleId, Severity | "info" | "off">>;
+  criticalPaths?: string[];
+  criticalRoutes?: string[];
   suppressions?: { rule: RuleId; path: string; line?: number; reason: string }[];
 }
 
@@ -32,6 +35,7 @@ export interface FileChange {
 }
 export interface ParsedDiff {
   files: (FileChange & { lines: DiffLine[] })[];
+  incomplete: boolean;
   warnings: string[];
 }
 export interface Finding {
@@ -53,7 +57,7 @@ export interface ModuleImpact {
   level: RiskLevel;
 }
 export interface Report {
-  version: 1;
+  version: 2;
   summary: Omit<ModuleImpact, "name"> & {
     findings: number;
     suppressed: number;
@@ -72,6 +76,7 @@ export interface Report {
     branchPoints: { added: number; removed: number };
   })[];
   modules: ModuleImpact[];
+  incomplete: boolean;
   warnings: string[];
   scope: string;
 }
@@ -86,6 +91,7 @@ export interface SarifLog {
       ruleIndex: number;
       level: "error" | "warning" | "note";
       message: { text: string };
+      properties: { severity: Severity };
       locations: { physicalLocation: {
         artifactLocation: { uri: string; uriBaseId: string };
         region?: { startLine: number };
@@ -97,8 +103,10 @@ export interface SarifLog {
 }
 
 export const limits: Readonly<{ bytes: number; files: number; lines: number }>;
-export function validateConfig(config?: Config): Required<Config>;
+export function validateConfig(config?: Config): Omit<Required<Config>, "rules"> & {
+  rules: Partial<Record<RuleId, Severity | "off">>;
+};
 export function parseDiff(input: string): ParsedDiff;
 export function analyzeDiff(input: string, config?: Config, settings?: { allowEmpty?: boolean }): Report;
-export function toMarkdown(report: Report): string;
+export function toMarkdown(report: Report, options?: { maxLength?: number }): string;
 export function toSarif(report: Report): SarifLog;

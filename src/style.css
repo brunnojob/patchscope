@@ -337,6 +337,11 @@ h1 em {
   line-height: 1;
   white-space: nowrap;
 }
+.severity.critical {
+  background: #f3e8ff;
+  color: #761d9d;
+  border-color: #e4c5f5;
+}
 .severity.high {
   background: #fff0eb;
   color: #b96a48;
@@ -347,7 +352,7 @@ h1 em {
   color: #a68024;
   border-color: #eeddaf;
 }
-.severity.info {
+.severity.low {
   background: #eeecfa;
   color: #7c68b6;
   border-color: #dcd6f0;
@@ -617,18 +622,21 @@ h1 em {
   color: #c78283;
   margin-left: 6px;
 }
-.stats .count-high {
+.stats .severity-summary {
   font-size: 22px;
-  color: #b77253;
+  text-transform: capitalize;
 }
-.stats small {
-  font-size: 10px;
-  letter-spacing: 0;
-  font-weight: 400;
+.severity-summary.critical {
+  color: #761d9d;
 }
-.count-medium {
-  color: #af9455;
-  margin-left: 16px;
+.severity-summary.high {
+  color: #9b5035;
+}
+.severity-summary.medium {
+  color: #866218;
+}
+.severity-summary.low {
+  color: #674ba3;
 }
 .review-layout {
   display: grid;
@@ -1024,9 +1032,6 @@ footer > div > span {
   .stats > div {
     padding: 0 16px;
   }
-  .count-medium {
-    margin-left: 7px;
-  }
   .results-heading {
     flex-wrap: wrap;
   }
@@ -1113,7 +1118,7 @@ footer > div > span {
   .stats strong {
     font-size: 24px;
   }
-  .stats .count-high {
+  .stats .severity-summary {
     font-size: 20px;
   }
   .stats > div > span {

@@ -1,4 +1,6 @@
 import { analyzeDiff, parseDiff, toMarkdown, limits } from "./engine.js";
+import { toSarif } from "./sarif.js";
+import { validateConfig, configLimit } from "./config.js";
 import { examples } from "./examples.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -10,7 +12,8 @@ const esc = (value) =>
       ],
   );
 let report = null,
-  patchFiles = [];
+  patchFiles = [],
+  config;
 function notify(message) {
   $("toast").textContent = message;
   $("toast").classList.add("show");
@@ -73,7 +76,7 @@ function renderFindings() {
 function analyze() {
   $("error").hidden = true;
   try {
-    report = analyzeDiff($("patch").value);
+    report = analyzeDiff($("patch").value, config);
     patchFiles = parseDiff($("patch").value).files;
     $("results").hidden = false;
     $("resultTitle").textContent =
@@ -84,7 +87,7 @@ function analyze() {
       "Signals to investigate, with the reason and a concrete next step.";
     const { summary } = report;
     $("stats").innerHTML =
-      `<div><span>FILES CHANGED</span><strong>${summary.files}</strong></div><div><span>LINES IN THE PATCH</span><strong class="line-totals"><i>+${summary.additions}</i> <em>−${summary.deletions}</em></strong></div><div><span>REVIEW PROMPTS</span><strong>${summary.findings}</strong></div><div><span>PRIORITY SIGNALS</span><strong class="count-high">${summary.counts.high} <small>high</small><span class="count-medium">${summary.counts.medium} <small>medium</small></span></strong></div>`;
+      `<div><span>FILES CHANGED</span><strong>${summary.files}</strong></div><div><span>LINES IN THE PATCH</span><strong class="line-totals"><i>+${summary.additions}</i> <em>−${summary.deletions}</em></strong></div><div><span>REVIEW PROMPTS</span><strong>${summary.findings}</strong></div><div><span>HIGHEST SEVERITY</span><strong class="severity-summary ${summary.level}">${summary.level === "clear" ? "Clear" : summary.level}</strong></div>`;
     $("warnings").hidden = !report.warnings.length;
     $("warnings").textContent = report.warnings.join(" ");
     $("filePicker").innerHTML = patchFiles
@@ -141,6 +144,7 @@ $("clear").onclick = () => {
   $("patch").value = "";
   report = null;
   patchFiles = [];
+  config = undefined;
   $("results").hidden = true;
   $("error").hidden = true;
   $("diff").replaceChildren();
@@ -160,21 +164,43 @@ async function open(file) {
     $("patch").value = await file.text();
     sizeLabel();
     analyze();
+    if (report) $("resultTitle").focus();
   } catch {
     notify("Could not read this file. Try pasting the diff.");
   }
 }
 $("openFile").onclick = () => $("fileInput").click();
+$("openConfig").onclick = () => $("configInput").click();
+$("configInput").onchange = async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  if (file.size > configLimit) {
+    notify("Configuration exceeds 256 KB.");
+    return;
+  }
+  try {
+    config = validateConfig(JSON.parse(await file.text()));
+    if ($("patch").value.trim()) analyze();
+    else notify("Configuration loaded for this session.");
+  } catch {
+    notify("Could not load this PatchScope JSON configuration.");
+  }
+};
 $("fileInput").onchange = async (event) => {
   await open(event.target.files[0]);
   event.target.value = "";
 };
 document.addEventListener("dragover", (event) => {
+  if (!event.dataTransfer.types.includes("Files")) return;
   event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
 });
 document.addEventListener("drop", (event) => {
+  if (!event.dataTransfer.files.length) return;
   event.preventDefault();
-  if (event.dataTransfer.files.length) open(event.dataTransfer.files[0]);
+  if (event.dataTransfer.files.length === 1) open(event.dataTransfer.files[0]);
+  else notify("Open one patch at a time.");
 });
 function download(content, type, name) {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -200,6 +226,14 @@ $("downloadJson").onclick = () => {
       "patchscope-review.json",
     );
 };
+$("downloadSarif").onclick = () => {
+  if (report)
+    download(
+      JSON.stringify(toSarif(report), null, 2),
+      "application/sarif+json",
+      "patchscope-review.sarif",
+    );
+};
 $("copyReport").onclick = async () => {
   if (!report) return;
   try {
@@ -209,3 +243,9 @@ $("copyReport").onclick = async () => {
     notify("Clipboard unavailable. Use Markdown download instead.");
   }
 };
+
+if ("serviceWorker" in navigator && ["https:", "http:"].includes(location.protocol)) {
+  navigator.serviceWorker.register(new URL("../sw.js", import.meta.url)).catch(() => {
+    // The loaded Workbench can still analyze patches with networking disabled.
+  });
+}

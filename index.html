@@ -2,6 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'" />
+    <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f6f5f1" />
     <meta
@@ -93,7 +95,7 @@
             <h2>A little context goes a long way.</h2>
           </div>
           <span id="localStatus" class="local-badge"
-            ><span class="live-dot"></span> Code stays on this device</span
+            ><span class="live-dot"></span> 100% Local — No data leaves your browser</span>
           >
         </div>
         <div class="input-layout">
@@ -101,7 +103,8 @@
             <div class="panel-title">
               <h3>Your patch</h3>
               <div>
-                <button id="openFile" class="mini-button">Open .diff</button
+                <button id="openFile" class="mini-button">Open .diff / .patch</button>
+                ><button id="openConfig" class="mini-button">Load config</button
                 ><button id="clear" class="mini-button">Clear</button>
               </div>
             </div>
@@ -123,6 +126,7 @@
               accept=".diff,.patch,.txt,text/plain"
               hidden
             />
+            <input id="configInput" type="file" accept=".json,application/json" hidden />
           </section>
           <aside class="examples-panel">
             <span class="eyebrow">NOTHING TO PASTE YET?</span>
@@ -165,7 +169,8 @@
             <div class="export-actions">
               <button id="copyReport">Copy checklist</button
               ><button id="downloadMd">Markdown ↓</button
-              ><button id="downloadJson">JSON ↓</button>
+              ><button id="downloadJson">JSON ↓</button
+              ><button id="downloadSarif">SARIF ↓</button>
             </div>
           </div>
           <div id="stats" class="stats"></div>
@@ -178,9 +183,10 @@
                   >Show
                   <select id="filter" aria-label="Filter review prompts">
                     <option value="all">All signals</option>
+                    <option value="critical">Critical</option>
                     <option value="high">High</option>
                     <option value="medium">Medium</option>
-                    <option value="info">Info</option>
+                    <option value="low">Low</option>
                   </select></label
                 >
               </div>

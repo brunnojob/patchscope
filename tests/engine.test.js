@@ -145,7 +145,7 @@ test("dependency prompts stay scoped to each package and ecosystem", () => {
     [manifest("apps/api/package.json"), manifest("apps/web/package.json"),
       manifest("apps/api/package-lock.json"), manifest("apps/web/go.sum")].join("\n"),
   );
-  assert.deepEqual(report.findings.filter((f) => f.rule === "lockfile").map((f) => f.path), ["apps/web/package.json"]);
+  assert.deepEqual(report.findings.filter((f) => f.rule === "lockfile").map((f) => f.path), ["apps/web/go.sum", "apps/web/package.json"]);
 });
 test("workspace lockfiles are not silently assumed to cover nested packages", () => {
   const report = analyzeDiff(
@@ -175,7 +175,7 @@ test("Markdown escapes untrusted path markup and does not include raw patch text
     patch("src/<img>.js", "@@ -0,0 +1 @@\n+eval(userInput)"),
   );
   const result = toMarkdown(report);
-  assert.ok(result.includes("\\<img\\>"));
+  assert.ok(result.includes("&#60;img&#62;"));
   assert.ok(!result.includes("eval(userInput)"));
 });
 test("CRLF input and no-newline markers retain line counts", () => {
@@ -187,4 +187,12 @@ test("CRLF input and no-newline markers retain line counts", () => {
   ).files[0];
   assert.equal(file.additions, 1);
   assert.equal(file.deletions, 1);
+});
+
+test("incomplete hunks are disclosed even when all changed lines are present", () => {
+  const report = analyzeDiff(patch("file.txt", "@@ -1,2 +1,2 @@\n-old\n+new"));
+  assert.equal(report.summary.additions, 1);
+  assert.equal(report.summary.deletions, 1);
+  assert.equal(report.incomplete, true);
+  assert.match(report.warnings.join(" "), /incomplete or malformed/);
 });

@@ -25,6 +25,7 @@ try {
   const [packed] = JSON.parse(run(process.execPath, [npm, "pack", "--json", "--pack-destination", scratch], process.cwd()));
   const tarball = join(scratch, packed.filename);
   const files = packed.files.map(({ path }) => path);
+  assert.ok(files.includes("bin/patchscope.js"));
   assert.ok(files.includes("scripts/cli.mjs"));
   assert.ok(files.includes("src/index.d.ts"));
   assert.ok(!files.some((path) => /^(tests|docs|\.github)\//.test(path)));
@@ -39,7 +40,8 @@ try {
   await writeFile(join(scratch, "readme.md"), "# Test\n");
   run("git", ["add", "--", "readme.md"]);
   assert.equal(JSON.parse(invoke("--staged", "--json")).summary.files, 1);
-  assert.match(invoke("--markdown"), /PatchScope review checklist/);
+  assert.match(invoke("scan", "--format", "markdown"), /PatchScope review checklist/);
+  assert.match(invoke("init"), /Created \.github\/workflows\/patchscope\.yml/);
 
   run(process.execPath, [npm, "install", "--offline", "--no-audit", "--no-fund", tarball]);
   const api = run(process.execPath, ["--input-type=module", "-e",
