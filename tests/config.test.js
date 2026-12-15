@@ -75,3 +75,28 @@ test("SARIF supports file-level prompts, warnings and empty reports", () => {
   const unsupported = toSarif(analyzeDiff("diff --git a/a b/a\nindex 123..456 100644"));
   assert.equal(unsupported.runs[0].invocations[0].toolExecutionNotifications.length, 1);
 });
+
+test("unpinned-action defaults to medium and supports severity overrides and off", () => {
+  const patch = `diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,5 @@
++jobs:
++  check:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4`;
+  const report = analyzeDiff(patch);
+  assert.equal(report.findings.length, 1);
+  assert.equal(report.findings[0].rule, "unpinned-action");
+  assert.equal(report.findings[0].severity, "medium");
+  const raised = analyzeDiff(patch, { rules: { "unpinned-action": "high" } });
+  assert.equal(raised.findings[0].severity, "high");
+  assert.equal(raised.summary.counts.high, 1);
+  const disabled = analyzeDiff(patch, { rules: { "unpinned-action": "off" } });
+  assert.equal(disabled.findings.length, 0);
+  assert.deepEqual(disabled.configuration.disabledRules, ["unpinned-action"]);
+  assert.ok(ruleIds.includes("unpinned-action"));
+  assert.equal(validateConfig({ rules: { "unpinned-action": "low" } }).rules["unpinned-action"], "low");
+});

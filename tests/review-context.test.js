@@ -8,7 +8,8 @@ const workflow = (text) => added(".github/workflows/review.yml", text);
 const review = (text) => analyzeDiff(workflow(text));
 const privilege = (text) => review(text).findings.find((f) => f.rule === "workflow-privilege");
 const head = "${{ github.event.pull_request.head.sha }}";
-const checkout = `      - uses: actions/checkout@v4\n        with:\n          ref: ${head}`;
+const pin = "0123456789abcdef0123456789abcdef01234567";
+const checkout = `      - uses: actions/checkout@${pin}\n        with:\n          ref: ${head}`;
 const job = (steps) => `jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n${steps}`;
 const risky = (trigger = "on: pull_request_target") => `${trigger}\n${job(`${checkout}\n      - run: npm test`)}`;
 
@@ -23,7 +24,7 @@ test("privileged PR checkout followed by execution is high and has no generic du
 });
 test("privileged workflow changes without execution evidence remain medium", () => {
   for (const text of ["permissions: write-all", "on: pull_request_target", `on: pull_request_target\n${job(checkout)}`,
-    `on: pull_request_target\n${job("      - uses: actions/github-script@v7")}`]) {
+    `on: pull_request_target\n${job(`      - uses: actions/github-script@${pin}`)}`]) {
     assert.equal(privilege(text).severity, "medium");
   }
 });
@@ -47,7 +48,7 @@ test("script literals and env fields are not parsed as workflow settings", () =>
 test("checkout and execution in different jobs or reversed order do not escalate", () => {
   assert.equal(privilege(`on: pull_request_target\n${job(checkout)}\n  other:\n    steps:\n      - run: npm test`).severity, "medium");
   assert.equal(privilege(`on: pull_request_target\n${job(`      - run: npm test\n${checkout}`)}`).severity, "medium");
-  assert.equal(privilege(`on: pull_request_target\n${job(`${checkout}\n      - uses: actions/checkout@v4\n      - run: npm test`)}`).severity, "medium");
+  assert.equal(privilege(`on: pull_request_target\n${job(`${checkout}\n      - uses: actions/checkout@${pin}\n      - run: npm test`)}`).severity, "medium");
 });
 test("untrusted PR expressions in run commands and local actions are high", () => {
   assert.equal(privilege(`on: pull_request_target\n${job('      - run: |\n          echo "${{ github.event.pull_request.title }}"')}`).severity, "high");
@@ -105,4 +106,35 @@ test("context trigger and checkout are considered when only execution is added",
   const lines = text.split("\n");
   const diff = `--- a/.github/workflows/test.yml\n+++ b/.github/workflows/test.yml\n@@ -1,${lines.length - 1} +1,${lines.length} @@\n${lines.map((l, i) => (i === lines.length - 1 ? '+' : ' ') + l).join('\n')}`;
   assert.equal(analyzeDiff(diff).summary.level, "high");
+});
+
+const unpinned = (report) => report.findings.filter((f) => f.rule === "unpinned-action");
+test("mutable tags, branches and missing refs in added action steps are medium findings", () => {
+  for (const [uses, line] of [["actions/checkout@v4", 5], ["actions/checkout@main", 5], ["actions/checkout", 5], ['"actions/checkout@v4"', 5]]) {
+    const report = review(`jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${uses}`);
+    assert.equal(unpinned(report).length, 1);
+    assert.equal(unpinned(report)[0].severity, "medium");
+    assert.equal(unpinned(report)[0].line, line);
+    assert.equal(report.findings.some((f) => f.rule === "workflow"), false);
+  }
+});
+test("actions pinned to a full commit SHA and local or docker actions are not flagged", () => {
+  for (const uses of [`actions/checkout@${pin}`, "actions/checkout@" + pin.toUpperCase(),
+    "./.github/actions/test", "docker://alpine:3.20"]) {
+    const report = review(job(`      - uses: ${uses}`));
+    assert.equal(unpinned(report).length, 0);
+  }
+});
+test("unchanged action context lines and pinned-to-mutable changes are handled", () => {
+  const file = ".github/workflows/test.yml";
+  const context = `--- a/${file}\n+++ b/${file}\n@@ -1,5 +1,6 @@\n jobs:\n   check:\n     runs-on: ubuntu-latest\n     steps:\n       - uses: actions/checkout@v4\n+      - run: echo ok`;
+  assert.equal(unpinned(analyzeDiff(context)).length, 0);
+  const changed = `--- a/${file}\n+++ b/${file}\n@@ -1,5 +1,5 @@\n jobs:\n   check:\n     runs-on: ubuntu-latest\n     steps:\n-      - uses: actions/checkout@${pin}\n+      - uses: actions/checkout@v4`;
+  const report = analyzeDiff(changed);
+  assert.equal(unpinned(report).length, 1);
+  assert.equal(unpinned(report)[0].line, 5);
+});
+test("uses keys outside job steps are ignored", () => {
+  const text = `name: ci\non:\n  push:\nuses: actions/checkout@v4\njobs:\n  check:\n    uses: owner/repo/.github/workflows/build.yml@v1`;
+  assert.equal(unpinned(review(text)).length, 0);
 });
