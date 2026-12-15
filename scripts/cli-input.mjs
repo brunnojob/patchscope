@@ -135,8 +135,8 @@ async function pathStatus(path) {
   }
 }
 
-export async function selectInput({ target, repo, pr, staged, unstaged, base }) {
-  const localMode = staged || unstaged || base;
+export async function selectInput({ target, repo, pr, staged, unstaged, base, commit }) {
+  const localMode = staged || unstaged || base || commit;
   const repoPath = repo && resolve(repo);
   const repoStatus = repoPath && await pathStatus(repoPath);
   const remote = repo && repositoryName.test(repo) && !repoStatus;
@@ -165,5 +165,5 @@ export async function selectInput({ target, repo, pr, staged, unstaged, base }) 
   if (revision && /\.(?:diff|patch)$/i.test(revision))
     throw new Error("Patch file not found. Check the path.");
   const root = await gitRoot(repoPath ?? (targetStatus?.isDirectory() ? targetPath : process.cwd()));
-  return { kind: "local", root, read: () => localPatch(root, { revision, staged, unstaged, base }) };
+  return { kind: "local", root, read: () => localPatch(root, { revision: commit ?? revision, staged, unstaged, base }) };
 }
