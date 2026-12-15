@@ -1,33 +1,22 @@
 import { execFile } from "node:child_process";
-import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { limits } from "../src/engine.js";
+import { readText, readTextFile } from "./read-text.mjs";
 
 const exec = promisify(execFile);
 const repositoryName = /^[a-z\d](?:[a-z\d-]*[a-z\d])?\/[\w.-]+$/i;
 const githubHosts = new Set(["github.com", "api.github.com", "patch-diff.githubusercontent.com"]);
 const diffOptions = [
   "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
-  "--src-prefix=a/", "--dst-prefix=b/", "--find-renames", "-l1000", "--submodule=short", "--unified=8",
+  "--src-prefix=a/", "--dst-prefix=b/", "--find-renames", "-l1000", "--submodule=short", "--ignore-submodules=dirty", "--diff-algorithm=myers",
+  "--indent-heuristic", "--inter-hunk-context=0", "--unified=8",
 ];
 
-async function readPatch(stream) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of stream) {
-    const buffer = Buffer.from(chunk);
-    size += buffer.length;
-    if (size > limits.bytes) throw new Error("Patch exceeds 2 MB. Review a smaller change.");
-    chunks.push(buffer);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-async function git(cwd, args) {
+async function git(cwd, args, { overrides = [], noMatch = false } = {}) {
   try {
-    const { stdout } = await exec("git", ["-c", "core.fsmonitor=false", "-c", "diff.suppressBlankEmpty=false", "--no-pager", ...args], {
+    const { stdout } = await exec("git", ["-c", "core.fsmonitor=false", "-c", "diff.suppressBlankEmpty=false", "-c", "core.hooksPath=", "--no-pager", ...overrides, ...args], {
       cwd, encoding: "buffer", maxBuffer: limits.bytes, timeout: 10_000, windowsHide: true,
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
     });
@@ -37,30 +26,52 @@ async function git(cwd, args) {
     if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
       throw new Error("Patch exceeds 2 MB. Review a smaller change.");
     if (error.killed) throw new Error("Git timed out after 10 seconds.");
-    if (args[0] === "rev-parse" && args.includes("HEAD") && error.code === 1) return "";
+    if (noMatch && error.code === 1) return "";
     throw new Error(error.stderr?.toString("utf8").trim() || "Git could not read the requested change.");
   }
 }
 
-async function localPatch(directory, revision, staged) {
-  const root = (await git(directory, ["rev-parse", "--show-toplevel"])).replace(/\r?\n$/, "");
+export async function gitRoot(directory = process.cwd()) {
+  return (await git(directory, ["rev-parse", "--show-toplevel"])).replace(/\r?\n$/, "");
+}
+
+const commitAt = async (root, ref, noMatch = false) => (
+  await git(root, ["rev-parse", "--verify", ...(noMatch ? ["--quiet"] : []), "--end-of-options", `${ref}^{commit}`], { noMatch })
+).trim();
+
+async function workingDiff(root, args) {
+  // A tracked .gitattributes file can select a locally configured external
+  // filter even when --no-ext-diff and --no-textconv are in effect.
+  const keys = await git(root, ["config", "--name-only", "--null", "--get-regexp",
+    "^filter\\..*\\.(clean|smudge|process|required)$"], { noMatch: true });
+  const drivers = new Set(keys.split("\0").filter(Boolean).map((key) => key.slice(0, key.lastIndexOf("."))));
+  const overrides = [...drivers].flatMap((driver) => ["clean=", "smudge=", "process=", "required=false"].flatMap((setting) =>
+    ["-c", `${driver}.${setting}`]));
+  return git(root, args, { overrides });
+}
+
+async function localPatch(root, { revision, staged, unstaged, base }) {
   const diff = ["diff", ...diffOptions];
   if (revision?.startsWith("-")) throw new Error("A Git revision cannot start with '-'.");
   if (revision?.includes("..")) return git(root, [...diff, revision, "--"]);
   if (revision) {
-    const commit = (await git(root, ["rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`])).trim();
+    const commit = await commitAt(root, revision);
     return git(root, ["show", "--format=", "--diff-merges=first-parent", ...diffOptions, commit, "--"]);
   }
   if (staged) return git(root, [...diff, "--cached", "--"]);
-  const head = (await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"])).trim();
-  if (head) return git(root, [...diff, head, "--"]);
+  if (unstaged) return workingDiff(root, [...diff, "--"]);
+  if (base) {
+    const [baseCommit, head] = await Promise.all([commitAt(root, base), commitAt(root, "HEAD")]);
+    const ancestor = (await git(root, ["merge-base", baseCommit, head])).trim();
+    return workingDiff(root, [...diff, ancestor, "--"]);
+  }
+  const head = await commitAt(root, "HEAD", true);
+  if (head) return workingDiff(root, [...diff, head, "--"]);
   // Git recognizes the empty tree for the repository's object format.
-  const { stdout } = await exec("git", ["rev-parse", "--show-object-format"], {
-    cwd: root, encoding: "utf8", timeout: 10_000, windowsHide: true,
-  });
+  const algorithm = (await git(root, ["rev-parse", "--show-object-format"])).trim();
   const { createHash } = await import("node:crypto");
-  const emptyTree = createHash(stdout.trim()).update("tree 0\0").digest("hex");
-  return git(root, [...diff, emptyTree, "--"]);
+  const emptyTree = createHash(algorithm).update("tree 0\0").digest("hex");
+  return workingDiff(root, [...diff, emptyTree, "--"]);
 }
 
 function githubURL(value, repository) {
@@ -98,7 +109,7 @@ export async function fetchGitHub(url, request = fetch) {
         throw new Error("GitHub returned a page instead of a patch. Check that the target is public.");
       }
       if (!response.body) throw new Error("GitHub returned no response body.");
-      return await readPatch(response.body);
+      return await readText(response.body, limits.bytes, "Patch");
     }
   } catch (error) {
     if (signal.aborted) throw new Error("GitHub request timed out after 15 seconds.");
@@ -124,36 +135,35 @@ async function pathStatus(path) {
   }
 }
 
-export async function selectInput({ target, repo, pr, staged }) {
+export async function selectInput({ target, repo, pr, staged, unstaged, base }) {
+  const localMode = staged || unstaged || base;
   const repoPath = repo && resolve(repo);
   const repoStatus = repoPath && await pathStatus(repoPath);
   const remote = repo && repositoryName.test(repo) && !repoStatus;
   if (pr !== undefined || remote) {
-    if (target || staged || (repo && !remote))
-      throw new Error("GitHub targets cannot be combined with local paths, revisions, or --staged.");
+    if (target || localMode || (repo && !remote))
+      throw new Error("GitHub targets cannot be combined with local paths, revisions, or local diff options.");
     const url = pr === undefined ? null : githubURL(pr, repo);
     return { kind: "remote", read: () => url ? fetchGitHub(url) : latestPatch(repo) };
   }
   if (target === "-") {
-    if (staged || repo) throw new Error("Stdin cannot be combined with --staged or --repo.");
-    return { kind: "patch", read: () => readPatch(process.stdin) };
+    if (localMode || repo) throw new Error("Stdin cannot be combined with local diff options or --repo.");
+    return { kind: "patch", read: () => readText(process.stdin, limits.bytes, "Patch") };
   }
   const targetPath = target && resolve(target);
   const targetStatus = targetPath && await pathStatus(targetPath);
   if (targetStatus?.isFile()) {
-    if (staged || repo) throw new Error("A patch file cannot be combined with --staged or --repo.");
-    return { kind: "patch", read: () => readPatch(createReadStream(targetPath)) };
+    if (localMode || repo) throw new Error("A patch file cannot be combined with local diff options or --repo.");
+    return { kind: "patch", read: () => readTextFile(targetPath, limits.bytes, "Patch") };
   }
   if (targetStatus?.isDirectory() && repo) throw new Error("Specify the repository path only once.");
   if (repoPath && !repoStatus?.isDirectory()) throw new Error("Repository directory not found. Check --repo.");
   if (targetStatus && !targetStatus.isFile() && !targetStatus.isDirectory())
     throw new Error("Use a regular patch file or a Git repository directory.");
   const revision = targetStatus?.isDirectory() ? undefined : target;
-  if (revision && staged) throw new Error("A revision cannot be combined with --staged.");
+  if (revision && localMode) throw new Error("A revision cannot be combined with local diff options.");
   if (revision && /\.(?:diff|patch)$/i.test(revision))
     throw new Error("Patch file not found. Check the path.");
-  return {
-    kind: "local",
-    read: () => localPatch(repoPath ?? (targetStatus?.isDirectory() ? targetPath : process.cwd()), revision, staged),
-  };
+  const root = await gitRoot(repoPath ?? (targetStatus?.isDirectory() ? targetPath : process.cwd()));
+  return { kind: "local", root, read: () => localPatch(root, { revision, staged, unstaged, base }) };
 }

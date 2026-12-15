@@ -3,7 +3,9 @@ export const ruleIds = Object.freeze([
   "private-key", "credential", "destructive-sql", "test-scope",
   "workflow-privilege", "tls", "dynamic-code", "lockfile", "test-coverage",
   "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema",
+  "workflow-secret", "ci-check-removed", "critical-route",
 ]);
+export const configLimit = 256_000;
 
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const keys = (value, allowed, label) => {
@@ -13,14 +15,14 @@ const keys = (value, allowed, label) => {
 
 export function validateConfig(config = {}) {
   if (!object(config)) throw new Error("Configuration must be a JSON object.");
-  keys(config, ["rules", "suppressions"], "configuration");
+  keys(config, ["rules", "suppressions", "criticalPaths", "criticalRoutes"], "configuration");
   const rules = config.rules === undefined ? {} : config.rules;
   const suppressions = config.suppressions === undefined ? [] : config.suppressions;
   if (!object(rules)) throw new Error("rules must be an object.");
   for (const [rule, severity] of Object.entries(rules)) {
     if (!ruleIds.includes(rule)) throw new Error(`Unknown rule: ${rule}`);
-    if (!["high", "medium", "info", "off"].includes(severity))
-      throw new Error(`Invalid severity for ${rule}; use high, medium, info or off.`);
+    if (!["critical", "high", "medium", "low", "info", "off"].includes(severity))
+      throw new Error(`Invalid severity for ${rule}; use critical, high, medium, low or off.`);
   }
   if (!Array.isArray(suppressions) || suppressions.length > 1000)
     throw new Error("suppressions must be an array with at most 1,000 entries.");
@@ -35,8 +37,26 @@ export function validateConfig(config = {}) {
     if (typeof suppression.reason !== "string" || !suppression.reason.trim() || suppression.reason.length > 500)
       throw new Error("A suppression requires a non-empty reason of at most 500 characters.");
   }
-  return { rules: { ...rules }, suppressions: suppressions.map((entry) => ({ ...entry, reason: entry.reason.trim() })) };
+  return {
+    rules: Object.fromEntries(Object.entries(rules).map(([rule, severity]) => [rule, severity === "info" ? "low" : severity])),
+    suppressions: suppressions.map((entry) => ({ ...entry, reason: entry.reason.trim() })),
+    criticalPaths: pathList(config, "criticalPaths", false),
+    criticalRoutes: pathList(config, "criticalRoutes", true),
+  };
 }
+
+function pathList(config, key, route) {
+  const paths = config[key] === undefined ? [] : config[key];
+  if (!Array.isArray(paths) || paths.length > 500 || paths.some((path) =>
+    typeof path !== "string" || !path || path.length > 500 || path.trim() !== path ||
+    path.startsWith("/") !== route || path.includes("//") ||
+    /[\\\u0000-\u001f\u007f*?]|(?:^|\/)\.{1,2}(?:\/|$)/.test(path)))
+    throw new Error(`${key} must contain at most 500 ${route ? "absolute HTTP" : "repository-relative"} paths.`);
+  return [...new Set(paths)];
+}
+
+export const matchesPath = (path, patterns) =>
+  patterns.some((pattern) => path === pattern || (pattern.endsWith("/") && path.startsWith(pattern)));
 
 export function configureFindings(findings, config) {
   const active = [], suppressed = [];

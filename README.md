@@ -1,106 +1,89 @@
 # PatchScope
 
-Catch breaking changes, leaked credentials, and regression risks in Git diffs before they ship.
+Review Git diffs for exposed credentials, risky workflows, breaking changes, and regressions. The CLI, GitHub Action, and browser Workbench share the same deterministic engine. The engine has zero runtime dependencies and needs no AI service or API key.
 
-[![GitHub stars](https://img.shields.io/github/stars/brunnojob/patchscope?style=flat&logo=github&label=stars)](https://github.com/brunnojob/patchscope/stargazers)
 [![Build](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/patchscope)](https://www.npmjs.com/package/patchscope)
 [![License](https://img.shields.io/github/license/brunnojob/patchscope)](LICENSE)
 
-## Quick Start (Zero Install)
+## CLI
 
-Run inside a Git working tree with Git and Node.js 22+.
-
-~~~sh
-npx --yes patchscope
-~~~
-
-Bun users can run `bunx patchscope`. PatchScope reviews staged and unstaged changes to tracked files. Stage new files to include them. Local analysis requires no account, API key, or `.env` file.
-
-![PatchScope terminal preview showing which modules changed and a high-risk route change](docs/media/terminal-preview.png)
-
-## Use it every day
-
-### Before a commit
-
-~~~sh
-npx --yes patchscope --staged --interactive
-~~~
-
-Review exactly what you staged. Pick a finding by number to see what triggered it and what to check.
-
-![Animated terminal recording showing PatchScope spotting a breaking route and opening the finding](docs/media/before-commit.gif)
-
-### In pull requests and CI
-
-~~~sh
-npx --yes patchscope HEAD~1..HEAD --ci --fail-on high --markdown > review.md
-~~~
-
-Paste the checklist into a PR or release note. With `--fail-on high`, PatchScope still writes the report and exits `2` if it finds high-risk changes. Use `origin/main...HEAD` to review a whole branch from its merge base.
-
-![Animated terminal recording showing PatchScope writing a Markdown checklist and returning exit code 2](docs/media/pull-request-ci.gif)
-
-<details>
-<summary>More commands and formats</summary>
+Use Git and Node.js 22 or later. The examples below use the npm package. To run a specific GitHub revision before it is published to npm, use `npx --yes --package=github:brunnojob/patchscope#<ref> patchscope` in place of `npx --yes patchscope`.
 
 | Task | Command |
 | --- | --- |
-| Review a public GitHub PR | `npx --yes patchscope --pr https://github.com/brunnojob/patchscope/pull/17` |
-| Review another local repo as JSON | `npx --yes patchscope --repo ../my-app --json` |
-| Export a saved patch as SARIF | `npx --yes patchscope change.diff --format sarif` |
-| List every option | `npx --yes patchscope --help` |
+| Review all tracked local changes | `npx --yes patchscope` |
+| Review only staged changes | `npx --yes patchscope scan --staged` |
+| Review the unstaged working-tree diff | `npx --yes patchscope scan --unstaged` |
+| Compare the working tree to the merge base with `main` | `npx --yes patchscope scan --base main --format table` |
+| Write a JSON report and fail on critical findings | `npx --yes patchscope scan --format json --fail-on critical > review.json` |
+| Write Markdown and fail on high or critical findings | `npx --yes patchscope scan --staged --format markdown --fail-on high > review.md` |
+| Convert a saved diff to SARIF | `npx --yes patchscope scan changes.diff --format sarif > review.sarif` |
+| Scan stdin with a specific policy | `git diff --cached \| npx --yes patchscope scan - --config team-policy.json --format json` |
+| Install the PR workflow and default policy | `npx --yes patchscope init` |
 
-### Configure rules and explain exceptions
+The default scan compares tracked working-tree content to `HEAD`. Stage a new file to include it. `--staged` compares the index to `HEAD`, and `--unstaged` compares the working tree to the index. An explicit Git revision or range also works, such as `patchscope scan origin/main...HEAD`. Add `--ci` for complete, colorless terminal output or `--interactive` to inspect findings by number.
 
-Use `--config patchscope.json` to set rule severities and document suppressions by rule and path. Use `--cache` to cache the most recent report. The npm package also exports a typed ESM API. For visual patch inspection, use the [browser workspace](https://brunnojob.github.io/patchscope/).
+Exit codes are **0** for a completed scan below the threshold, **1** for input or analysis errors, and **2** when an active finding meets the threshold. The CLI writes the report before exiting with code 2. Existing `--json`, `--markdown`, and `--format terminal` aliases continue to work. `info` in older policies maps to `low`.
 
-</details>
+Local Git, patch-file, and stdin scans work without network access once PatchScope is installed. The optional `--pr` and `--repo owner/repo` inputs download public diffs from GitHub.
 
-## GitHub Actions
+![PatchScope terminal output showing module impact and review findings](docs/media/terminal-preview.png)
 
-<details>
-<summary>Review the PR diff and block high-risk changes</summary>
+## Configuration
 
-~~~yaml
-name: Review diff
-on: pull_request
-permissions:
-  contents: read
-jobs:
-  patchscope:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - name: Review changes
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: npx --yes patchscope@2.1.0 "$BASE_SHA...$HEAD_SHA" --markdown --ci --fail-on high >> "$GITHUB_STEP_SUMMARY"
+Repository scans automatically load `.patchscoperc.json` from the repository root. Use `--config PATH` for an explicit policy, including scans of saved patches or stdin. Import the same JSON in the Workbench with **Load config**.
+
+~~~json
+{
+  "criticalPaths": [".github/CODEOWNERS", "services/payments/"],
+  "criticalRoutes": ["/checkout", "/v1/billing/"],
+  "rules": { "critical-file": "high" },
+  "suppressions": [
+    {
+      "rule": "lockfile",
+      "path": "examples/package.json",
+      "reason": "This example uses the repository's root workspace lockfile."
+    }
+  ]
+}
 ~~~
 
-To retain JSON, Markdown, and SARIF artifacts, see the [GitHub Action guide](docs/github-action.md).
+An entry ending in `/` matches descendants. Other entries match exactly. HTTP route checks inspect visible Express-style and Python route declarations and OpenAPI YAML route or method declarations. Use `criticalPaths` for changes inside an implementation or in other frameworks. Set a rule to `critical`, `high`, `medium`, `low`, or `off`. A suppression requires a rule, exact path, and reason. An optional `line` restricts it to a new-file line. Suppressed findings remain visible in exported reports and do not count toward the threshold.
 
-</details>
+## GitHub Action
 
-## What it flags
+Run `patchscope init` from the target repository and commit the generated files. Init preserves any existing workflow or configuration. For an immutable setup, run `patchscope init --action-ref <40-character-reviewed-commit-sha>`. The default workflow follows PatchScope’s `main` branch.
 
-- **Breaking changes** in visible public signatures, HTTP routes, and GraphQL or OpenAPI schemas.
-- **Credential exposure** such as provider tokens, private-key headers, and credential-like literals. Reports omit matched values.
-- **Regression risk** from critical files, more branch points, destructive SQL, test changes, and privileged workflows.
+The generated workflow reads the pull request diff from GitHub and loads configuration from the PR’s base commit. It uses the built-in workflow token with `contents: read` and `pull-requests: write`. Fork PRs use the same workflow without checking out or running their code. PatchScope updates its own comment, writes a job summary, and fails at `high` or above by default. [Action inputs, outputs, and security details](docs/github-action.md)
 
-Use the module impact table to focus your review. Findings are deterministic heuristics based on the diff, so confirm them against the full code and its tests.
+## Offline Workbench
 
-## Contributing
+Open the [Workbench](https://brunnojob.github.io/patchscope/). Paste a unified diff or drop a `.diff` or `.patch` file onto the page. Inspect findings by severity and file, then download Markdown, JSON, or SARIF. Analysis, configuration, and export run in the browser. The page holds the patch in memory until you clear it or close the page.
 
-Send a minimal synthetic diff with the expected behavior. Next up are more route and schema patterns and better monorepo ownership mapping. [Contribution guide](CONTRIBUTING.md)
+On the first visit, the service worker caches the static app for later offline reloads. To start entirely offline, use a local checkout and run `npm run dev`, then open the displayed localhost address. The development server serves static files and has no analysis endpoint.
+
+## Rules
+
+| Rule ID | Default severity | Signal |
+| --- | --- | --- |
+| `private-key` | Critical | Added PEM, OpenSSH, or PGP private-key header |
+| `credential` | High | Known token formats, credential-bearing URLs, or suspicious literals |
+| `workflow-privilege` | Medium or high | Added privileged PR trigger, `write-all`, untrusted head checkout, or visible execution under `pull_request_target` |
+| `workflow-secret` | High | GitHub secret expression interpolated directly into a workflow `run` script |
+| `ci-check-removed` | Medium | Recognized lint or typecheck commands removed from a workflow without visible replacement |
+| `deleted-tests`, `test-scope` | Medium | Removed test file or added skip or focus marker |
+| `lockfile` | Medium | Same-directory dependency manifest and lockfile changes diverge in either direction |
+| `critical-file`, `critical-route` | Medium, high | Dockerfiles, CODEOWNERS, built-in or configured paths, and configured HTTP route declarations |
+| `environment` | High or low | Environment file changes, with low severity for example, sample, and template files |
+| `breaking-signature`, `breaking-route`, `breaking-schema` | High | Visible change to a public callable, HTTP route, or GraphQL or OpenAPI schema |
+| `destructive-sql`, `tls` | High | Destructive SQL operation or disabled certificate verification |
+| `dynamic-code`, `large-file`, `branch-complexity` | Medium | Dynamic execution, large file change, or increased branching |
+| `binary`, `workflow`, `test-coverage` | Low | Diff material or context that warrants a separate check |
+
+The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, incomplete hunks, and binary files can require manual review. Use the findings to prioritize review and testing. [Security policy](SECURITY.md)
+
+## Development
 
 ~~~sh
 npm run build
@@ -108,13 +91,6 @@ npm test
 npm run test:package
 ~~~
 
-## Releasing
+Use a minimal synthetic diff for rule changes. The npm package exports a typed ESM API. [Contribution guide](CONTRIBUTING.md)
 
-<details>
-<summary>Publish from a version tag</summary>
-
-Use Node.js 24, run the checks above, and merge the version bump to `main`. Push an annotated `v*` tag that matches `package.json`. The workflow checks CI, publishes to npm via OIDC, and creates a GitHub Release. Prereleases use the npm `next` tag.
-
-For npm Trusted Publishing, use owner `brunnojob`, repository `patchscope`, and workflow `release.yml` with direct publishing enabled. Complete the first automated publication within npm's activation window. [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)
-
-</details>
+For a release, use Node.js 24, merge the version bump, and push an annotated tag matching `package.json`. The release workflow validates, publishes to npm via OIDC, and creates a GitHub Release. Prereleases use the npm `next` tag. [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)

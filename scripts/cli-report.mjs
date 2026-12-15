@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import { createInterface } from "node:readline";
 
-const colors = { high: 31, medium: 33, info: 36, clear: 32 };
+const colors = { critical: 35, high: 31, medium: 33, low: 36, clear: 32 };
 const displayLimit = 12;
 
 export function terminalText(value) {
@@ -19,7 +19,7 @@ export function renderTerminal(report, { color, full }) {
     `PatchScope ${badge(summary.level, color)}  ${summary.files} files  +${summary.additions} / -${summary.deletions}  ${summary.findings} findings`,
   ];
   if (summary.files === 0) return lines.concat("No changes to review.").join("\n");
-  for (const warning of report.warnings) lines.push(`Warning: ${warning}`);
+  for (const warning of report.warnings) lines.push(`Warning: ${terminalText(warning)}`);
   const filesByModule = new Map(modules.map(({ name }) => [name, []]));
   for (const file of report.files) filesByModule.get(file.module).push(file);
   lines.push("", "Impact                       Files   Added  Removed  Risk");

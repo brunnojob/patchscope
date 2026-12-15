@@ -31,7 +31,7 @@ test("suppression requires exact rule and path; optional line narrows the match"
 });
 
 test("configuration validation catches misspellings and invalid suppressions", () => {
-  for (const config of [null, [], { rules: null }, { suppressions: null }, { rule: {} }, { rules: [] }, { rules: { typo: "off" } }, { rules: { tls: "critical" } }, { suppressions: {} },
+  for (const config of [null, [], { rules: null }, { suppressions: null }, { rule: {} }, { rules: [] }, { rules: { typo: "off" } }, { rules: { tls: "notice" } }, { suppressions: {} },
     ...[{ rule: "tls", path: "a.js", reason: " " }, { rule: "typo", path: "a.js", reason: "fixture" },
       { rule: "tls", path: "", reason: "fixture" }, { rule: "tls", path: "a.js", line: 0, reason: "fixture" },
       { rule: "tls", path: "a.js", line: 1.5, reason: "fixture" }, { rule: "tls", path: "a.js", reason: "x".repeat(501) },
@@ -63,7 +63,7 @@ test("SARIF encodes paths, maps priorities and retains explained suppressions wi
   assert.equal(result.locations[0].physicalLocation.region.startLine, 1);
   assert.deepEqual(result.suppressions, [{ kind: "external", status: "accepted", justification: "<fixture> [reviewed]" }]);
   assert.ok(!JSON.stringify(sarif).includes(secret));
-  assert.match(toMarkdown(report), /\\<fixture\\>/);
+  assert.match(toMarkdown(report), /&#60;fixture&#62;/);
 });
 
 test("SARIF supports file-level prompts, warnings and empty reports", () => {

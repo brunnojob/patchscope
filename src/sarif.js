@@ -1,13 +1,14 @@
 import { ruleIds } from "./config.js";
 
-const level = { high: "error", medium: "warning", info: "note" };
-const uri = (path) => path.split("/").map(encodeURIComponent).join("/");
+const level = { critical: "error", high: "error", medium: "warning", low: "note" };
+const uri = (path) => path.toWellFormed().split("/").map(encodeURIComponent).join("/");
 
 export function toSarif(report) {
   const result = (finding) => ({
     ruleId: finding.rule,
     ruleIndex: ruleIds.indexOf(finding.rule),
     level: level[finding.severity],
+    properties: { severity: finding.severity },
     message: { text: `${finding.title}. ${finding.reason} ${finding.action}` },
     locations: [{ physicalLocation: {
       artifactLocation: { uri: uri(finding.path), uriBaseId: "%SRCROOT%" },

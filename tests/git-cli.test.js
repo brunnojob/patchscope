@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchGitHub } from "../scripts/cli-input.mjs";
 
-const cli = fileURLToPath(new URL("../scripts/cli.mjs", import.meta.url));
+const cli = fileURLToPath(new URL("../bin/patchscope.js", import.meta.url));
 const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 const invoke = (cwd, args, env = {}) => spawnSync(process.execPath, [cli, ...args], {
   cwd, encoding: "utf8", timeout: 15_000, env: { ...process.env, ...env },
@@ -75,7 +75,7 @@ test("analyzes staged and unstaged files, ranges, and clean repositories", async
   assert.deepEqual(staged, working);
   const markdown = invoke(root, [directory, "--markdown", "--ci"]);
   assert.equal(markdown.status, 0, markdown.stderr);
-  assert.match(markdown.stdout, /\| packages\/web \| 1 \| 1 \| 1 \| 0 \| HIGH \|/);
+  assert.match(markdown.stdout, /\| <code>packages\/web<\/code> \| 1 \| 1 \| 1 \| 0 \| HIGH \|/);
   assert.match(markdown.stdout, /A public route may break clients/);
   assert.doesNotMatch(markdown.stdout, /router\.get|\x1b/);
 
@@ -135,4 +135,83 @@ test("GitHub patch fetch follows only GitHub redirects and rejects API errors", 
     status: 302, headers: { location: "https://example.org/diff" },
   })), /unsupported destination/);
   await assert.rejects(fetchGitHub(source, async () => new Response(null, { status: 404 })), /HTTP 404/);
+});
+
+test("scan chooses staged, unstaged or merge-base changes and validates conflicts", async (t) => {
+  const { directory, git } = await fixture(t);
+  await writeFile(join(directory, "README.md"), "initial\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+  git("branch", "base");
+  git("switch", "-qc", "feature");
+  await writeFile(join(directory, "committed.md"), "feature commit\n");
+  git("add", "committed.md");
+  git("commit", "-qm", "feature");
+  await writeFile(join(directory, "staged.md"), "staged\n");
+  git("add", "staged.md");
+  await writeFile(join(directory, "README.md"), "unstaged\n");
+  const paths = (...flags) => json(invoke(directory, ["scan", "--format", "json", ...flags])).files.map((file) => file.path);
+  assert.deepEqual(paths("--staged"), ["staged.md"]);
+  assert.deepEqual(paths("--unstaged"), ["README.md"]);
+  assert.deepEqual(paths("--base", "base"), ["README.md", "committed.md", "staged.md"]);
+  assert.deepEqual(paths(), ["README.md", "staged.md"]);
+  const table = invoke(directory, ["scan", "--format", "table"]);
+  assert.equal(table.status, 0, table.stderr);
+  assert.match(table.stdout, /Impact\s+Files\s+Added/);
+  for (const flags of [["--base", "base", "--staged"], ["--base", "--help"], ["--staged", "--unstaged"], ["--base=-n"]])
+    assert.equal(invoke(directory, ["scan", ...flags]).status, 1);
+});
+
+test("init installs a least-privilege workflow and never replaces existing files", async (t) => {
+  const { directory } = await fixture(t);
+  const inside = join(directory, "src");
+  await mkdir(inside);
+  const ref = "a".repeat(40);
+  const setup = invoke(inside, ["init", "--action-ref", ref]);
+  assert.equal(setup.status, 0, setup.stderr);
+  const workflow = join(directory, ".github", "workflows", "patchscope.yml");
+  const config = join(directory, ".patchscoperc.json");
+  const first = await readFile(workflow, "utf8");
+  assert.match(first, /^permissions:\n  contents: read\n  pull-requests: write$/m);
+  assert.match(first, new RegExp(`uses: brunnojob/patchscope@${ref}`));
+  assert.match(first, /cancel-in-progress: true/);
+  assert.doesNotMatch(first, /actions\/checkout|\b(?:secrets\.|run:)/);
+  assert.deepEqual(JSON.parse(await readFile(config, "utf8")), {
+    rules: {}, suppressions: [], criticalPaths: [], criticalRoutes: [],
+  });
+  await writeFile(config, '{"criticalPaths":["src/"]}');
+  const retry = invoke(inside, ["init"]);
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.equal(await readFile(config, "utf8"), '{"criticalPaths":["src/"]}');
+  assert.equal(await readFile(workflow, "utf8"), first);
+  assert.equal(invoke(inside, ["init", "--action-ref", "a\n  run: test"]).status, 1);
+});
+
+test("scan discovers config at the repository root and supports an explicit override", async (t) => {
+  const { directory, git } = await fixture(t);
+  const src = join(directory, "src");
+  await mkdir(src);
+  await writeFile(join(src, "path.js"), "const x = 1;\n");
+  git("add", "src/path.js");
+  await writeFile(join(directory, ".patchscoperc.json"), JSON.stringify({
+    criticalPaths: ["src/"], rules: { "critical-file": "critical" },
+  }));
+  assert.equal(json(invoke(src, ["scan", "--json", "--fail-on", "critical"]), 2).summary.level, "critical");
+  await writeFile(join(src, "other.json"), "{}");
+  assert.equal(json(invoke(src, ["scan", "--json", "--fail-on", "critical", "--config", "other.json"])).summary.level, "low");
+});
+
+test("local scanning disables Git clean and process filters for working-tree changes", async (t) => {
+  const { directory, git } = await fixture(t);
+  const marker = join(directory, "filter-ran.txt");
+  await writeFile(join(directory, ".gitattributes"), "*.txt filter=probe\n");
+  await writeFile(join(directory, "data.txt"), "first\n");
+  git("add", ".");
+  git("commit", "-qm", "tracked");
+  git("config", "filter.probe.clean", "echo executed > filter-ran.txt; cat");
+  git("config", "filter.probe.process", "echo executed > filter-ran.txt; cat");
+  git("config", "filter.probe.required", "true");
+  await writeFile(join(directory, "data.txt"), "updated fixture content\n");
+  assert.equal(json(invoke(directory, ["scan", "--unstaged", "--format", "json"])).summary.files, 1);
+  await assert.rejects(readFile(marker), { code: "ENOENT" });
 });

@@ -1,8 +1,25 @@
-import { readFile, stat } from "node:fs/promises";
-import { validateConfig } from "../src/config.js";
+import { configLimit, validateConfig } from "../src/config.js";
+import { readTextFile } from "./read-text.mjs";
 
-export async function loadConfig(path) {
+export const configName = ".patchscoperc.json";
+export { configLimit };
+
+export function parseConfig(text) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error("Configuration contains invalid JSON.");
+  }
+  return validateConfig(value);
+}
+
+export async function loadConfig(path, { optional = false } = {}) {
   if (!path) return validateConfig();
-  if ((await stat(path)).size > 256_000) throw new Error("Configuration exceeds 256 KB.");
-  return validateConfig(JSON.parse(await readFile(path, "utf8")));
+  try {
+    return parseConfig(await readTextFile(path, configLimit, "Configuration"));
+  } catch (error) {
+    if (optional && error.code === "ENOENT") return validateConfig();
+    throw error;
+  }
 }

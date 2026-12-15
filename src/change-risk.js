@@ -1,11 +1,12 @@
 import { isTest } from "./review-context.js";
+import { matchesPath } from "./config.js";
 
 const codeFile = /\.(?:[cm]?[jt]sx?|py|go|rs|java|rb|cs|php)$/i;
 const comment = /^\s*(?:#|\/\/|\/?\*)/;
 const literal = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|(?:\/\/|#).*$/g;
 const branch = /\b(?:if|elif|else\s+if|for|while|case|catch|except)\b|&&|\|\||\?\?/g;
 
-export const severityRank = Object.freeze({ clear: 0, info: 1, medium: 2, high: 3 });
+export const severityRank = Object.freeze({ clear: 0, low: 1, info: 1, medium: 2, high: 3, critical: 4 });
 
 export function moduleFor(path) {
   const parts = path.split("/");
@@ -19,19 +20,40 @@ export function criticalPath(path) {
   return /^\.github\/workflows\/|(?:^|\/)(?:auth|authentication|authorization|permissions|security|billing|payments|migrations|deploy|deployment|infra|terraform|k8s)(?:\/|[._-]|$)|(?:^|\/)(?:CODEOWNERS|Dockerfile(?:\.[^/]+)?|middleware\.[^/]+)$/i.test(path);
 }
 
-const providerToken = /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{35})\b/;
+const providerToken = /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{35})(?![\w-])/;
 const namedSecret = /(?<![\w.-])[\w.-]*(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret|token|password)\b["']?\s*[:=]\s*(?:"([^"\s]{16,})"|'([^'\s]{16,})'|([\w/+.-]{16,})(?=\s*(?:[#;,}]|$)))/i;
 const placeholder = /example|sample|placeholder|changeme|your[_-]|^x+$|^0+$|^test/i;
 
+function shannonEntropy(value) {
+  const counts = new Map();
+  for (const character of value) counts.set(character, (counts.get(character) ?? 0) + 1);
+  let entropy = 0;
+  for (const count of counts.values()) {
+    const probability = count / value.length;
+    entropy -= probability * Math.log2(probability);
+  }
+  return entropy;
+}
+
 export function secretRule(text, path) {
-  if (/-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----/.test(text))
+  if (/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(text))
     return "private-key";
   if (providerToken.test(text) || /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s/]+:[^@\s/]+@/i.test(text))
     return "credential";
   const match = namedSecret.exec(text);
-  if (match?.[3] && !/(?:^|\/)\.env(?:\.[^/]+)?$|\.(?:ya?ml|toml|ini|cfg|conf|properties)$/i.test(path)) return null;
+  const configPath = /(?:^|\/)\.env[^/]*$|\.(?:json|ya?ml|toml|ini|cfg|conf|properties)$/i.test(path);
   const value = match?.slice(1).find(Boolean);
-  return value && !placeholder.test(value) ? "credential" : null;
+  if (value && !placeholder.test(value) && (!match[3] || configPath)) return "credential";
+
+  // A source identifier or environment reference is not a literal credential.
+  // Generic entropy applies to quoted assignments and bare config values.
+  if (/(?:^|\/)(?:[^/]+\.lockb?|[^/]*-lock\.ya?ml|package-lock\.json|npm-shrinkwrap\.json|go\.sum)$/i.test(path)) return null;
+  const assignment = /[:=]\s*(?:"([\w/+.-]{24,128}={0,2})"|'([\w/+.-]{24,128}={0,2})'|([\w/+.-]{24,128}={0,2})\s*(?:[#;,}\])]|$))/.exec(text);
+  if (!assignment || /\b(?:sha\d*|checksum|digest|integrity|hash|commit)\s*["']?\s*[:=]/i.test(text)) return null;
+  const candidate = assignment[1] ?? assignment[2] ?? (configPath ? assignment[3] : "");
+  return candidate && !placeholder.test(candidate) && !/^[a-f\d]+$/i.test(candidate) &&
+    /[A-Z]/.test(candidate) && /[a-z]/.test(candidate) && /\d/.test(candidate) &&
+    shannonEntropy(candidate) >= 4.1 ? "credential" : null;
 }
 
 export function branchPoints(file) {
@@ -168,18 +190,21 @@ function publicSurface(file, options, side) {
   return surfaces;
 }
 
-export function breakingChanges(file) {
-  if (file.binary || (!file.deletions && file.status === "added") || isTest(file.path)) return {};
+export function breakingChanges(file, criticalRoutes = []) {
+  if (file.binary || isTest(file.path)) return {};
   const options = {
     js: /\.[cm]?[jt]sx?$/i.test(file.path),
     py: /\.py$/i.test(file.path),
     graph: /\.(?:graphql|gql|graphqls)$/i.test(file.path),
     openapi: /(?:openapi|swagger)[^/]*\.ya?ml$/i.test(file.path),
   };
-  if (!Object.values(options).some(Boolean) || (!file.deletions && !options.openapi)) return {};
+  if (!Object.values(options).some(Boolean) ||
+      (!criticalRoutes.length && ((!file.deletions && file.status === "added") || (!file.deletions && !options.openapi)))) return {};
   const before = publicSurface(file, options, "old"), after = publicSurface(file, options, "new");
   const required = [...after.schemas.entries()].find(([key, item]) => item.required && item.changed && !before.schemas.has(key));
   return {
+    criticalRoute: criticalRoutes.length ? [...after.routes, ...before.routes].find(([key, item]) =>
+      item.changed && matchesPath(key.slice(key.indexOf("/")), criticalRoutes))?.[1] : null,
     signature: compare(before.signatures, after.signatures, signatureChanged),
     route: compare(before.routes, after.routes, () => false),
     schema: required ? { line: required[1].line }

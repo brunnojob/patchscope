@@ -6,13 +6,22 @@ branding:
   color: purple
 inputs:
   diff-file:
-    description: Path to an existing unified diff file
-    required: true
+    description: Path to an existing unified diff file. Omit to review the current pull_request_target event.
+    required: false
   summary:
     description: Append the Markdown review to the GitHub Actions job summary
     default: 'true'
   config-file:
-    description: Optional path to an explicit PatchScope JSON configuration
+    description: Optional JSON configuration path for explicit diff-file mode
+    required: false
+  github-token:
+    description: GitHub workflow token for PR mode
+    required: false
+  comment:
+    description: Create or update the PatchScope PR comment in GitHub PR mode
+    default: 'false'
+  fail-on:
+    description: Fail when active findings reach high or critical
     required: false
 outputs:
   report-json:
@@ -21,6 +30,9 @@ outputs:
   report-markdown:
     description: Path to the generated Markdown report
     value: ${{ steps.review.outputs.report-markdown }}
+  critical-count:
+    description: Number of active critical findings
+    value: ${{ steps.review.outputs.critical-count }}
   high-count:
     description: Number of high-priority heuristic prompts
     value: ${{ steps.review.outputs.high-count }}
@@ -33,13 +45,17 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
       with:
         node-version: '22'
+        package-manager-cache: false
     - id: review
       shell: bash
       env:
         INPUT_DIFF_FILE: ${{ inputs.diff-file }}
         INPUT_SUMMARY: ${{ inputs.summary }}
         INPUT_CONFIG_FILE: ${{ inputs.config-file }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
       run: node "$GITHUB_ACTION_PATH/scripts/action.mjs"

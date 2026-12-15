@@ -48,7 +48,7 @@ test("CLI priority thresholds are opt-in and preserve the complete report", () =
   }
 });
 test("CLI rejects misspelled, missing and duplicate options", () => {
-  for (const options of [["--fail-on", "critical"], ["--fail-on"], ["--format"], ["--formt", "json"], ["--format", "json", "--format", "markdown"]]) {
+  for (const options of [["--fail-on", "urgent"], ["--fail-on"], ["--format"], ["--formt", "json"], ["--format", "json", "--format", "markdown"]]) {
     const result = spawnSync(process.execPath, ["scripts/cli.mjs", "docs/example.diff", ...options], { encoding: "utf8" });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /PatchScope:/);
@@ -121,5 +121,22 @@ test("CLI and Action load explicit configuration and export SARIF", async () => 
   } finally {
     if (reportDir) await rm(reportDir, { recursive: true, force: true });
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("critical threshold passes high-only findings and rejects critical findings after export", () => {
+  const high = spawnSync(process.execPath, ["bin/patchscope.js", "scan", "docs/example.diff", "--fail-on", "critical", "--format", "sarif"], {
+    encoding: "utf8",
+  });
+  assert.equal(high.status, 0, high.stderr);
+  assert.equal(JSON.parse(high.stdout).version, "2.1.0");
+  const patch = "--- /dev/null\n+++ b/test-fixture.txt\n@@ -0,0 +1 @@\n+-----" + "BEGIN PRIVATE KEY-----";
+  for (const threshold of ["high", "critical"]) {
+    const critical = spawnSync(process.execPath, ["bin/patchscope.js", "scan", "-", "--fail-on", threshold, "--format", "markdown"], {
+      input: patch, encoding: "utf8",
+    });
+    assert.equal(critical.status, 2, critical.stderr);
+    assert.match(critical.stdout, /^## CRITICAL/m);
+    assert.doesNotMatch(critical.stdout, /BEGIN PRIVATE KEY/);
   }
 });
