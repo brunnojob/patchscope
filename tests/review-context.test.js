@@ -138,3 +138,15 @@ test("uses keys outside job steps are ignored", () => {
   const text = `name: ci\non:\n  push:\nuses: actions/checkout@v4\njobs:\n  check:\n    uses: owner/repo/.github/workflows/build.yml@v1`;
   assert.equal(unpinned(review(text)).length, 0);
 });
+
+test("action pinning checks recognize changed steps in partial workflow hunks", () => {
+  const header = "--- a/.github/workflows/test.yml\n+++ b/.github/workflows/test.yml\n";
+  for (const diff of [
+    "@@ -70 +70 @@\n-      - uses: actions/checkout@v3\n+      - uses: actions/checkout@v4",
+    "@@ -70,2 +70,2 @@\n     steps:\n-      - uses: actions/checkout@v3\n+      - uses: actions/checkout@v4",
+    "@@ -70,2 +70,2 @@\n       - name: Checkout\n-        uses: actions/checkout@v3\n+        uses: actions/checkout@v4",
+  ]) assert.equal(unpinned(analyzeDiff(header + diff)).length, 1);
+  assert.equal(unpinned(analyzeDiff(header +
+    "@@ -70 +70 @@\n-    uses: owner/repo/.github/workflows/build.yml@v1\n+    uses: owner/repo/.github/workflows/build.yml@v2",
+  )).length, 0);
+});

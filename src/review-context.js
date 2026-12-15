@@ -147,7 +147,11 @@ function workflowPrivilege(entries) {
 }
 
 const unpinnedAction = (entry) => {
-  if (entry.key !== "uses" || entry.path.length !== 5 || !entry.changed || entry.line === null) return false;
+  if (entry.key !== "uses" || !entry.changed || !entry.path.at(-2)?.startsWith("@")) return false;
+  // A hunk can begin at a step or at its steps sequence without showing jobs.
+  const scope = entry.path.slice(0, -2);
+  if (scope.length && (scope.at(-1) !== "steps" ||
+      (scope.length >= 3 && (scope.length !== 3 || scope[0] !== "jobs")))) return false;
   const value = unquote(entry.value);
   if (value.startsWith("./") || value.startsWith("docker://")) return false;
   const at = value.lastIndexOf("@");
@@ -166,16 +170,18 @@ function commandChecks(script, pattern) {
   return script.split(/\n|&&|\|\||;/).some((command) => pattern.test(unquote(command.trim())));
 }
 
-export function workflowReview(file) {
+export function workflowReview(file, { checkActionPins = true } = {}) {
   if (!isWorkflow(file.path)) return [];
   const entries = workflowEntries(file);
   const findings = [];
   const privilege = workflowPrivilege(entries);
   if (privilege) findings.push(privilege);
-  for (const entry of entries.filter(unpinnedAction)) findings.push({ rule: "unpinned-action", severity: "medium", line: entry.line,
-    title: "A workflow action is not pinned to a commit SHA",
-    reason: "A changed step uses an action reference that is not a full 40-character commit SHA. Tags and branches are mutable and can change the code that runs.",
-    action: "Pin the action to a reviewed full commit SHA and update it deliberately." });
+  if (checkActionPins) {
+    for (const entry of entries.filter(unpinnedAction)) findings.push({ rule: "unpinned-action", severity: "medium", line: entry.line,
+      title: "A workflow action is not pinned to a commit SHA",
+      reason: "A changed step uses an action reference that is not a full 40-character commit SHA. Tags and branches are mutable and can change the code that runs.",
+      action: "Pin the action to a reviewed full commit SHA and update it deliberately." });
+  }
   const runs = entries.filter(runStep);
   const exposure = runs.find((entry) => entry.changedScript.some((line) =>
     !line.trimStart().startsWith("#") && secretExpression.test(line)));

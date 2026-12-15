@@ -95,7 +95,7 @@ new file mode 100644
   assert.equal(raised.findings[0].severity, "high");
   assert.equal(raised.summary.counts.high, 1);
   const disabled = analyzeDiff(patch, { rules: { "unpinned-action": "off" } });
-  assert.equal(disabled.findings.length, 0);
+  assert.deepEqual(disabled.findings.map(({ rule, severity }) => [rule, severity]), [["workflow", "low"]]);
   assert.deepEqual(disabled.configuration.disabledRules, ["unpinned-action"]);
   assert.ok(ruleIds.includes("unpinned-action"));
   assert.equal(validateConfig({ rules: { "unpinned-action": "low" } }).rules["unpinned-action"], "low");
