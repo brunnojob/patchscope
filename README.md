@@ -9,6 +9,13 @@ npx --yes github:brunnojob/patchscope
 [![Build](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/patchscope)](https://www.npmjs.com/package/patchscope)
 [![License](https://img.shields.io/github/license/brunnojob/patchscope)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/brunnojob/patchscope?style=flat&logo=github)](https://github.com/brunnojob/patchscope/stargazers)
+
+## See PatchScope in action
+
+A missing `package-lock.json` broke `npm ci` for a new VS Code test package. In this replay, PatchScope flags the staged manifest and exits `2`. With the upstream lockfile staged, PatchScope reports zero findings and `npm ci` succeeds. [VS Code PR #331862](https://github.com/microsoft/vscode/pull/331862)
+
+![Terminal demo showing npm ci fail, PatchScope identify the missing lockfile change, and both checks pass after the lockfile is staged](docs/media/patchscope-lockfile-demo.gif)
 
 ## Real-World PR Incident: Leaked Secret + Unpinned Workflow + Deleted Test
 
