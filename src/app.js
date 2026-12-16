@@ -1,7 +1,7 @@
 import { analyzeDiff, parseDiff, toMarkdown, limits } from "./engine.js";
 import { toSarif } from "./sarif.js";
 import { validateConfig, configLimit } from "./config.js";
-import { examples } from "./examples.js";
+import { examples, productionHotfixPolicy } from "./examples.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
   String(value).replace(
@@ -13,7 +13,8 @@ const esc = (value) =>
   );
 let report = null,
   patchFiles = [],
-  config;
+  config,
+  hotfixDemo = false;
 function notify(message) {
   $("toast").textContent = message;
   $("toast").classList.add("show");
@@ -68,7 +69,7 @@ function renderFindings() {
     ? findings
         .map(
           (f) =>
-            `<article class="finding"><div class="finding-top"><span class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} ↗</button></div><h4>${esc(f.title)}</h4><p>${esc(f.reason)}</p><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label></article>`,
+            `<article class="finding"><div class="finding-top"><span class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} <span aria-hidden="true">›</span></button></div><code class="finding-rule">${esc(f.rule)}</code><h4>${esc(f.title)}</h4><p>${esc(f.reason)}</p><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label></article>`,
         )
         .join("")
     : `<div class="empty-state"><strong>${report.findings.length ? "No signals in this filter." : "A focused patch. No heuristic flags."}</strong><p>${report.findings.length ? "Choose another severity to see more prompts." : "Review the change and run the relevant tests as usual."}</p></div>`;
@@ -76,16 +77,18 @@ function renderFindings() {
 function analyze() {
   $("error").hidden = true;
   try {
-    report = analyzeDiff($("patch").value, config);
+    report = analyzeDiff($("patch").value, hotfixDemo ? productionHotfixPolicy : config);
     patchFiles = parseDiff($("patch").value).files;
     $("results").hidden = false;
-    $("resultTitle").textContent =
-      report.summary.level === "clear"
-        ? "A focused patch. Take a closer look."
-        : "Your review starts here.";
-    $("resultSubtitle").textContent =
-      "Signals to investigate, with the reason and a concrete next step.";
     const { summary } = report;
+    if (hotfixDemo) {
+      const blocked = summary.counts.critical > 0;
+      $("resultTitle").textContent = blocked ? "CI gate would block this PR" : "CI gate would pass";
+      $("resultSubtitle").textContent = `Production hotfix demo · --fail-on critical · CLI exit code ${blocked ? 2 : 0}`;
+    } else {
+      $("resultTitle").textContent = summary.level === "clear" ? "No findings" : "Review findings";
+      $("resultSubtitle").textContent = "";
+    }
     $("stats").innerHTML =
       `<div><span>FILES CHANGED</span><strong>${summary.files}</strong></div><div><span>LINES IN THE PATCH</span><strong class="line-totals"><i>+${summary.additions}</i> <em>−${summary.deletions}</em></strong></div><div><span>REVIEW PROMPTS</span><strong>${summary.findings}</strong></div><div><span>HIGHEST SEVERITY</span><strong class="severity-summary ${summary.level}">${summary.level === "clear" ? "Clear" : summary.level}</strong></div>`;
     $("warnings").hidden = !report.warnings.length;
@@ -111,20 +114,23 @@ function analyze() {
   }
 }
 function example(name) {
+  hotfixDemo = name === "hotfix";
   $("patch").value = examples[name];
   sizeLabel();
   analyze();
   if (report) $("resultTitle").focus();
 }
 $("analyze").onclick = analyze;
-$("patch").oninput = sizeLabel;
+$("patch").oninput = () => {
+  hotfixDemo = false;
+  sizeLabel();
+};
 $("patch").onkeydown = (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
     event.preventDefault();
     analyze();
   }
 };
-$("tryDemo").onclick = () => example("release");
 document
   .querySelectorAll("[data-example]")
   .forEach(
@@ -145,6 +151,7 @@ $("clear").onclick = () => {
   report = null;
   patchFiles = [];
   config = undefined;
+  hotfixDemo = false;
   $("results").hidden = true;
   $("error").hidden = true;
   $("diff").replaceChildren();
@@ -161,7 +168,9 @@ async function open(file) {
     return;
   }
   try {
-    $("patch").value = await file.text();
+    const text = await file.text();
+    hotfixDemo = false;
+    $("patch").value = text;
     sizeLabel();
     analyze();
     if (report) $("resultTitle").focus();
@@ -181,6 +190,7 @@ $("configInput").onchange = async (event) => {
   }
   try {
     config = validateConfig(JSON.parse(await file.text()));
+    hotfixDemo = false;
     if ($("patch").value.trim()) analyze();
     else notify("Configuration loaded for this session.");
   } catch {
@@ -243,6 +253,8 @@ $("copyReport").onclick = async () => {
     notify("Clipboard unavailable. Use Markdown download instead.");
   }
 };
+
+if (location.hash === "#hotfix-demo") example("hotfix");
 
 if ("serviceWorker" in navigator && ["https:", "http:"].includes(location.protocol)) {
   navigator.serviceWorker.register(new URL("../sw.js", import.meta.url)).catch(() => {

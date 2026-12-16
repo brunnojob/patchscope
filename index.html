@@ -10,14 +10,14 @@
       name="description"
       content="Turn a Git diff into an actionable review checklist. PatchScope runs locally in your browser, CLI and GitHub Actions. No uploads. No AI keys."
     />
-    <meta property="og:title" content="PatchScope — Know where to look." />
+    <meta property="og:title" content="PatchScope — Review a production hotfix" />
     <meta
       property="og:description"
       content="A small, local-first tool for the parts of a patch that deserve a closer look."
     />
     <meta property="og:image" content="https://brunnojob.github.io/patchscope/docs/social.png"><meta name="twitter:card" content="summary_large_image"><meta property="og:type" content="website" />
     <meta property="og:url" content="https://brunnojob.github.io/patchscope/" />
-    <link rel="canonical" href="https://brunnojob.github.io/patchscope/"><title>PatchScope — Know where to look.</title>
+    <link rel="canonical" href="https://brunnojob.github.io/patchscope/"><title>PatchScope — Review a production hotfix</title>
     <link rel="icon" type="image/svg+xml" href="./docs/icon.svg" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
@@ -25,78 +25,70 @@
     <a class="skip" href="#workspace">Skip to review workspace</a>
     <header class="nav">
       <a class="wordmark" href="./" aria-label="PatchScope home"
-        ><span class="logo">⤢</span>PatchScope<span class="tag">v1.0</span></a
+        ><span class="logo">⤢</span>PatchScope</a
       >
       <nav aria-label="Main navigation">
-        <a href="#how">How it works</a
-        ><a href="https://github.com/brunnojob/patchscope#github-actions"
+        <a href="#workspace">Workbench</a
+        ><a href="https://github.com/brunnojob/patchscope/blob/main/docs/github-action.md"
           >GitHub Action</a
         ><a
           class="star-link"
           href="https://github.com/brunnojob/patchscope"
           target="_blank"
           rel="noopener"
-          >Star on GitHub <span aria-hidden="true">↗</span></a
+          >Star on GitHub</a
         >
       </nav>
     </header>
     <main>
-      <section class="hero">
+      <section id="hotfix-demo" class="hero" aria-labelledby="incident-title">
         <div>
-          <span class="eyebrow"
-            ><span class="live-dot"></span> CODE REVIEW, WITH A HEAD START</span
-          >
-          <h1>Big diff?<br /><em>Know where to look.</em></h1>
+          <h1 id="incident-title">Real-World PR Incident: <em>Leaked Secret + Unpinned Workflow + Deleted Test</em></h1>
           <p>
-            Turn a patch into a focused review checklist. Spot changes that
-            deserve a closer look, understand why, and take the next step.
+            A Stripe refund hotfix exposes a production token, gives its deploy
+            workflow write access, adds an Action referenced by a mutable tag, and
+            removes the test that rejects unauthorized refunds.
           </p>
           <div class="hero-actions">
-            <a class="primary" href="#workspace">Try a patch <span>↓</span></a
-            ><button id="tryDemo" class="text-button">
-              Explore the example ↗
+            <button id="tryDemo" data-example="hotfix" class="primary">
+              Run hotfix demo <span aria-hidden="true">↓</span>
             </button>
+            <a class="text-button" href="#workspace">Review your patch</a>
           </div>
-          <div class="trust">
-            <span>Runs in your browser</span><span>No uploads</span
-            ><span>No AI keys</span>
-          </div>
+          <code class="quick-command">npx --yes patchscope</code>
         </div>
-        <div class="hero-card" aria-label="Example of a review prompt">
+        <section class="hero-card" aria-labelledby="incident-preview">
           <div class="card-top">
-            <span class="status-dot"></span>REVIEW SIGNAL <span>01 / 04</span>
+            <h2 id="incident-preview">CI gate would block this PR</h2>
+            <code>EXIT 2</code>
           </div>
-          <div class="code-preview">
-            <span class="code-muted">.github/workflows/deploy.yml</span>
-            <div><b>−</b> <span>permissions: read-all</span></div>
-            <div class="code-added">
-              <b>+</b> <span>permissions: write-all</span>
-            </div>
-          </div>
-          <div class="signal">
-            <span class="severity high">HIGH</span>
-            <h2>A wider permission boundary.</h2>
-            <p>
-              Review token permissions and the code this workflow can execute.
-            </p>
-            <span class="signal-foot"
-              >A prompt for a human. Not a verdict.</span
-            >
-          </div>
-          <div class="card-bottom">
-            <span>LOCAL ANALYSIS</span><span>ZERO DEPENDENCIES ↗</span>
-          </div>
-        </div>
+          <ul class="incident-findings">
+            <li>
+              <span class="severity critical">CRITICAL</span>
+              <div><strong>A possible credential was added</strong><code>config/production.json:3</code></div>
+            </li>
+            <li>
+              <span class="severity high">HIGH</span>
+              <div><strong>Workflow permissions widened</strong><code>.github/workflows/deploy.yml:3</code></div>
+            </li>
+            <li>
+              <span class="severity high">HIGH</span>
+              <div><strong>Unpinned third-party Action</strong><code>.github/workflows/deploy.yml:8</code></div>
+            </li>
+            <li>
+              <span class="severity high">HIGH</span>
+              <div><strong>Authorization test deleted</strong><code>tests/auth.test.js</code></div>
+            </li>
+          </ul>
+          <p class="card-bottom">Synthetic token · Demo policy with <code>--fail-on critical</code></p>
+        </section>
       </section>
       <section id="workspace" class="workspace" aria-label="Review workspace">
         <div class="workspace-header">
-          <div>
-            <span class="eyebrow">01 / THE WORKSPACE</span>
-            <h2>A little context goes a long way.</h2>
-          </div>
-          <span id="localStatus" class="local-badge"
-            ><span class="live-dot"></span> 100% Local — No data leaves your browser</span>
-          >
+          <h2>Review a patch</h2>
+          <span id="localStatus" class="local-badge">
+            <span class="live-dot"></span> 100% Local — No data leaves your browser
+          </span>
         </div>
         <div class="input-layout">
           <section class="input-panel">
@@ -104,8 +96,8 @@
               <h3>Your patch</h3>
               <div>
                 <button id="openFile" class="mini-button">Open .diff / .patch</button>
-                ><button id="openConfig" class="mini-button">Load config</button
-                ><button id="clear" class="mini-button">Clear</button>
+                <button id="openConfig" class="mini-button">Load config</button>
+                <button id="clear" class="mini-button">Clear</button>
               </div>
             </div>
             <label class="sr-only" for="patch">Unified Git diff</label
@@ -117,7 +109,7 @@
             <div class="input-bottom">
               <span id="inputSize">0 characters · up to 2 MB</span
               ><button id="analyze" class="primary">
-                Analyze patch <span>↗</span>
+                Analyze patch
               </button>
             </div>
             <input
@@ -128,42 +120,27 @@
             />
             <input id="configInput" type="file" accept=".json,application/json" hidden />
           </section>
-          <aside class="examples-panel">
-            <span class="eyebrow">NOTHING TO PASTE YET?</span>
-            <h3>Start with a real-shaped example.</h3>
-            <button data-example="release">
-              <span class="example-number">01</span
-              ><span
-                ><b>A risky release</b
-                ><small
-                  >Workflow permissions, migration, deleted tests</small
-                ></span
-              ><span>↗</span></button
-            ><button data-example="tests">
-              <span class="example-number">02</span
-              ><span
-                ><b>A quiet test change</b
-                ><small>An edge case and a skipped test</small></span
-              ><span>↗</span></button
-            ><button data-example="small">
-              <span class="example-number">03</span
-              ><span
-                ><b>A focused docs fix</b
-                ><small>A small patch with no heuristic flags</small></span
-              ><span>↗</span>
+          <aside class="examples-panel" aria-labelledby="example-heading">
+            <h3 id="example-heading">Example patches</h3>
+            <button data-example="hotfix">
+              <span><b>Production hotfix</b><small>Leaked token, unpinned Action, deleted auth test</small></span>
+              <span aria-hidden="true">›</span>
             </button>
-            <p>
-              Deterministic rules. Clear explanations. No generated guesses
-              about your code.
-            </p>
+            <button data-example="tests">
+              <span><b>Skipped test</b><small>Boundary change and a skipped test</small></span>
+              <span aria-hidden="true">›</span>
+            </button>
+            <button data-example="small">
+              <span><b>Documentation fix</b><small>A small patch with no findings</small></span>
+              <span aria-hidden="true">›</span>
+            </button>
           </aside>
         </div>
         <p id="error" class="error" role="alert" hidden></p>
         <section id="results" hidden aria-label="Analysis results">
           <div class="results-heading">
             <div>
-              <span class="eyebrow">02 / REVIEW MAP</span>
-              <h2 id="resultTitle" tabindex="-1">Your review starts here.</h2>
+              <h2 id="resultTitle" tabindex="-1">Review findings</h2>
               <p id="resultSubtitle"></p>
             </div>
             <div class="export-actions">
@@ -192,8 +169,7 @@
               </div>
               <div id="findings"></div>
               <div class="scope-note">
-                These are heuristic prompts, not a security audit. A patch with
-                no flags still needs a human review and relevant tests.
+                Use these prompts to guide human review and testing.
               </div>
             </section>
             <section class="diff-panel">
@@ -214,59 +190,7 @@
               </div>
             </section>
           </div>
-          <div class="share-banner">
-            <div>
-              <strong>Useful in your next review?</strong
-              ><span>Keep the project handy, or help improve the rules.</span>
-            </div>
-            <a
-              href="https://github.com/brunnojob/patchscope"
-              target="_blank"
-              rel="noopener"
-              >Star or contribute on GitHub ↗</a
-            >
-          </div>
         </section>
-      </section>
-      <section id="how" class="how">
-        <div>
-          <span class="eyebrow">SMALL TOOL. PRACTICAL PLACES.</span>
-          <h2>One engine.<br />Three ways to review.</h2>
-          <p>
-            No account, model subscription or runtime package installation
-            required.
-          </p>
-        </div>
-        <div class="usage-cards">
-          <article>
-            <span>01 / BROWSER</span>
-            <h3>Before you click merge.</h3>
-            <p>
-              Paste a patch, explore signals and take a checklist to your pull
-              request.
-            </p>
-            <code>git diff --no-color HEAD</code>
-          </article>
-          <article>
-            <span>02 / TERMINAL</span>
-            <h3>Inside your own workflow.</h3>
-            <p>
-              Run the same engine locally and generate Markdown or JSON reports.
-            </p>
-            <code>node scripts/cli.mjs change.diff</code>
-          </article>
-          <article>
-            <span>03 / GITHUB ACTIONS</span>
-            <h3>At the pull request.</h3>
-            <p>
-              Generate a job summary and report files with a reusable composite
-              action.
-            </p>
-            <a href="https://github.com/brunnojob/patchscope#github-actions"
-              >Read the setup ↗</a
-            >
-          </article>
-        </div>
       </section>
       <footer>
         <a class="wordmark" href="./"><span class="logo">⤢</span>PatchScope</a>
@@ -275,7 +199,7 @@
           <a href="https://brunnodev.store">brunnodev</a>.
         </p>
         <div>
-          <a href="https://github.com/brunnojob/patchscope">Source code ↗</a
+          <a href="https://github.com/brunnojob/patchscope">Source code</a
           ><span
             >No analytics. No code uploads. Your patch is held in memory until
             you clear or close the page.</span

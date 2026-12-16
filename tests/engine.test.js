@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseDiff, analyzeDiff, toMarkdown, limits } from "../src/engine.js";
-import { examples } from "../src/examples.js";
+import { examples, productionHotfixPolicy } from "../src/examples.js";
 const patch = (path, body) =>
   `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${body}`;
 test("release example reports workflow privileges, destructive SQL, removed tests and manifest context", () => {
@@ -15,6 +15,17 @@ test("release example reports workflow privileges, destructive SQL, removed test
     "lockfile",
   ])
     assert.ok(report.findings.some((f) => f.rule === rule));
+});
+test("the production hotfix demo yields the documented gate findings", () => {
+  const report = analyzeDiff(examples.hotfix, productionHotfixPolicy);
+  assert.equal(report.incomplete, false);
+  assert.equal(report.summary.level, "critical");
+  assert.deepEqual(report.findings.map(({ rule, severity, path, line }) => [rule, severity, path, line]), [
+    ["credential", "critical", "config/production.json", 3],
+    ["workflow-privilege", "high", ".github/workflows/deploy.yml", 3],
+    ["unpinned-action", "high", ".github/workflows/deploy.yml", 8],
+    ["deleted-tests", "high", "tests/auth.test.js", null],
+  ]);
 });
 test("hunk line numbers stay accurate through removals, additions and context", () => {
   const file = parseDiff(
