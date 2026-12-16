@@ -3,7 +3,7 @@
 Review Git diffs for leaked credentials, risky workflows, breaking changes, and regressions. The CLI, GitHub Action, and offline Workbench share a deterministic engine with zero runtime dependencies. Analysis runs locally without AI or API keys.
 
 ~~~sh
-npx --yes patchscope
+npx --yes github:brunnojob/patchscope
 ~~~
 
 [![Build](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml)
@@ -22,7 +22,7 @@ This reconstruction uses a synthetic token and a fictional uploader. Load it in 
 
 ### The required CI check exits 2
 
-The capture uses the `2.2.0` CLI built from `main`, installed locally in the demo repository. Its base branch sets the severity policy in `.patchscoperc.json`.
+The capture uses the `2.2.0` CLI from GitHub. The demo repository’s base branch sets the severity policy in `.patchscoperc.json`.
 
 ~~~json
 {
@@ -36,7 +36,7 @@ The capture uses the `2.2.0` CLI built from `main`, installed locally in the dem
 ~~~
 
 ~~~text
-$ npx --yes patchscope scan --base main --fail-on critical
+$ npx --yes github:brunnojob/patchscope scan --base main --fail-on critical
 PatchScope [CRITICAL]  3 files  +4 / -10  4 findings
 
 Impact                       Files   Added  Removed  Risk
@@ -74,20 +74,20 @@ The Markdown export generates this checklist from the same findings.
 
 ## CLI
 
-Use Git and Node.js 22 or later. The table covers the CLI on `main`. To use features ahead of the npm release, replace `npx --yes patchscope` with `npx --yes --package=github:brunnojob/patchscope#main patchscope`.
+Use Git and Node.js 22 or later. These commands run the CLI from the repository’s `main` branch on GitHub.
 
 | Task | Command |
 | --- | --- |
-| Review all tracked local changes | `npx --yes patchscope` |
-| Review only staged changes | `npx --yes patchscope scan --staged` |
-| Review a single commit | `npx --yes patchscope scan --commit <sha>` |
-| Review the unstaged working-tree diff | `npx --yes patchscope scan --unstaged` |
-| Compare the working tree to the merge base with `main` | `npx --yes patchscope scan --base main --format table` |
-| Write a JSON report and fail on critical findings | `npx --yes patchscope scan --format json --fail-on critical > review.json` |
-| Write Markdown and fail on high or critical findings | `npx --yes patchscope scan --staged --format markdown --fail-on high > review.md` |
-| Convert a saved diff to SARIF | `npx --yes patchscope scan changes.diff --format sarif > review.sarif` |
-| Scan stdin with a specific policy | `git diff --cached \| npx --yes patchscope scan - --config team-policy.json --format json` |
-| Install the PR workflow and default policy | `npx --yes patchscope init` |
+| Review all tracked local changes | `npx --yes github:brunnojob/patchscope` |
+| Review only staged changes | `npx --yes github:brunnojob/patchscope scan --staged` |
+| Review a single commit | `npx --yes github:brunnojob/patchscope scan --commit <sha>` |
+| Review the unstaged working-tree diff | `npx --yes github:brunnojob/patchscope scan --unstaged` |
+| Compare the working tree to the merge base with `main` | `npx --yes github:brunnojob/patchscope scan --base main --format table` |
+| Write a JSON report and fail on critical findings | `npx --yes github:brunnojob/patchscope scan --format json --fail-on critical > review.json` |
+| Write Markdown and fail on high or critical findings | `npx --yes github:brunnojob/patchscope scan --staged --format markdown --fail-on high > review.md` |
+| Convert a saved diff to SARIF | `npx --yes github:brunnojob/patchscope scan changes.diff --format sarif > review.sarif` |
+| Scan stdin with a specific policy | `git diff --cached \| npx --yes github:brunnojob/patchscope scan - --config team-policy.json --format json` |
+| Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope init` |
 
 The default scan compares tracked working-tree content to `HEAD`. Stage a new file to include it. `--staged` compares the index to `HEAD`, and `--unstaged` compares the working tree to the index. An explicit Git revision or range also works, such as `patchscope scan origin/main...HEAD`. Add `--ci` for complete, colorless terminal output or `--interactive` to inspect findings by number.
 
