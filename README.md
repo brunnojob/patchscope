@@ -1,35 +1,99 @@
 # PatchScope
 
-Review Git diffs for exposed credentials, risky workflows, breaking changes, and regressions. The CLI, GitHub Action, and browser Workbench share the same deterministic engine. The engine has zero runtime dependencies and needs no AI service or API key.
+Review Git diffs for leaked credentials, risky workflows, breaking changes, and regressions. The CLI, GitHub Action, and offline Workbench share a deterministic engine with zero runtime dependencies. Analysis runs locally without AI or API keys.
+
+~~~sh
+npx --yes github:brunnojob/patchscope
+~~~
 
 [![Build](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/patchscope)](https://www.npmjs.com/package/patchscope)
 [![License](https://img.shields.io/github/license/brunnojob/patchscope)](LICENSE)
 
+## Real-World PR Incident: Leaked Secret + Unpinned Workflow + Deleted Test
+
+A production hotfix aims to restore failed Stripe refunds before the next deploy. Three changes are easy to skim past in separate files.
+
+- A debug value copied into `config/production.json` leaves `STRIPE_LIVE_SECRET` in the diff.
+- `.github/workflows/deploy.yml` grants `permissions: write-all` and runs a third-party uploader from a mutable tag.
+- `tests/auth.test.js` is deleted to get CI passing, removing the test that rejects unauthorized refunds.
+
+This reconstruction uses a synthetic token and a fictional uploader. Load it in the Workbench to see the diff, gate result, and generated checklist in one click. [Run the hotfix demo](https://brunnojob.github.io/patchscope/#hotfix-demo)
+
+### The required CI check exits 2
+
+The capture uses the `2.2.0` CLI from GitHub. The demo repository’s base branch sets the severity policy in `.patchscoperc.json`.
+
+~~~json
+{
+  "rules": {
+    "credential": "critical",
+    "workflow-privilege": "high",
+    "unpinned-action": "high",
+    "deleted-tests": "high"
+  }
+}
+~~~
+
+~~~text
+$ npx --yes github:brunnojob/patchscope scan --base main --fail-on critical
+PatchScope [CRITICAL]  3 files  +4 / -10  4 findings
+
+Impact                       Files   Added  Removed  Risk
+config                           1       2        1  [CRITICAL]
+  └─ config/production.json  +2 / -1
+.github                          1       2        2  [HIGH]
+  └─ .github/workflows/deploy.yml  +2 / -2  critical
+tests                            1       0        7  [HIGH]
+  └─ tests/auth.test.js  +0 / -7
+
+Review findings
+  1. [CRITICAL] A possible credential was added · config/production.json:3
+  2. [HIGH] Review this workflow privilege boundary · .github/workflows/deploy.yml:3
+  3. [HIGH] A workflow action is not pinned to a commit SHA · .github/workflows/deploy.yml:8
+  4. [HIGH] A test file was removed · tests/auth.test.js
+$ echo $?
+2
+~~~
+
+Exit code **2** fails the CI step. A required check blocks the merge on that result. The JSON report identifies each rule and its location. Line numbers refer to the new file.
+
+| Severity | Rule | Diff location |
+| --- | --- | --- |
+| CRITICAL | `credential` | `config/production.json:3` |
+| HIGH | `workflow-privilege` | `.github/workflows/deploy.yml:3` |
+| HIGH | `unpinned-action` | `.github/workflows/deploy.yml:8` |
+| HIGH | `deleted-tests` | `tests/auth.test.js` (entire file deleted) |
+
+The Markdown export generates this checklist from the same findings.
+
+- [ ] Replace real credentials with a secret reference. Verify and rotate any exposed value.
+- [ ] Inspect the complete workflow, checkout refs, executed code and token permissions before approving.
+- [ ] Pin the action to a reviewed full commit SHA and update it deliberately.
+- [ ] Check whether equivalent tests were moved or replaced.
+
 ## CLI
 
-Use Git and Node.js 22 or later. The examples below use the npm package. To run a specific GitHub revision before it is published to npm, use `npx --yes --package=github:brunnojob/patchscope#<ref> patchscope` in place of `npx --yes patchscope`.
+Use Git and Node.js 22 or later. These commands run the CLI from the repository’s `main` branch on GitHub.
 
 | Task | Command |
 | --- | --- |
-| Review all tracked local changes | `npx --yes patchscope` |
-| Review only staged changes | `npx --yes patchscope scan --staged` |
-| Review a single commit | `npx --yes patchscope scan --commit <sha>` |
-| Review the unstaged working-tree diff | `npx --yes patchscope scan --unstaged` |
-| Compare the working tree to the merge base with `main` | `npx --yes patchscope scan --base main --format table` |
-| Write a JSON report and fail on critical findings | `npx --yes patchscope scan --format json --fail-on critical > review.json` |
-| Write Markdown and fail on high or critical findings | `npx --yes patchscope scan --staged --format markdown --fail-on high > review.md` |
-| Convert a saved diff to SARIF | `npx --yes patchscope scan changes.diff --format sarif > review.sarif` |
-| Scan stdin with a specific policy | `git diff --cached \| npx --yes patchscope scan - --config team-policy.json --format json` |
-| Install the PR workflow and default policy | `npx --yes patchscope init` |
+| Review all tracked local changes | `npx --yes github:brunnojob/patchscope` |
+| Review only staged changes | `npx --yes github:brunnojob/patchscope scan --staged` |
+| Review a single commit | `npx --yes github:brunnojob/patchscope scan --commit <sha>` |
+| Review the unstaged working-tree diff | `npx --yes github:brunnojob/patchscope scan --unstaged` |
+| Compare the working tree to the merge base with `main` | `npx --yes github:brunnojob/patchscope scan --base main --format table` |
+| Write a JSON report and fail on critical findings | `npx --yes github:brunnojob/patchscope scan --format json --fail-on critical > review.json` |
+| Write Markdown and fail on high or critical findings | `npx --yes github:brunnojob/patchscope scan --staged --format markdown --fail-on high > review.md` |
+| Convert a saved diff to SARIF | `npx --yes github:brunnojob/patchscope scan changes.diff --format sarif > review.sarif` |
+| Scan stdin with a specific policy | `git diff --cached \| npx --yes github:brunnojob/patchscope scan - --config team-policy.json --format json` |
+| Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope init` |
 
 The default scan compares tracked working-tree content to `HEAD`. Stage a new file to include it. `--staged` compares the index to `HEAD`, and `--unstaged` compares the working tree to the index. An explicit Git revision or range also works, such as `patchscope scan origin/main...HEAD`. Add `--ci` for complete, colorless terminal output or `--interactive` to inspect findings by number.
 
 Exit codes are **0** for a completed scan below the threshold, **1** for input or analysis errors, and **2** when an active finding meets the threshold. The CLI writes the report before exiting with code 2. Existing `--json`, `--markdown`, and `--format terminal` aliases continue to work. `info` in older policies maps to `low`. JSON report version 2 emits `low` and `critical` as severity keys.
 
 Local Git, patch-file, and stdin scans work without network access once PatchScope is installed. The optional `--pr` and `--repo owner/repo` inputs download public diffs from GitHub.
-
-![PatchScope terminal output showing module impact and review findings](docs/media/terminal-preview.png)
 
 ## Configuration
 
