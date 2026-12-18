@@ -300,6 +300,24 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
           "An added line matches a credential format or a high-entropy or credential-like literal. The value is omitted from reports.",
           "Replace real credentials with a secret reference. Verify and rotate any exposed value.",
         );
+      if (/(?:^|\/)Dockerfile[^/]*$/i.test(file.path)) {
+        if (/^\s*USER\s+root(?::\S*)?\s*$/i.test(text))
+          addOnce(
+            "dockerfile-root-user",
+            "medium",
+            "A Dockerfile switches to root",
+            "An added USER instruction runs the image's following steps or container as root.",
+            "Run as a non-root numeric user unless root is required, and document why it is needed.",
+          );
+        if (/^\s*FROM\s+(?:--\S+\s+)*\S+:latest(?:\s+AS\s+\S+)?\s*$/i.test(text))
+          addOnce(
+            "dockerfile-latest-tag",
+            "medium",
+            "A Dockerfile base image uses the latest tag",
+            "An added FROM instruction uses a mutable :latest tag, so the base image can change without a diff.",
+            "Pin the base image to a specific version tag or digest that has been reviewed.",
+          );
+      }
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
       if (
         /\b(?:drop\s+(?:table|database|schema)|truncate\s+(?:table\s+)?[a-z_])/i.test(

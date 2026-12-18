@@ -4,6 +4,7 @@ export const ruleIds = Object.freeze([
   "workflow-privilege", "tls", "dynamic-code", "lockfile", "test-coverage",
   "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema",
   "workflow-secret", "ci-check-removed", "critical-route", "unpinned-action",
+  "dockerfile-root-user", "dockerfile-latest-tag",
 ]);
 export const configLimit = 256_000;
 
