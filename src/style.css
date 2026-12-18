@@ -968,3 +968,43 @@ footer > div > span {
     animation: none !important;
   }
 }
+
+/* Dark theme support */
+html[data-theme="dark"] {
+  color: #e0deda;
+  background: #08090a;
+  --purple: #8a7df5;
+  --line: #3a3a4a;
+  --muted: #b3b3b3;
+  --green: #6fd68d;
+  --red: #ff7a7a;
+}
+
+html[data-theme="dark"] button {
+  border: 1px solid var(--line);
+  background: #141517;
+  color: #e0deda;
+}
+
+html[data-theme="dark"] button:hover {
+  border-color: #5e6ad2;
+  background: #1e1f23;
+}
+
+.theme-toggle {
+  background: transparent;
+  color: #484553;
+  font-size: 16px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.theme-toggle:hover {
+  background: #f6f2ff;
+  border-color: #a99cda;
+}
+
+html[data-theme="dark"] .theme-toggle {
+  color: #e0deda;
+}

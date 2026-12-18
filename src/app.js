@@ -261,3 +261,21 @@ if ("serviceWorker" in navigator && ["https:", "http:"].includes(location.protoc
     // The loaded Workbench can still analyze patches with networking disabled.
   });
 }
+
+// Theme toggle functionality
+function initTheme() {
+  const savedTheme = localStorage.getItem("patchscope-theme");
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const theme = savedTheme || (prefersDark ? "dark" : "light");
+  document.documentElement.setAttribute("data-theme", theme);
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme") || "light";
+  const next = current === "light" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem("patchscope-theme", next);
+}
+
+initTheme();
+$("themeToggle").onclick = toggleTheme;
