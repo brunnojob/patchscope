@@ -64,6 +64,9 @@ test("file action confines inputs and omits sensitive source in every report", a
     await symlink(file, link);
     await assert.rejects(readTextFile(link, 2000, "Test"), /regular/);
   }
+  const alias = join(dir, "linked-folder");
+  await symlink(dir, alias, process.platform === "win32" ? "junction" : "dir");
+  await assert.rejects(readTextFile(join(alias, "input.diff"), 2000, "Test"), /directory links/);
   assert.equal(await reviewAction(env, () => assert.fail()), 0);
   const paths = (await readFile(env.GITHUB_OUTPUT, "utf8")).split("\n")
     .filter((line) => line.startsWith("report-")).map((line) => line.slice(line.indexOf("=") + 1));

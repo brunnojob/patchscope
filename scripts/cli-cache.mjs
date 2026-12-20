@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, relative, resolve } from "node:path";
-import { readTextFile } from "./read-text.mjs";
+import { join } from "node:path";
+import { directDirectory, readTextFile } from "./read-text.mjs";
 import { analyzeDiff } from "../src/engine.js";
 
 export async function analyzeCached(patch, config, options, version) {
@@ -11,7 +11,7 @@ export async function analyzeCached(patch, config, options, version) {
   try {
     await mkdir(folder, { recursive: true, mode: 0o700 });
     const dir = await lstat(folder);
-    safe = dir.isDirectory() && !relative(resolve(folder), await realpath(folder)) &&
+    safe = dir.isDirectory() && await directDirectory(folder) &&
       (process.platform === "win32" || (dir.uid === process.getuid() && !(dir.mode & 0o077)));
   } catch { /* Fall back to uncached analysis. */ }
   if (!safe) return analyzeDiff(patch, config, options);
