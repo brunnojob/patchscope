@@ -74,7 +74,7 @@ test("only added lines trigger credential or SQL rules", () => {
   assert.equal(report.findings.filter((f) => f.severity === "high").length, 0);
 });
 test("credentials are flagged without exposing their literal in either report format", () => {
-  const secret = "aBcD1234zYxW9876pQrS";
+  const secret = "Synthetic" + "Value".repeat(4);
   const report = analyzeDiff(
     patch("config.json", `@@ -0,0 +1 @@\n+{"api_key": "${secret}"}`),
   );

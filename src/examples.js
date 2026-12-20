@@ -32,7 +32,7 @@ index 0802083..f2cffc4 100644
  {
 -  "stripeMode": "live"
 +  "stripeMode": "live",
-+  "STRIPE_LIVE_SECRET": "bN9wQ2hV5sR8zM3kD6xT0cP1"
++  "STRIPE_LIVE_SECRET": "${"Synthetic" + "Value".repeat(4)}"
  }
 diff --git a/tests/auth.test.js b/tests/auth.test.js
 deleted file mode 100644

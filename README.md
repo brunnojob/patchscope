@@ -3,7 +3,7 @@
 Review Git diffs for leaked credentials, risky workflows, breaking changes, and regressions. The CLI, GitHub Action, and offline Workbench share a deterministic engine with zero runtime dependencies. Analysis runs locally without AI or API keys.
 
 ~~~sh
-npx --yes github:brunnojob/patchscope
+npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3
 ~~~
 
 [![Build](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml)
@@ -43,7 +43,7 @@ The capture uses the `2.2.0` CLI from GitHub. The demo repository’s base branc
 ~~~
 
 ~~~text
-$ npx --yes github:brunnojob/patchscope scan --base main --fail-on critical
+$ npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 scan --base main --fail-on critical
 PatchScope [CRITICAL]  3 files  +4 / -10  4 findings
 
 Impact                       Files   Added  Removed  Risk
@@ -81,26 +81,39 @@ The Markdown export generates this checklist from the same findings.
 
 ## CLI
 
+Use Node.js 22 or newer. GitHub examples pin a source snapshot. Initial installation requires access to GitHub. Check the npm version before relying on a registry release because the source tree can be ahead of it.
+
+
 Use Git and Node.js 22 or later. These commands run the CLI from the repository’s `main` branch on GitHub.
 
 | Task | Command |
 | --- | --- |
-| Review all tracked local changes | `npx --yes github:brunnojob/patchscope` |
-| Review only staged changes | `npx --yes github:brunnojob/patchscope scan --staged` |
-| Review a single commit | `npx --yes github:brunnojob/patchscope scan --commit <sha>` |
-| Review the unstaged working-tree diff | `npx --yes github:brunnojob/patchscope scan --unstaged` |
-| Compare the working tree to the merge base with `main` | `npx --yes github:brunnojob/patchscope scan --base main --format table` |
-| Write a JSON report and fail on critical findings | `npx --yes github:brunnojob/patchscope scan --format json --fail-on critical > review.json` |
-| Write Markdown and fail on high or critical findings | `npx --yes github:brunnojob/patchscope scan --staged --format markdown --fail-on high > review.md` |
-| Convert a saved diff to SARIF | `npx --yes github:brunnojob/patchscope scan changes.diff --format sarif > review.sarif` |
-| Scan stdin with a specific policy | `git diff --cached \| npx --yes github:brunnojob/patchscope scan - --config team-policy.json --format json` |
-| Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope init` |
+| Review all tracked local changes | `npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3` |
+| Review only staged changes | `npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 scan --staged` |
+| Review a single commit | `npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 scan --commit <sha>` |
+| Review the unstaged working-tree diff | `npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 scan --unstaged` |
+| Compare the working tree to the merge base with `main` | `npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 scan --base main --format table` |
+| Write a JSON report and fail on critical findings | `npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 scan --format json --fail-on critical > review.json` |
+| Write Markdown and fail on high or critical findings | `npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 scan --staged --format markdown --fail-on high > review.md` |
+| Convert a saved diff to SARIF | `npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 scan changes.diff --format sarif > review.sarif` |
+| Scan stdin with a specific policy | `git diff --cached \| npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 scan - --config team-policy.json --format json` |
+| Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 init --action-ref 89a48ac4b9ebd7c38087ad4a1451da71eb63e34f` |
 
 The default scan compares tracked working-tree content to `HEAD`. Stage a new file to include it. `--staged` compares the index to `HEAD`, and `--unstaged` compares the working tree to the index. An explicit Git revision or range also works, such as `patchscope scan origin/main...HEAD`. Add `--ci` for complete, colorless terminal output or `--interactive` to inspect findings by number.
 
 Exit codes are **0** for a completed scan below the threshold, **1** for input or analysis errors, and **2** when an active finding meets the threshold. The CLI writes the report before exiting with code 2. Existing `--json`, `--markdown`, and `--format terminal` aliases continue to work. `info` in older policies maps to `low`. JSON report version 2 emits `low` and `critical` as severity keys.
 
 Local Git, patch-file, and stdin scans work without network access once PatchScope is installed. The optional `--pr` and `--repo owner/repo` inputs download public diffs from GitHub.
+
+### Privacy and limits
+
+Local analysis has no telemetry. An explicit `--cache` stores the last report in the user cache directory. `init` creates a workflow and policy. Review file names, paths and suppression reasons before sharing reports. Only use trusted Git metadata. For an untrusted checkout, supply a saved patch or stdin instead. Analysis accepts UTF-8 text up to 2,000,000 bytes, 60,000 lines and 500 file sections. A single line is limited to 65,536 UTF-16 code units and a path to 4,096. Combined finding paths are limited to 4,000,000 UTF-16 code units. JSON policies are limited to 256,000 bytes. The preview renders at most 1,500 rows at a time. Binary markers require manual inspection. These heuristics cannot replace a test runner, SAST or a security audit.
+
+| Action mode | Minimum GitHub token permissions |
+| --- | --- |
+| Explicit diff and policy already available | None |
+| PR and base policy on GitHub.com | contents read, pull-requests read |
+| PR with comment | contents read, pull-requests write |
 
 ## Configuration
 
@@ -125,7 +138,7 @@ An entry ending in `/` matches descendants. Other entries match exactly. HTTP ro
 
 ## GitHub Action
 
-Run `patchscope init` from the target repository and commit the generated files. Init preserves any existing workflow or configuration. For an immutable setup, run `patchscope init --action-ref <40-character-reviewed-commit-sha>`. The default workflow follows PatchScope’s `main` branch.
+Run `patchscope init` from the target repository and commit the generated files. Init preserves any existing workflow or configuration. For an immutable setup, run `patchscope init --action-ref <40-character-reviewed-commit-sha>`. In this tree the generated workflow pins the v2.2.0 Action. The pinned installation example predates these hardening changes, so pass the explicit Action SHA when using it. Review the pin before enabling write permissions.
 
 The generated workflow reads the pull request diff from GitHub and loads configuration from the PR’s base commit. It uses the built-in workflow token with `contents: read` and `pull-requests: write`. Fork PRs use the same workflow without checking out or running their code. PatchScope updates its own comment, writes a job summary, and fails at `high` or above by default. [Action inputs, outputs, and security details](docs/github-action.md)
 

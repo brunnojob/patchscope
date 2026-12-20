@@ -35,7 +35,7 @@
           class="star-link"
           href="https://github.com/brunnojob/patchscope"
           target="_blank"
-          rel="noopener"
+          rel="noopener noreferrer"
           >Star on GitHub</a
         >
       </nav>
@@ -55,7 +55,7 @@
             </button>
             <a class="text-button" href="#workspace">Review your patch</a>
           </div>
-          <code class="quick-command">npx --yes github:brunnojob/patchscope</code>
+          <code class="quick-command">npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3</code>
         </div>
         <section class="hero-card" aria-labelledby="incident-preview">
           <div class="card-top">
@@ -104,7 +104,7 @@
             ><textarea
               id="patch"
               placeholder="Paste a unified diff here, or drop a .diff / .patch file.&#10;&#10;git diff --no-ext-diff --no-color HEAD"
-              spellcheck="false"
+              autocomplete="off" spellcheck="false"
             ></textarea>
             <div class="input-bottom">
               <span id="inputSize">0 characters · up to 2 MB</span

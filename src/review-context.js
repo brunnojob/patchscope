@@ -80,7 +80,7 @@ function workflowEntries(file, side = "new") {
       continue;
     }
     const key = unquote(match[1]);
-    const value = match[2].replace(/\s+#.*$/, "").trim();
+    const value = match[2].replace(/(?<!\s)\s+#.*$/, "").trim();
     const changed = line.kind !== "context";
     const entry = { key, value, path: [...parents.map((p) => p.key), key],
       indent: indent + (sequenceItem ? 2 : 0), line: line[side], changed, segment, changedScript: changed ? [value] : [] };
@@ -99,6 +99,13 @@ function workflowPrivilege(entries) {
     e.path.join(".") === "on.pull_request_target");
   const broad = entries.filter((e) => e.key === "permissions" &&
     (e.path.length === 1 || (e.path.length === 3 && e.path[0] === "jobs")) && unquote(e.value) === "write-all");
+  const firstTrigger = new Map();
+  for (const entry of triggers) if (!firstTrigger.has(entry.segment)) firstTrigger.set(entry.segment, entry);
+  const writes = new Map();
+  for (const entry of broad) {
+    const key = entry.path.length === 1 ? entry.segment : `${entry.segment}:${entry.path[1]}`;
+    writes.set(key, writes.get(key) || entry.changed);
+  }
   const steps = new Map();
   for (const e of entries) {
     if (e.path[0] !== "jobs" || e.path[2] !== "steps" || !e.path[3]?.startsWith("@")) continue;
@@ -111,11 +118,13 @@ function workflowPrivilege(entries) {
   for (const step of steps.values()) {
     const uses = step.entries.find((e) => e.path.length === 5 && e.key === "uses");
     const run = step.entries.find((e) => e.path.length === 5 && e.key === "run");
-    const trigger = triggers.find((e) => e.segment === step.entries[0].segment);
+    const segment = step.entries[0].segment;
+    const trigger = firstTrigger.get(segment);
     const checkout = checkoutByJob.get(step.job);
     const localExecution = (run && runsProjectCode(run.value) ? run : null) || (uses && /^['"]?\.\//.test(uses.value) ? uses : null);
     const evidence = run && prInput.test(run.value) ? run : checkout && localExecution;
-    if (trigger && evidence && [trigger, checkout, ...step.entries, ...broad.filter((e) => e.segment === trigger.segment && (e.path.length === 1 || e.path[1] === step.entries[0].path[1]))].some((e) => e?.changed)) {
+    if (trigger && evidence && (trigger.changed || checkout?.changed || step.entries.some((e) => e.changed) ||
+        writes.get(segment) || writes.get(step.job))) {
       return { rule: "workflow-privilege", severity: "high", line: evidence.line,
         title: "Untrusted input may execute in a privileged workflow",
         reason: checkout && localExecution
@@ -131,7 +140,7 @@ function workflowPrivilege(entries) {
       const head = ref && prRef.test(ref.value) ? ref : repo && headRepository.test(repo.value) ? repo : null;
       if (head) {
         checkoutByJob.set(step.job, { ...head, changed: head.changed || uses.changed });
-        if ((trigger || broad.some((e) => e.segment === head.segment && (e.path.length === 1 || e.path[1] === step.entries[0].path[1]))) &&
+        if ((trigger || writes.has(segment) || writes.has(step.job)) &&
             (head.changed || uses.changed || trigger?.changed)) privilegedCheckout ??= head;
       }
     }

@@ -4,18 +4,19 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
-  pull-requests: write
 concurrency:
   group: patchscope-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
   review:
+    permissions:
+      contents: read
+      pull-requests: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # Runs the trusted Action. The PR diff is read through GitHub and treated as data.
-      # For immutable setup, pin the Action to a reviewed commit SHA.
-      - uses: brunnojob/patchscope@main
+      - uses: brunnojob/patchscope@89a48ac4b9ebd7c38087ad4a1451da71eb63e34f # v2.2.0
         with:
           github-token: ${{ github.token }}
           comment: 'true'

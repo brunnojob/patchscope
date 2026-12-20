@@ -11,7 +11,7 @@ export const configLimit = 256_000;
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const keys = (value, allowed, label) => {
   for (const key of Object.keys(value))
-    if (!allowed.includes(key)) throw new Error(`Unknown ${label} field: ${key}`);
+    if (!allowed.includes(key)) throw new Error(`Unknown ${label} field.`);
 };
 
 export function validateConfig(config = {}) {
@@ -21,7 +21,7 @@ export function validateConfig(config = {}) {
   const suppressions = config.suppressions === undefined ? [] : config.suppressions;
   if (!object(rules)) throw new Error("rules must be an object.");
   for (const [rule, severity] of Object.entries(rules)) {
-    if (!ruleIds.includes(rule)) throw new Error(`Unknown rule: ${rule}`);
+    if (!ruleIds.includes(rule)) throw new Error("Unknown rule.");
     if (!["critical", "high", "medium", "low", "info", "off"].includes(severity))
       throw new Error(`Invalid severity for ${rule}; use critical, high, medium, low or off.`);
   }
@@ -30,7 +30,7 @@ export function validateConfig(config = {}) {
   for (const suppression of suppressions) {
     if (!object(suppression)) throw new Error("Each suppression must be an object.");
     keys(suppression, ["rule", "path", "line", "reason"], "suppression");
-    if (!ruleIds.includes(suppression.rule)) throw new Error(`Unknown suppression rule: ${suppression.rule}`);
+    if (!ruleIds.includes(suppression.rule)) throw new Error("Unknown suppression rule.");
     if (typeof suppression.path !== "string" || !suppression.path.trim())
       throw new Error("A suppression requires an exact patch path.");
     if (suppression.line !== undefined && (!Number.isSafeInteger(suppression.line) || suppression.line < 1))
@@ -50,7 +50,7 @@ function pathList(config, key, route) {
   const paths = config[key] === undefined ? [] : config[key];
   if (!Array.isArray(paths) || paths.length > 500 || paths.some((path) =>
     typeof path !== "string" || !path || path.length > 500 || path.trim() !== path ||
-    path.startsWith("/") !== route || path.includes("//") ||
+    path.startsWith("/") !== route || path.includes("//") || /^[a-z]:/i.test(path) ||
     /[\\\u0000-\u001f\u007f*?]|(?:^|\/)\.{1,2}(?:\/|$)/.test(path)))
     throw new Error(`${key} must contain at most 500 ${route ? "absolute HTTP" : "repository-relative"} paths.`);
   return [...new Set(paths)];

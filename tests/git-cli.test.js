@@ -206,7 +206,8 @@ test("init installs a least-privilege workflow and never replaces existing files
   const workflow = join(directory, ".github", "workflows", "patchscope.yml");
   const config = join(directory, ".patchscoperc.json");
   const first = await readFile(workflow, "utf8");
-  assert.match(first, /^permissions:\n  contents: read\n  pull-requests: write$/m);
+  assert.match(first, /^permissions:\n  contents: read\nconcurrency:/m);
+  assert.match(first, /^    permissions:\n      contents: read\n      pull-requests: write$/m);
   assert.match(first, new RegExp(`uses: brunnojob/patchscope@${ref}`));
   assert.match(first, /cancel-in-progress: true/);
   assert.doesNotMatch(first, /actions\/checkout|\b(?:secrets\.|run:)/);

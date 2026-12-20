@@ -2,25 +2,28 @@ import { lstat, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { configName } from "./config.mjs";
 
-export function setupWorkflow(ref = "main") {
+const release = "89a48ac4b9ebd7c38087ad4a1451da71eb63e34f";
+
+export function setupWorkflow(ref = release) {
   return `name: PatchScope PR review
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
-  pull-requests: write
 concurrency:
   group: patchscope-pr-\${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
   review:
+    permissions:
+      contents: read
+      pull-requests: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # Runs the trusted Action. The PR diff is read through GitHub and treated as data.
-      # For immutable setup, pin the Action to a reviewed commit SHA.
-      - uses: brunnojob/patchscope@${ref}
+      - uses: brunnojob/patchscope@${ref}${ref === release ? " # v2.2.0" : ""}
         with:
           github-token: \${{ github.token }}
           comment: 'true'

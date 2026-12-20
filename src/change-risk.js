@@ -70,13 +70,13 @@ export function branchPoints(file) {
 }
 
 const normalize = (text) => text.trim().replace(/\s+/g, " ");
-const jsFunction = /^\s*export\s+(?:default\s+)?(?:async\s+)?function\s*\*?\s+(\w+)\s*\(([^()]*)\)\s*(?::\s*([^={]+))?/;
-const jsArrow = /^\s*export\s+(?:const|let)\s+(\w+)\s*=\s*(?:async\s*)?\(([^()]*)\)\s*(?::\s*([^=]+))?=>/;
-const pyFunction = /^(?:async\s+)?def\s+([a-zA-Z]\w*)\s*\(([^()]*)\)\s*(?:->\s*([^:]+))?:/;
+const jsFunction = /^\s*export\s+(?:default\s+)?(?:async\s+)?function(?:\s*\*)?\s+(\w+)\s*\(([^()]*)\)\s*(?::\s*([^={]+))?/;
+const jsArrow = /^\s*export\s+(?:const|let)\s+(\w+)\s*=\s*(?:async\s*)?\(([^()]*)\)\s*(?::([^=]+))?=>/;
+const pyFunction = /^(?:async\s+)?def\s+([a-zA-Z]\w*)\s*\(([^()]*)\)\s*(?:->([^:]+))?:/;
 const jsRoute = /^\s*(?:app|api|router|server)\s*\.\s*(get|post|put|patch|delete|head|options|all)\s*\(\s*(['"])(\/[^'"]*)\2/i;
 const pyRoute = /^\s*@\w+\.(get|post|put|patch|delete|head|options|route)\(\s*(['"])(\/[^'"]*)\2/;
 const graphType = /^\s*(?:extend\s+)?(type|input|interface|enum)\s+(\w+)[^{]*\{/;
-const graphField = /^\s*(\w+)\s*(\([^()]*\))?\s*:\s*([[!\]\w]+)/;
+const graphField = /^\s*(\w+)(?:\s*(\([^()]*\)))?\s*:\s*([[!\]\w]+)/;
 const yamlKey = /^(\s*)(?:"([^"]+)"|'([^']+)'|([/\w{}.-]+))\s*:\s*(.*)$/;
 const apiMethod = /^(?:get|post|put|patch|delete|head|options|trace)$/i;
 

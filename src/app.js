@@ -11,6 +11,7 @@ const esc = (value) =>
         char
       ],
   );
+let patchRead = 0, configRead = 0;
 let report = null,
   patchFiles = [],
   config,
@@ -114,6 +115,7 @@ function analyze() {
   }
 }
 function example(name) {
+  patchRead++;
   hotfixDemo = name === "hotfix";
   $("patch").value = examples[name];
   sizeLabel();
@@ -122,6 +124,7 @@ function example(name) {
 }
 $("analyze").onclick = analyze;
 $("patch").oninput = () => {
+  patchRead++;
   hotfixDemo = false;
   sizeLabel();
 };
@@ -147,7 +150,12 @@ $("findings").onclick = (event) => {
   }
 };
 $("clear").onclick = () => {
+  patchRead++;
+  configRead++;
   $("patch").value = "";
+  $("fileInput").value = $("configInput").value = "";
+  $("filter").value = "all";
+  for (const id of ["error", "warnings", "stats", "resultTitle", "resultSubtitle"]) $(id).replaceChildren();
   report = null;
   patchFiles = [];
   config = undefined;
@@ -161,26 +169,32 @@ $("clear").onclick = () => {
   $("patch").focus();
   notify("Patch and results cleared from memory.");
 };
+async function readFileText(file) {
+  return new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+}
 async function open(file) {
+  const id = ++patchRead;
   if (!file) return;
   if (file.size > limits.bytes) {
     notify("File exceeds the 2 MB limit.");
     return;
   }
   try {
-    const text = await file.text();
+    const text = await readFileText(file);
+    if (id !== patchRead) return;
     hotfixDemo = false;
     $("patch").value = text;
     sizeLabel();
     analyze();
     if (report) $("resultTitle").focus();
   } catch {
-    notify("Could not read this file. Try pasting the diff.");
+    if (id === patchRead) notify("Could not read this file. Try pasting the diff.");
   }
 }
 $("openFile").onclick = () => $("fileInput").click();
 $("openConfig").onclick = () => $("configInput").click();
 $("configInput").onchange = async (event) => {
+  const id = ++configRead;
   const file = event.target.files[0];
   event.target.value = "";
   if (!file) return;
@@ -189,12 +203,14 @@ $("configInput").onchange = async (event) => {
     return;
   }
   try {
-    config = validateConfig(JSON.parse(await file.text()));
+    const text = await readFileText(file);
+    if (id !== configRead) return;
+    config = validateConfig(JSON.parse(text));
     hotfixDemo = false;
     if ($("patch").value.trim()) analyze();
     else notify("Configuration loaded for this session.");
   } catch {
-    notify("Could not load this PatchScope JSON configuration.");
+    if (id === configRead) notify("Could not load this PatchScope JSON configuration.");
   }
 };
 $("fileInput").onchange = async (event) => {

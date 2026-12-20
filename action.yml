@@ -45,7 +45,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+    - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
       with:
         node-version: '22'
         package-manager-cache: false
@@ -58,4 +58,6 @@ runs:
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_COMMENT: ${{ inputs.comment }}
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
-      run: node "$GITHUB_ACTION_PATH/scripts/action.mjs"
+      run: |
+        set -euo pipefail
+        node "$GITHUB_ACTION_PATH/scripts/action.mjs"

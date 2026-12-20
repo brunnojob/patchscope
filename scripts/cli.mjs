@@ -99,8 +99,10 @@ const packageVersion = () => JSON.parse(readFileSync(new URL("../package.json", 
 
 process.stdout.on("error", (error) => {
   if (error.code === "EPIPE") process.exit(process.exitCode || 0);
-  throw error;
+  process.exit(1);
 });
+for (const [signal, status] of [["SIGINT", 130], ["SIGTERM", 143]])
+  process.once(signal, () => process.exit(status));
 
 try {
   const options = parseOptions();
@@ -128,6 +130,6 @@ try {
     if (options.interactive) await inspectFindings(report.findings);
   }
 } catch (error) {
-  console.error(`PatchScope: ${terminalText(error.message)}`);
+  console.error(`PatchScope: ${error.code || error instanceof TypeError || error instanceof RangeError ? "Invalid arguments or unreadable input/output." : terminalText(error.message)}`);
   process.exitCode = 1;
 }
