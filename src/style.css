@@ -977,12 +977,7 @@ footer > div > span {
   border-radius: 7px;
   transition: background 0.15s, border-color 0.15s;
 }
-
-.theme-toggle:hover {
-  background: #f6f2ff;
-  border-color: #a99cda;
-}
-
+.theme-toggle:hover { background: #f6f2ff; border-color: #a99cda; }
 /* Dark theme support */
 html[data-theme="dark"] {
   color-scheme: dark;
@@ -994,325 +989,60 @@ html[data-theme="dark"] {
   --green: #6fd68d;
   --red: #ff8b8b;
 }
-
-html[data-theme="dark"] button {
-  border: 1px solid var(--line);
-  background: #15161a;
-  color: #e7e5ef;
-}
-
-html[data-theme="dark"] button:hover {
-  border-color: #5e6ad2;
-  background: #1d1f2a;
-}
-
-html[data-theme="dark"] .skip,
-html[data-theme="dark"] .hero-card,
-html[data-theme="dark"] .input-panel,
-html[data-theme="dark"] .stats,
-html[data-theme="dark"] .findings-panel,
-html[data-theme="dark"] .diff-panel {
+html[data-theme="dark"] h1 { color: #f4f2fa; }
+html[data-theme="dark"] :is(.skip, .hero-card, .input-panel, .stats, .findings-panel, .diff-panel) {
   border-color: #26272d;
   background: #111214;
 }
-
-html[data-theme="dark"] .skip {
-  border: 1px solid var(--line);
-  color: #e7e5ef;
-}
-
-html[data-theme="dark"] h1 {
-  color: #f4f2fa;
-}
-
-html[data-theme="dark"] .nav nav,
-html[data-theme="dark"] .hero > div > p,
-html[data-theme="dark"] .text-button,
-html[data-theme="dark"] .panel-title label,
-html[data-theme="dark"] .file-picker,
-html[data-theme="dark"] .finding p,
-html[data-theme="dark"] .check-action,
-html[data-theme="dark"] .results-heading p {
-  color: #b4b1c0;
-}
-
-html[data-theme="dark"] .star-link {
-  border-color: var(--line);
-  background: #15161a;
-  color: #e7e5ef;
-}
-
-html[data-theme="dark"] .star-link:hover {
-  border-color: #5e6ad2;
-  background: #1d1f2a;
-}
-
-html[data-theme="dark"] .quick-command {
-  border-color: var(--line);
-  background: #15161a;
-  color: #c6c3d2;
-}
-
-html[data-theme="dark"] .card-top,
-html[data-theme="dark"] .card-bottom,
-html[data-theme="dark"] .incident-findings li + li,
-html[data-theme="dark"] .panel-title,
-html[data-theme="dark"] .input-bottom,
-html[data-theme="dark"] .finding,
-html[data-theme="dark"] .file-picker,
-html[data-theme="dark"] .stats > div + div {
+html[data-theme="dark"] :is(.card-top, .card-bottom, .incident-findings li + li, .panel-title, .input-bottom, .finding, .file-picker, .stats > div + div) {
   border-color: #22232a;
 }
-
-html[data-theme="dark"] .card-top > code,
-html[data-theme="dark"] .severity.critical {
-  border-color: #4a3a75;
-  background: #2a2140;
-  color: #d6c1ff;
-}
-
-html[data-theme="dark"] .severity.high {
-  border-color: #5a3a2e;
-  background: #33231f;
-  color: #ffb494;
-}
-
-html[data-theme="dark"] .severity.medium {
-  border-color: #55482a;
-  background: #302a1a;
-  color: #e6c66a;
-}
-
-html[data-theme="dark"] .severity.low {
-  border-color: #3d375e;
-  background: #232136;
-  color: #b9a8f0;
-}
-
-html[data-theme="dark"] .incident-findings code,
-html[data-theme="dark"] .card-bottom,
-html[data-theme="dark"] .finding-rule,
-html[data-theme="dark"] .input-bottom > span,
-html[data-theme="dark"] .stats > div > span,
-html[data-theme="dark"] .diff-panel .panel-title > span,
-html[data-theme="dark"] .examples-panel button small {
-  color: #9a96a8;
-}
-
-html[data-theme="dark"] .local-badge {
-  border-color: #2c3a32;
-  color: #8fd0ac;
-}
-
-html[data-theme="dark"] .logo {
-  background: #6852cc;
-}
-
-html[data-theme="dark"] .primary {
-  border-color: #6852cc;
-  background: #6852cc;
-  color: #fff;
-}
-
-html[data-theme="dark"] .primary:hover {
-  border-color: #7059d6;
-  background: #7059d6;
-}
-
-html[data-theme="dark"] .mini-button {
-  border: 0;
-  background: #1b1c22;
-  color: #c6c3d2;
-}
-
-html[data-theme="dark"] .mini-button:hover {
-  background: #23252f;
-  border-color: transparent;
-}
-
-html[data-theme="dark"] .examples-panel button {
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: transparent;
-  color: #c6c3d2;
-}
-
-html[data-theme="dark"] .examples-panel button:hover {
-  background: #15161d;
-  color: var(--purple);
-}
-
-html[data-theme="dark"] .examples-panel button > span:last-child {
-  color: #8a7df5;
-}
-
-html[data-theme="dark"] .text-button {
-  border: 0;
-  background: transparent;
-}
-
-html[data-theme="dark"] .text-button:hover {
-  border-color: transparent;
-  background: transparent;
-  color: var(--purple);
-}
-
-html[data-theme="dark"] .theme-toggle {
-  border-color: var(--line);
-  background: transparent;
-  color: #e7e5ef;
-}
-
-html[data-theme="dark"] .theme-toggle:hover {
-  border-color: #5e6ad2;
-  background: #1d1f2a;
-}
-
-html[data-theme="dark"] .input-panel textarea {
-  background: #0c0d0f;
-  color: #c9c6d6;
-}
-
-html[data-theme="dark"] .input-panel textarea::placeholder {
-  color: #6f6c7b;
-}
-
-html[data-theme="dark"] select,
-html[data-theme="dark"] .panel-title select,
-html[data-theme="dark"] .file-picker select {
-  border-color: var(--line);
-  background: #0c0d0f;
-  color: #c6c3d2;
-}
-
-html[data-theme="dark"] .error {
-  border-color: #5b2b2e;
-  background: #33191a;
-  color: #ffb3b3;
-}
-
-html[data-theme="dark"] .warning {
-  border-color: #57451f;
-  background: #2b2416;
-  color: #e3c06b;
-}
-
-html[data-theme="dark"] .line-totals i {
-  color: #7dd8a8;
-}
-
-html[data-theme="dark"] .line-totals em {
-  color: #ff9e9e;
-}
-
-html[data-theme="dark"] .severity-summary.critical {
-  color: #c9b2ff;
-}
-
-html[data-theme="dark"] .severity-summary.high {
-  color: #ffa07a;
-}
-
-html[data-theme="dark"] .severity-summary.medium {
-  color: #e0bf67;
-}
-
-html[data-theme="dark"] .severity-summary.low {
-  color: #b3a2f0;
-}
-
-html[data-theme="dark"] .path-button {
-  border: 0;
-  background: none;
+html[data-theme="dark"] :is(.skip, .nav nav, .hero > div > p, .text-button, .panel-title label, .file-picker, .finding p, .check-action, .results-heading p, .path-button) {
   color: #b4b1c0;
 }
-
-html[data-theme="dark"] .path-button:hover {
-  border-color: transparent;
-  background: transparent;
-  color: var(--purple);
-}
-
-html[data-theme="dark"] .check-action:has(input:checked) span {
-  color: #85829a;
-}
-
-html[data-theme="dark"] .scope-note {
-  background: #0d0e10;
-  color: #928ea0;
-}
-
-html[data-theme="dark"] #diff {
-  background: #0c0d0f;
-}
-
-html[data-theme="dark"] .diff-line > span,
-html[data-theme="dark"] .diff-line > b {
-  color: #8e8b9e;
-}
-
-html[data-theme="dark"] .diff-line > code {
-  color: #c6c3d2;
-}
-
-html[data-theme="dark"] .diff-line.add {
-  background: #12261b;
-}
-
-html[data-theme="dark"] .diff-line.add > code,
-html[data-theme="dark"] .diff-line.add > b {
-  color: #7dd8a8;
-}
-
-html[data-theme="dark"] .diff-line.remove {
-  background: #2b1618;
-}
-
-html[data-theme="dark"] .diff-line.remove > code,
-html[data-theme="dark"] .diff-line.remove > b {
-  color: #ff9e9e;
-}
-
-html[data-theme="dark"] .diff-line.hunk {
-  background: #1b1c26;
-}
-
-html[data-theme="dark"] .diff-line.hunk code {
-  color: #a9a3c0;
-}
-
-html[data-theme="dark"] .diff-line.is-target {
-  background: #2a2450;
-  outline-color: #8a7df5;
-}
-
-html[data-theme="dark"] .diff-line.is-target > span,
-html[data-theme="dark"] .diff-line.is-target > b,
-html[data-theme="dark"] .diff-line.is-target > code {
-  color: #f0ecff;
-}
-
-html[data-theme="dark"] .empty-state {
+html[data-theme="dark"] :is(.incident-findings code, .card-bottom, .finding-rule, .input-bottom > span, .stats > div > span, .diff-panel .panel-title > span, .examples-panel button small, .empty-state, .empty-state p, footer p, footer > div > span) {
   color: #9a96a8;
 }
-
-html[data-theme="dark"] .empty-state strong {
-  color: #c9c6da;
-}
-
-html[data-theme="dark"] .empty-state p {
-  color: #a7a4b3;
-}
-
-html[data-theme="dark"] footer p {
-  color: #8f8c9c;
-}
-
-html[data-theme="dark"] footer p a,
-html[data-theme="dark"] footer > div > a {
-  color: #b4b1c0;
-}
-
-html[data-theme="dark"] footer > div > span {
-  color: #8f8c9c;
-}
+html[data-theme="dark"] :is(.star-link, .quick-command) { border-color: var(--line); background: #15161a; color: #c6c3d2; }
+html[data-theme="dark"] .star-link:hover { border-color: #5e6ad2; background: #1d1f2a; }
+html[data-theme="dark"] button { border-color: var(--line); background: #15161a; color: #e7e5ef; }
+html[data-theme="dark"] button:hover { border-color: #5e6ad2; background: #1d1f2a; }
+html[data-theme="dark"] :is(.primary, .logo) { border-color: #6852cc; background: #6852cc; color: #fff; }
+html[data-theme="dark"] .primary:hover { border-color: #7059d6; background: #7059d6; }
+html[data-theme="dark"] :is(.text-button, .mini-button, .path-button, .examples-panel button) { background: transparent; }
+html[data-theme="dark"] :is(.text-button, .mini-button, .path-button) { border: 0; }
+html[data-theme="dark"] :is(.mini-button, .examples-panel button) { color: #c6c3d2; }
+html[data-theme="dark"] .examples-panel button { border-color: var(--line); }
+html[data-theme="dark"] :is(.text-button, .mini-button, .path-button, .examples-panel button):hover { border-color: transparent; background: transparent; color: var(--purple); }
+html[data-theme="dark"] .theme-toggle { border-color: var(--line); background: transparent; color: #e7e5ef; }
+html[data-theme="dark"] .theme-toggle:hover { border-color: #5e6ad2; background: #1d1f2a; color: #e7e5ef; }
+html[data-theme="dark"] :is(.input-panel textarea, select) { border-color: var(--line); background: #0c0d0f; color: #c6c3d2; }
+html[data-theme="dark"] .input-panel textarea::placeholder { color: #6f6c7b; }
+html[data-theme="dark"] :is(.error, .warning) { border-color: #5b2b2e; background: #33191a; color: #ffb3b3; }
+html[data-theme="dark"] .warning { border-color: #57451f; background: #2b2416; color: #e3c06b; }
+html[data-theme="dark"] :is(.card-top > code, .severity.critical) { border-color: #4a3a75; background: #2a2140; color: #d6c1ff; }
+html[data-theme="dark"] .severity.high { border-color: #5a3a2e; background: #33231f; color: #ffb494; }
+html[data-theme="dark"] .severity.medium { border-color: #55482a; background: #302a1a; color: #e6c66a; }
+html[data-theme="dark"] .severity.low { border-color: #3d375e; background: #232136; color: #b9a8f0; }
+html[data-theme="dark"] .severity-summary.critical { color: #c9b2ff; }
+html[data-theme="dark"] .severity-summary.high { color: #ffa07a; }
+html[data-theme="dark"] .severity-summary.medium { color: #e0bf67; }
+html[data-theme="dark"] .severity-summary.low { color: #b3a2f0; }
+html[data-theme="dark"] :is(.line-totals i, .local-badge) { color: #8fd0ac; }
+html[data-theme="dark"] .local-badge { border-color: #2c3a32; }
+html[data-theme="dark"] .line-totals em { color: #ff9e9e; }
+html[data-theme="dark"] .check-action:has(input:checked) span { color: #85829a; }
+html[data-theme="dark"] .empty-state strong { color: #c9c6da; }
+html[data-theme="dark"] :is(footer p a, footer > div > a) { color: #b4b1c0; }
+html[data-theme="dark"] .scope-note { background: #0d0e10; color: #928ea0; }
+html[data-theme="dark"] #diff { background: #0c0d0f; }
+html[data-theme="dark"] :is(.diff-line > span, .diff-line > b) { color: #8e8b9e; }
+html[data-theme="dark"] .diff-line > code { color: #c6c3d2; }
+html[data-theme="dark"] .diff-line.add { background: #12261b; }
+html[data-theme="dark"] :is(.diff-line.add > code, .diff-line.add > b) { color: #7dd8a8; }
+html[data-theme="dark"] .diff-line.remove { background: #2b1618; }
+html[data-theme="dark"] :is(.diff-line.remove > code, .diff-line.remove > b) { color: #ff9e9e; }
+html[data-theme="dark"] .diff-line.hunk { background: #1b1c26; }
+html[data-theme="dark"] .diff-line.hunk code { color: #a9a3c0; }
+html[data-theme="dark"] .diff-line.is-target { background: #2a2450; outline-color: #8a7df5; }
+html[data-theme="dark"] :is(.diff-line.is-target > span, .diff-line.is-target > b, .diff-line.is-target > code) { color: #f0ecff; }
