@@ -34,6 +34,7 @@ try {
   const invoke = (...args) => run(process.execPath, [npx, "--yes", "--offline", "--package", tarball, "patchscope", ...args]);
   assert.equal(invoke("--version").trim(), packed.version);
   assert.match(invoke("--help"), /^Usage: patchscope/);
+  assert.equal(JSON.parse(invoke("--demo", "--format", "json")).summary.files, 4);
 
   run("git", ["init", "-q"]);
   run("git", ["config", "core.autocrlf", "false"]);

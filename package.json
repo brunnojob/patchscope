@@ -30,7 +30,8 @@
     "src/change-risk.js",
     "src/dependencies.js",
     "src/markdown.js",
-    "src/sarif.js"
+    "src/sarif.js",
+    "src/examples.js"
   ],
   "repository": {
     "type": "git",
