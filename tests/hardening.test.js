@@ -110,20 +110,45 @@ test("Clear discards delayed imports and derived data", async (t) => {
       focus() {}, replaceChildren() { this.innerHTML = this.textContent = ""; } });
     return elements.get(id);
   };
-  globalThis.document = { getElementById, querySelectorAll: () => [], addEventListener() {} };
+  const attributes = new Map();
+  const documentElement = {
+    setAttribute: (key, value) => attributes.set(key, value),
+    getAttribute: (key) => attributes.get(key),
+  };
+  const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const accesses = [];
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem(key) { accesses.push(["get", key]); return null; },
+    setItem(key, value) { accesses.push(["set", key, value]); },
+  } });
+  globalThis.window = { matchMedia: (query) => ({ matches: query === "(prefers-color-scheme: dark)" }) };
+  globalThis.document = { documentElement, getElementById, querySelectorAll: () => [], addEventListener() {} };
   globalThis.location = { hash: "" };
-  t.after(() => { delete globalThis.document; delete globalThis.location; });
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.location;
+    delete globalThis.window;
+    if (storage) Object.defineProperty(globalThis, "localStorage", storage);
+    else delete globalThis.localStorage;
+  });
   t.mock.method(globalThis, "setTimeout", () => 0);
   await import("../src/app.js");
   const input = getElementById("patch");
   input.value = patch("<i>.js", "<script>");
   getElementById("analyze").onclick();
   assert.match(getElementById("diff").innerHTML, /&lt;script&gt;/);
+  assert.equal(attributes.get("data-theme"), "dark");
+  getElementById("themeToggle").onclick();
+  assert.equal(attributes.get("data-theme"), "light");
   const file = new Blob([input.value]);
   const pending = getElementById("fileInput").onchange({ target: { files: [file] } });
   getElementById("clear").onclick();
   await pending;
   assert.equal(input.value, "");
   for (const id of ["diff", "stats", "filePicker", "findings", "warnings"]) assert.equal(getElementById(id).innerHTML, "");
-  assert.doesNotMatch(await readFile("src/app.js", "utf8"), /localStorage|sessionStorage|indexedDB|document\.cookie|fetch\(/);
+  assert.deepEqual(accesses, [["get", "patchscope-theme"], ["set", "patchscope-theme", "light"]]);
+  const source = await readFile("src/app.js", "utf8");
+  const withoutThemeStorage = source.replace("localStorage.getItem(themeKey)", "")
+    .replace("localStorage.setItem(themeKey, theme)", "");
+  assert.doesNotMatch(withoutThemeStorage, /localStorage|sessionStorage|indexedDB|document\.cookie|fetch\(/);
 });
