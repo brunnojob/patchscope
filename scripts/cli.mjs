@@ -9,6 +9,7 @@ import { configName, loadConfig } from "./config.mjs";
 import { gitRoot, selectInput } from "./cli-input.mjs";
 import { initialize } from "./init.mjs";
 import { inspectFindings, renderTerminal, terminalText } from "./cli-report.mjs";
+import { watchRepository } from "./cli-watch.mjs";
 
 const usage = `Usage: patchscope [scan] [revision|range|directory|patch.diff|-] [options]
        patchscope init [--action-ref COMMIT_SHA]
@@ -19,6 +20,7 @@ Pass - to read a unified diff from stdin.
   --staged                 Review only changes staged for commit
   --commit SHA             Review the patch introduced by a single commit
   --unstaged               Review only tracked changes outside the index
+  --watch                  Review unstaged changes again whenever a file changes
   --base REF               Review changes between the merge base with REF and the working tree
   --repo PATH|OWNER/REPO   Use a local repository or the latest public GitHub commit
   --pr URL|NUMBER          Review a public GitHub PR (number requires --repo)
@@ -41,6 +43,7 @@ const optionTypes = {
   staged: { type: "boolean" },
   commit: { type: "string" },
   unstaged: { type: "boolean" },
+  watch: { type: "boolean" },
   base: { type: "string" },
   "action-ref": { type: "string" },
   repo: { type: "string" },
@@ -92,7 +95,52 @@ function parseOptions() {
     throw new Error("--interactive requires terminal output without --ci.");
   if (values.interactive && (!process.stdin.isTTY || !process.stdout.isTTY || positionals[0] === "-"))
     throw new Error("--interactive requires a terminal with stdin available.");
+  if (values.watch) {
+    if (values.base || values.commit || values.staged || values.pr || positionals[0] === "-")
+      throw new Error("--watch reviews unstaged local changes only.");
+    if (values.interactive || values["fail-on"] || (values.format && values.format !== "table"))
+      throw new Error("--watch requires terminal output without --interactive or --fail-on.");
+    values.unstaged = true;
+  }
   return { ...values, command, target: positionals[0] };
+}
+
+const errorMessage = (error) => `PatchScope: ${error.code || error instanceof TypeError || error instanceof RangeError ? "Invalid arguments or unreadable input/output." : terminalText(error.message)}`;
+
+async function scan(options, input) {
+  const config = await loadConfig(options.config ?? (input.root && join(input.root, configName)),
+    { optional: !options.config });
+  const patch = await input.read();
+  const settings = { allowEmpty: input.kind !== "patch" };
+  const format = options.format ?? (input.kind === "patch" && !options.interactive ? "markdown" : "table");
+  const report = options.cache
+    ? await (await import("./cli-cache.mjs")).analyzeCached(patch, config, settings, packageVersion())
+    : analyzeDiff(patch, config, settings);
+  const color = !options.ci && !process.env.NO_COLOR && process.stdout.isTTY && process.env.TERM !== "dumb";
+  const output = format === "table"
+    ? renderTerminal(report, { color, full: options.ci || options.interactive })
+    : format === "markdown"
+      ? toMarkdown(report) : JSON.stringify(format === "sarif" ? toSarif(report) : report, null, 2);
+  return { report, output };
+}
+
+// Prints a report only when it differs from the last one. An error, such as a
+// half-saved policy file, does not end the watch.
+async function watchChanges(options, input) {
+  let previous;
+  await watchRepository(input.root, async () => {
+    let output;
+    let print = console.log;
+    try {
+      ({ output } = await scan(options, input));
+    } catch (error) {
+      output = errorMessage(error);
+      print = console.error;
+    }
+    if (output === previous) return;
+    print(previous === undefined ? output : `\n${output}`);
+    previous = output;
+  });
 }
 
 const packageVersion = () => JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
@@ -101,8 +149,9 @@ process.stdout.on("error", (error) => {
   if (error.code === "EPIPE") process.exit(process.exitCode || 0);
   process.exit(1);
 });
+let watching = false;
 for (const [signal, status] of [["SIGINT", 130], ["SIGTERM", 143]])
-  process.once(signal, () => process.exit(status));
+  process.once(signal, () => process.exit(watching && signal === "SIGINT" ? 0 : status));
 
 try {
   const options = parseOptions();
@@ -111,25 +160,18 @@ try {
   else if (options.command === "init") await initialize(await gitRoot(), options["action-ref"]);
   else {
     const input = await selectInput(options);
-    const config = await loadConfig(options.config ?? (input.root && join(input.root, configName)),
-      { optional: !options.config });
-    const patch = await input.read();
-    const settings = { allowEmpty: input.kind !== "patch" };
-    const format = options.format ?? (input.kind === "patch" && !options.interactive ? "markdown" : "table");
-    const report = options.cache
-      ? await (await import("./cli-cache.mjs")).analyzeCached(patch, config, settings, packageVersion())
-      : analyzeDiff(patch, config, settings);
-    const color = !options.ci && !process.env.NO_COLOR && process.stdout.isTTY && process.env.TERM !== "dumb";
-    const output = format === "table"
-      ? renderTerminal(report, { color, full: options.ci || options.interactive })
-      : format === "markdown"
-        ? toMarkdown(report) : JSON.stringify(format === "sarif" ? toSarif(report) : report, null, 2);
+    if (options.watch) {
+      if (input.kind !== "local") throw new Error("--watch reviews unstaged local changes only.");
+      watching = true;
+      await watchChanges(options, input);
+    }
+    const { report, output } = await scan(options, input);
     console.log(output);
     const threshold = options["fail-on"];
     if (threshold && severityRank[report.summary.level] >= severityRank[threshold]) process.exitCode = 2;
     if (options.interactive) await inspectFindings(report.findings);
   }
 } catch (error) {
-  console.error(`PatchScope: ${error.code || error instanceof TypeError || error instanceof RangeError ? "Invalid arguments or unreadable input/output." : terminalText(error.message)}`);
+  console.error(errorMessage(error));
   process.exitCode = 1;
 }
