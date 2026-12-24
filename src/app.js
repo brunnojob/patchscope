@@ -261,3 +261,40 @@ if ("serviceWorker" in navigator && ["https:", "http:"].includes(location.protoc
     // The loaded Workbench can still analyze patches with networking disabled.
   });
 }
+
+// Theme toggle functionality
+const themeKey = "patchscope-theme";
+
+function readTheme() {
+  try {
+    const value = localStorage.getItem(themeKey);
+    return value === "dark" || value === "light" ? value : null;
+  } catch {
+    // Storage can be blocked by browser or embedding privacy settings.
+    return null;
+  }
+}
+
+function saveTheme(theme) {
+  try {
+    localStorage.setItem(themeKey, theme);
+  } catch {
+    // The page keeps the chosen theme; only persistence is unavailable.
+  }
+}
+
+function initTheme() {
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const theme = readTheme() || (prefersDark ? "dark" : "light");
+  document.documentElement.setAttribute("data-theme", theme);
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme") || "light";
+  const next = current === "light" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", next);
+  saveTheme(next);
+}
+
+initTheme();
+$("themeToggle").onclick = toggleTheme;
