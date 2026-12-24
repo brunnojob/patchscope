@@ -117,10 +117,11 @@ Local analysis has no telemetry. An explicit `--cache` stores the last report in
 
 ## Configuration
 
-Repository scans automatically load `.patchscoperc.json` from the repository root. Use `--config PATH` for an explicit policy, including scans of saved patches or stdin. Import the same JSON in the Workbench with **Load config**.
+Repository scans automatically load `.patchscoperc.json` from the repository root. Use `--config PATH` for an explicit policy, including scans of saved patches or stdin. Import the same JSON in the Workbench with **Load config**. Add `"$schema"` for autocomplete and validation in VS Code and JetBrains IDEs.
 
 ~~~json
 {
+  "$schema": "https://raw.githubusercontent.com/brunnojob/patchscope/main/schemas/patchscoperc.schema.json",
   "criticalPaths": [".github/CODEOWNERS", "services/payments/"],
   "criticalRoutes": ["/checkout", "/v1/billing/"],
   "rules": { "critical-file": "high" },
