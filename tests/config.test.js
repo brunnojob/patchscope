@@ -50,7 +50,7 @@ test("default configuration is deterministic and does not mutate caller configur
 });
 
 test("SARIF encodes paths, maps priorities and retains explained suppressions without source", () => {
-  const secret = "aBcD1234zYxW9876pQrS";
+  const secret = "Synthetic" + "Value".repeat(4);
   const patch = `--- a/config #%.json\n+++ b/config #%.json\n@@ -0,0 +1 @@\n+{"token":"${secret}"}\n`;
   const report = analyzeDiff(patch, { suppressions: [{ rule: "credential", path: "config #%.json", reason: "<fixture> [reviewed]" }] });
   const sarif = toSarif(report);

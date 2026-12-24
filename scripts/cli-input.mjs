@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { limits } from "../src/engine.js";
-import { readText, readTextFile } from "./read-text.mjs";
+import { decodeText, parseJson, readText, readTextFile } from "./read-text.mjs";
 
 const exec = promisify(execFile);
 const repositoryName = /^[a-z\d](?:[a-z\d-]*[a-z\d])?\/[\w.-]+$/i;
@@ -18,16 +18,17 @@ async function git(cwd, args, { overrides = [], noMatch = false } = {}) {
   try {
     const { stdout } = await exec("git", ["-c", "core.fsmonitor=false", "-c", "diff.suppressBlankEmpty=false", "-c", "core.hooksPath=", "--no-pager", ...overrides, ...args], {
       cwd, encoding: "buffer", maxBuffer: limits.bytes, timeout: 10_000, windowsHide: true,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
+      env: { ...process.env, GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
     });
-    return stdout.toString("utf8");
+    return decodeText(stdout);
   } catch (error) {
     if (error.code === "ENOENT") throw new Error("Git is required for local repository analysis.");
     if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
       throw new Error("Patch exceeds 2 MB. Review a smaller change.");
     if (error.killed) throw new Error("Git timed out after 10 seconds.");
     if (noMatch && error.code === 1) return "";
-    throw new Error(error.stderr?.toString("utf8").trim() || "Git could not read the requested change.");
+    if (args.includes("--show-toplevel")) throw new Error("Not a Git repository or unreadable repository.");
+    throw new Error("Git could not read the requested change.");
   }
 }
 
@@ -120,15 +121,15 @@ export async function fetchGitHub(url, request = fetch) {
     }
   } catch (error) {
     if (signal.aborted) throw new Error("GitHub request timed out after 15 seconds.");
-    if (error instanceof TypeError) throw new Error("Could not connect to GitHub.", { cause: error });
-    throw error;
+    if (/^Patch exceeds |^GitHub (?:returned |redirected )/.test(error.message)) throw error;
+    throw new Error("Could not connect to GitHub.");
   }
   throw new Error("GitHub returned too many redirects.");
 }
 
 async function latestPatch(repository) {
-  const commits = JSON.parse(await fetchGitHub(`https://api.github.com/repos/${repository}/commits?per_page=1`));
-  const sha = commits[0]?.sha;
+  const commits = parseJson(await fetchGitHub(`https://api.github.com/repos/${repository}/commits?per_page=1`));
+  const sha = commits?.[0]?.sha;
   if (!/^[0-9a-f]{40}$/.test(sha ?? "")) throw new Error("GitHub returned no default-branch commit.");
   return fetchGitHub(`https://github.com/${repository}/commit/${sha}.diff`);
 }
@@ -146,7 +147,7 @@ export async function selectInput({ target, repo, pr, staged, unstaged, base, co
   const localMode = staged || unstaged || base || commit;
   const repoPath = repo && resolve(repo);
   const repoStatus = repoPath && await pathStatus(repoPath);
-  const remote = repo && repositoryName.test(repo) && !repoStatus;
+  const remote = repo && !/\/\.{1,2}$/.test(repo) && repositoryName.test(repo) && !repoStatus;
   if (pr !== undefined || remote) {
     if (target || localMode || (repo && !remote))
       throw new Error("GitHub targets cannot be combined with local paths, revisions, or local diff options.");
@@ -161,7 +162,7 @@ export async function selectInput({ target, repo, pr, staged, unstaged, base, co
   const targetStatus = targetPath && await pathStatus(targetPath);
   if (targetStatus?.isFile()) {
     if (localMode || repo) throw new Error("A patch file cannot be combined with local diff options or --repo.");
-    return { kind: "patch", read: () => readTextFile(targetPath, limits.bytes, "Patch") };
+    return { kind: "patch", read: () => readTextFile(target, limits.bytes, "Patch") };
   }
   if (targetStatus?.isDirectory() && repo) throw new Error("Specify the repository path only once.");
   if (repoPath && !repoStatus?.isDirectory()) throw new Error("Repository directory not found. Check --repo.");

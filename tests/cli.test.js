@@ -106,7 +106,7 @@ test("CLI and Action load explicit configuration and export SARIF", async () => 
     assert.ok(!sarif.runs[0].results.some((r) => r.ruleId === "workflow-privilege"));
     const output = join(dir, "outputs");
     await writeFile(output, "");
-    execFileSync(process.execPath, ["scripts/action.mjs"], { env: { ...process.env, INPUT_DIFF_FILE: "docs/example.diff", INPUT_CONFIG_FILE: configPath, INPUT_SUMMARY: "false", GITHUB_OUTPUT: output }, encoding: "utf8" });
+    execFileSync(process.execPath, ["scripts/action.mjs"], { env: { ...process.env, INPUT_DIFF_FILE: "docs/example.diff", RUNNER_TEMP: dir, INPUT_CONFIG_FILE: configPath, INPUT_SUMMARY: "false", GITHUB_OUTPUT: output }, encoding: "utf8" });
     const variables = Object.fromEntries((await readFile(output, "utf8")).trim().split("\n").map((line) => line.split("=")));
     reportDir = join(variables["report-json"], "..");
     assert.equal(variables["high-count"], "0");
@@ -116,7 +116,7 @@ test("CLI and Action load explicit configuration and export SARIF", async () => 
     const invalid = spawnSync(process.execPath, ["scripts/cli.mjs", "docs/example.diff", "--config", configPath], { encoding: "utf8" });
     assert.equal(invalid.status, 1);
     assert.equal(invalid.stdout, "");
-    const action = spawnSync(process.execPath, ["scripts/action.mjs"], { env: { ...process.env, INPUT_DIFF_FILE: "docs/example.diff", INPUT_CONFIG_FILE: configPath }, encoding: "utf8" });
+    const action = spawnSync(process.execPath, ["scripts/action.mjs"], { env: { ...process.env, INPUT_DIFF_FILE: "docs/example.diff", RUNNER_TEMP: dir, INPUT_CONFIG_FILE: configPath }, encoding: "utf8" });
     assert.equal(action.status, 1);
   } finally {
     if (reportDir) await rm(reportDir, { recursive: true, force: true });

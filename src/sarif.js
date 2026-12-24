@@ -1,7 +1,12 @@
 import { ruleIds } from "./config.js";
 
 const level = { critical: "error", high: "error", medium: "warning", low: "note" };
-const uri = (path) => path.toWellFormed().split("/").map(encodeURIComponent).join("/");
+function uri(path) {
+  const parts = path.toWellFormed().split("/");
+  if (parts.some((part) => !part || part === "." || part === "..") || /\\|^[a-z]:/i.test(path))
+    return "invalid-path";
+  return parts.map(encodeURIComponent).join("/");
+}
 
 export function toSarif(report) {
   const result = (finding) => ({

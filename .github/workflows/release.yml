@@ -23,11 +23,11 @@ jobs:
     outputs:
       prerelease: ${{ steps.publish.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
           registry-url: https://registry.npmjs.org
@@ -38,6 +38,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           git merge-base --is-ancestor HEAD origin/main
           version=$(node -p "require('./package.json').version")
           test "$RELEASE_TAG" = "v$version" || { echo "Tag must match package.json ($version)." >&2; exit 1; }
@@ -77,10 +78,10 @@ jobs:
               exit 0
             fi
           elif ! grep -q 'E404' "$RUNNER_TEMP/npm-view.err"; then
-            cat "$RUNNER_TEMP/npm-view.err" >&2
+            echo "Could not verify the published package." >&2
             exit 1
           fi
-          npm publish "./$tarball" --access public --tag "$channel"
+          npm publish "./$tarball" --provenance --access public --tag "$channel"
 
   github-release:
     needs: publish

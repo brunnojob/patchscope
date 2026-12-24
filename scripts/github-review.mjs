@@ -1,6 +1,6 @@
 import { limits } from "../src/engine.js";
 import { configLimit, configName, parseConfig } from "./config.mjs";
-import { readText } from "./read-text.mjs";
+import { decodeText, parseJson, readText } from "./read-text.mjs";
 
 const marker = "<!-- patchscope:pr-review -->\n";
 const sha = /^[0-9a-f]{40}$/i;
@@ -14,35 +14,39 @@ export function githubPullRequest(env, event, request = fetch) {
       !Number.isSafeInteger(event.number) || event.number < 1 ||
       !sha.test(pull?.base?.sha ?? "") || !sha.test(pull?.head?.sha ?? "") ||
       !token) throw new Error("PR mode requires a pull_request_target event and github-token.");
-  const server = new URL(api);
-  if (server.protocol !== "https:" || server.username || server.password || server.search || server.hash)
+  if (!["https://api.github.com", "https://api.github.com/"].includes(api) || /\/\.{1,2}$/.test(repo))
     throw new Error("Invalid GitHub API URL.");
-  const endpoint = `${server.href.replace(/\/$/, "")}/repos/${repo}`;
+  const endpoint = `https://api.github.com/repos/${repo}`;
   const pr = `/pulls/${event.number}`;
 
   async function call(path, {
     accept = "application/vnd.github+json", max = maxJson, missing = false, method = "GET", body,
   } = {}) {
+    const signal = AbortSignal.timeout(15_000);
     const response = await request(endpoint + path, {
-      method, redirect: "error", signal: AbortSignal.timeout(15_000),
+      method, redirect: "error", signal,
       headers: {
         Accept: accept, Authorization: `Bearer ${token}`, "User-Agent": "PatchScope",
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
+    }).catch(() => {
+      throw new Error(signal.aborted ? "GitHub request timed out." : "GitHub request failed.");
     });
     if (!response.ok) {
       await response.body?.cancel();
       if (missing && response.status === 404) return null;
       throw new Error(`GitHub ${method} request failed (HTTP ${response.status}).`);
     }
-    const content = response.body ? await readText(response.body, max, "GitHub response") : "";
-    return accept === "application/vnd.github.diff" ? content : JSON.parse(content);
+    const content = response.body ? await readText(response.body, max, "GitHub response").catch(() => {
+      throw new Error(signal.aborted ? "GitHub request timed out." : "Invalid or oversized GitHub response.");
+    }) : "";
+    return accept === "application/vnd.github.diff" ? content : parseJson(content);
   }
 
   async function current() {
     const metadata = await call(pr);
-    if (metadata.state !== "open" || metadata.base?.sha !== pull.base.sha || metadata.head?.sha !== pull.head.sha)
+    if (metadata?.state !== "open" || metadata.base?.sha !== pull.base.sha || metadata.head?.sha !== pull.head.sha)
       throw new Error("The pull request changed during review. Review the latest revision.");
     return metadata;
   }
@@ -64,15 +68,16 @@ export function githubPullRequest(env, event, request = fetch) {
       const decoded = config && Buffer.from(config.content, "base64");
       if (decoded && decoded.length !== config.size) throw new Error("GitHub returned an incomplete base configuration.");
       await current();
-      return { patch, config: decoded ? parseConfig(decoded.toString("utf8")) : {}, totals: { files, additions, deletions } };
+      return { patch, config: decoded ? parseConfig(decodeText(decoded)) : {}, totals: { files, additions, deletions } };
     },
     async comment(markdown) {
       const comments = `/issues/${event.number}/comments`;
       let previous;
       for (let page = 1; page <= 20; page++) {
         const items = await call(`${comments}?per_page=30&page=${page}`);
-        previous = items.find((item) => item.user?.type === "Bot" &&
-          item.user.login === "github-actions[bot]" && item.body?.startsWith(marker) &&
+        if (!Array.isArray(items)) throw new Error("Invalid GitHub comments response.");
+        previous = items.find((item) => item?.user?.type === "Bot" &&
+          item.user.login === "github-actions[bot]" && typeof item.body === "string" && item.body.startsWith(marker) &&
           Number.isSafeInteger(item.id) && item.id > 0);
         if (previous || items.length < 30) break;
         if (page === 20) throw new Error("Could not look up the previous PatchScope comment within the pagination limit.");

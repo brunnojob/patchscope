@@ -40,15 +40,19 @@ function gitPath(header) {
   return pathName(names[1] || names[0] || "untitled");
 }
 export function parseDiff(input) {
-  if (typeof input !== "string" || !input.trim())
+  if (typeof input !== "string")
     throw new Error("Paste a unified Git diff or open a .diff / .patch file.");
-  if (new TextEncoder().encode(input).length > limits.bytes)
+  if (input.length > limits.bytes || new TextEncoder().encode(input).length > limits.bytes)
     throw new Error(
       "This patch exceeds the 2 MB limit. Split it into smaller patches.",
     );
-  const lines = input.replace(/\r\n/g, "\n").split("\n");
+  if (input.includes("\0") || /^PK(?:\x03\x04|\x05\x06|\x07\x08)/.test(input))
+    throw new Error("Binary or ZIP input is not supported.");
+  if (!input.trim()) throw new Error("Paste a unified Git diff or open a .diff / .patch file.");
+  const lines = input.replace(/\r\n/g, "\n").split("\n", limits.lines + 1);
   if (lines.length > limits.lines)
     throw new Error("This patch exceeds the 60,000-line limit.");
+  if (lines.some((line) => line.length > 65_536)) throw new Error("Patch line exceeds 65,536 characters.");
   const files = [];
   let current = null,
     hunk = false,
@@ -61,7 +65,7 @@ export function parseDiff(input) {
     if (files.length >= limits.files)
       throw new Error("This patch exceeds the 500-file limit.");
     current = {
-      path,
+      path: path || "untitled",
       previousPath: null,
       status: "modified",
       binary: false,
@@ -159,18 +163,20 @@ export function parseDiff(input) {
       current.status = "renamed";
     }
     if (line.startsWith("rename to "))
-      current.path = pathName(line.slice(10), false);
+      current.path = pathName(line.slice(10), false) || current.path;
     if (line.startsWith("copy from ")) {
       current.previousPath = pathName(line.slice(10), false);
       current.status = "copied";
     }
-    if (line.startsWith("copy to ")) current.path = pathName(line.slice(8), false);
+    if (line.startsWith("copy to ")) current.path = pathName(line.slice(8), false) || current.path;
     if (/^(Binary files |GIT binary patch)/.test(line)) current.binary = true;
   }
   if (!files.length)
     throw new Error(
       "No unified diff found. Try: git diff --no-ext-diff --no-color HEAD",
     );
+  if (files.some((file) => file.path?.length > 4096 || file.previousPath?.length > 4096))
+    throw new Error("Patch path exceeds 4,096 characters.");
   const unsupported = files.filter(
     (file) => !file.hunks && !file.binary && file.status === "modified",
   );
@@ -192,11 +198,14 @@ const breakingRules = {
 
 export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
   const config = validateConfig(options);
-  const parsed = allowEmpty && typeof input === "string" && !input.trim()
+  const parsed = allowEmpty && typeof input === "string" && input.length <= limits.bytes && !input.trim() && new TextEncoder().encode(input).length <= limits.bytes
     ? { files: [], warnings: [], incomplete: false } : parseDiff(input);
   const findings = [];
   const movedTests = movedTestFiles(parsed.files);
-  const emit = (rule, severity, file, line, title, reason, action) =>
+  let findingPathSize = 0;
+  const emit = (rule, severity, file, line, title, reason, action) => {
+    findingPathSize += file.path.length;
+    if (findingPathSize > 4_000_000) throw new Error("Report paths exceed the output limit.");
     findings.push({
       id: `finding-${findings.length + 1}`,
       rule,
@@ -207,6 +216,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
       reason,
       action,
     });
+  };
   for (const file of parsed.files) {
     const additions = file.lines.filter((line) => line.kind === "add");
     file.module = moduleFor(file.path);

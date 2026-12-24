@@ -10,12 +10,14 @@ Set `fail-on: critical` to block only critical findings, or omit `fail-on` for a
 
 ## Report from an existing diff
 
+Authenticated PR mode supports GitHub.com only. Use UTF-8 files within the workspace or runner temporary directory without symlinks or parent components.
+
 For an existing CI pipeline, pass a trusted path to a unified diff file. This mode works without a GitHub token and can run with read-only permissions. It writes report files on the runner and can write the Markdown job summary.
 
 ~~~yaml
 - name: Analyze diff
   id: patchscope
-  uses: brunnojob/patchscope@main # Pin to a reviewed full commit SHA in production.
+  uses: brunnojob/patchscope@89a48ac4b9ebd7c38087ad4a1451da71eb63e34f # v2.2.0
   with:
     diff-file: ${{ runner.temp }}/change.diff
     config-file: ${{ runner.temp }}/trusted-policy.json
