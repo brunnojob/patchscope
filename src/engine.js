@@ -196,6 +196,13 @@ const breakingRules = {
   schema: ["A schema change may break clients", "A visible schema type, field, or constraint was removed or changed.", "Check compatibility with existing clients and stored data before release."],
 };
 
+// TABLE is optional in TRUNCATE. Without it, a lowercase "truncate" outside an
+// SQL file is usually a CSS class or prose, such as class="truncate text-sm".
+const destructiveSql = (text, path) =>
+  /\b(?:drop\s+(?:table|database|schema)|truncate\s+table\s+[a-z_])/i.test(text) ||
+  /\bTRUNCATE\s+[A-Za-z_]/.test(text) ||
+  (/\.sql$/i.test(path) && /\btruncate\s+[a-z_]/i.test(text));
+
 export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
   const config = validateConfig(options);
   const parsed = allowEmpty && typeof input === "string" && input.length <= limits.bytes && !input.trim() && new TextEncoder().encode(input).length <= limits.bytes
@@ -329,11 +336,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
           );
       }
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
-      if (
-        /\b(?:drop\s+(?:table|database|schema)|truncate\s+(?:table\s+)?[a-z_])/i.test(
-          text,
-        )
-      )
+      if (destructiveSql(text, file.path))
         addOnce(
           "destructive-sql",
           "high",
