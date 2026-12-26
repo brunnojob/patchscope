@@ -1,0 +1,38 @@
+# Copy to .circleci/config.yml to review branch changes with PatchScope.
+# Uses the published CLI pinned to 2.1.0, requires no API token, and runs
+# PatchScope from a temporary directory outside the checked-out repository.
+version: 2.1
+
+jobs:
+  patchscope:
+    docker:
+      - image: node:22-bookworm
+    steps:
+      - checkout
+      - run:
+          name: PatchScope review
+          command: |
+            set -euo pipefail
+            base_branch="${PATCHSCOPE_BASE_BRANCH:-main}"
+            git fetch --no-tags origin "+refs/heads/${base_branch}:refs/remotes/origin/${base_branch}"
+            base="$(git merge-base "refs/remotes/origin/${base_branch}" HEAD)"
+            review_dir="$(mktemp -d)"
+            trap 'rm -rf "$review_dir"' EXIT
+            git diff --no-ext-diff --no-textconv "$base" HEAD -- > "$review_dir/patchscope.diff"
+            status=0
+            (cd "$review_dir" && npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0 - --format markdown --fail-on high) \
+              < "$review_dir/patchscope.diff" > "$review_dir/patchscope.md" || status=$?
+            mv -fT "$review_dir/patchscope.md" patchscope.md
+            exit "$status"
+      - store_artifacts:
+          path: patchscope.md
+          destination: patchscope.md
+
+workflows:
+  patchscope:
+    jobs:
+      - patchscope:
+          filters:
+            branches:
+              # Replace with your default branch if it is not main.
+              ignore: main
