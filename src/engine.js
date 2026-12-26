@@ -197,7 +197,7 @@ const breakingRules = {
 };
 
 // A bare, case-insensitive TRUNCATE needs SQL context to avoid CSS and prose.
-const explicitDestructiveSql = /\b(?:drop\s+(?:table|database|schema)|truncate\s+table)\b/i;
+const explicitDestructiveSql = /\b(?:drop\s+(?:table|database|schema)\b|truncate\s+table\s+(?:[a-z_][\w$]*(?![\w$-])|["`][^"`]+["`]|\[[^\]]+\]))/i;
 const uppercaseTruncate = /\bTRUNCATE\s+(?:[A-Za-z_]|["`\[])/;
 const sqlFileTruncate = /\btruncate\s+(?:[a-z_]|["`\[])/i;
 const inlineSqlTruncate = /\b(?:(?:query|execute|executemany|executescript)\s*\(\s*['"`]|sql(?:\s*\(\s*['"`]|\s*`))\s*truncate\s+(?:[a-z_]|["`\[])/i;

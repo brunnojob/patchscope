@@ -69,7 +69,7 @@ test("patchscoperc schema rejects invalid severities, unknown rules, and bad pat
     { $schema: "   " },
     { $schema: 123 },
     { criticalRoutes: ["/../api", "/api"] },
-    { criticalRoutes: ["//api"] },
+    { criticalRoutes: ["//api", "/a\u2028/../b"] },
     { criticalRoutes: ["/edge "] },
     { suppressions: [{ rule: "tls", path: "a.js", line: Number.MAX_SAFE_INTEGER + 1, reason: "ok" }] },
     { criticalPaths: ["/leading-slash.js"] },

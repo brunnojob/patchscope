@@ -157,7 +157,7 @@ test("CLI --demo reviews the bundled sample diff offline in every format", async
   assert.match(run("--format", "markdown").stdout, /PatchScope review checklist/);
   assert.equal(JSON.parse(run("--format", "sarif").stdout).version, "2.1.0");
   assert.equal(run("--fail-on", "high").status, 2);
-  for (const options of [["docs/example.diff"], ["-"], ["--staged"], ["--repo", "."], ["--pr", "1"]]) {
+  for (const options of [["docs/example.diff"], ["-"], ["--staged"], ["--repo", "."], ["--pr", "1"], ["--watch"]]) {
     const result = run(...options);
     assert.equal(result.status, 1, options.join(" "));
     assert.match(result.stderr, /--demo cannot be combined/);

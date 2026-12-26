@@ -215,6 +215,8 @@ test("destructive SQL is told apart from the truncate CSS class and prose", () =
   for (const [path, text] of [
     ["src/Card.tsx", '<p className="truncate font-medium">'],
     ["src/Card.vue", '<span class="block truncate text-sm">'],
+    ["src/Card.tsx", '<p className="truncate table">'],
+    ["src/Card.tsx", '<p className="truncate table text-sm">'],
     ["src/label.ts", 'cn("truncate text-sm", className)'],
     ["README.md", "We truncate long lines."],
   ]) assert.equal(flagged(path, text), false, text);
