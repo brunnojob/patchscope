@@ -193,11 +193,13 @@ On the first visit, the service worker caches the static app for later offline r
 | `critical-file`, `critical-route` | Medium, high | Dockerfiles, CODEOWNERS, built-in or configured paths, and configured HTTP route declarations |
 | `environment` | High or low | Environment file changes, with low severity for example, sample, and template files |
 | `breaking-signature`, `breaking-route`, `breaking-schema` | High | Visible change to a public callable, HTTP route, or GraphQL or OpenAPI schema |
-| `destructive-sql`, `tls` | High | Destructive SQL operation or disabled certificate verification |
+| `destructive-sql`, `tls` | High | Destructive SQL operation or disabled certificate verification (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `curl --insecure`) |
 | `dynamic-code`, `large-file`, `branch-complexity` | Medium | Dynamic execution, large file change, or increased branching |
 | `binary`, `workflow`, `test-coverage` | Low | Diff material or context that warrants a separate check |
 
 The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, incomplete hunks, and binary files can require manual review. Use the findings to prioritize review and testing. [Security policy](SECURITY.md)
+
+The `tls` rule skips documentation and test fixtures. Executable tests and examples are checked. The curl check recognizes flags on simple command lines, including clustered short flags. Shell expansions, multiline commands, and unfamiliar option syntax can require manual review.
 
 ## Development
 
