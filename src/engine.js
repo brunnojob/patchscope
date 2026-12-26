@@ -232,6 +232,15 @@ const productionConfigPath = (path) =>
     /(?:^|\/)(?:docker-)?compose[^/]*\.ya?ml$/i.test(path) ||
     /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
 
+// Recognize common explicit verification bypasses, including a curl short-option
+// cluster such as -fsSLk. This is a line heuristic, not a shell parser.
+const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0|curl(?:\.exe)?\b[^\r\n;&|]*?\s(?:--insecure(?![\w-])|-[A-Za-z]*k[A-Za-z]*\b))/;
+const documentationOrFixturePath = (path) =>
+  /(^|\/)(?:docs?|documentation|examples?)(\/|$)/i.test(path) ||
+  /(^|\/)readme(?:\.[^/]*)?$/i.test(path) ||
+  /\.(?:md|mdx|markdown|rst|adoc)$/i.test(path) ||
+  /(^|\/)(?:__fixtures__|fixtures?|testdata|test-data|test_data)(\/|$)/i.test(path);
+
 export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude = [], matchesGlob } = {}) {
   const config = validateConfig(options);
   const parsed = allowEmpty && typeof input === "string" && input.length <= limits.bytes && !input.trim() && new TextEncoder().encode(input).length <= limits.bytes
@@ -325,6 +334,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);
+    const tlsVerificationRelevant = !documentationOrFixturePath(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
     const seen = new Set();
     for (const line of additions) {
@@ -400,11 +410,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added skip or exclusive-test marker can change which tests run.",
           "Remove temporary focus markers and explain any intentional skips.",
         );
-      if (
-        /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/.test(
-          text,
-        )
-      )
+      if (tlsVerificationRelevant && disabledTlsVerification.test(text))
         addOnce(
           "tls",
           "high",
