@@ -189,6 +189,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `ci-check-removed` | Medium | Recognized lint or typecheck commands removed from a workflow without visible replacement |
 | `unpinned-action` | Medium | Added or changed workflow step `uses` reference not pinned to a full 40-character commit SHA |
 | `dockerfile-root-user`, `dockerfile-latest-tag` | Medium | Added `USER root` or `FROM <image>:latest` in a `Dockerfile*` |
+| `world-writable` | Medium | Added `chmod 777`, `chmod 0777`, `chmod a+rwx`, or `chmod ugo+rwx` in a `*.sh` or `*.bash` script, `Dockerfile*`, or workflow, including through `find -exec` or `xargs` |
 | `localhost-config` | Medium | Added `localhost`, `127.0.0.1`, or `0.0.0.0` URL or service host in production or deployment config (development files, bind addresses, and Docker health checks are excluded) |
 | `deleted-tests`, `test-scope` | Medium | Removed test file or added skip or focus marker |
 | `lockfile` | Medium | Same-directory dependency manifest and lockfile changes diverge in either direction |
@@ -202,6 +203,8 @@ On the first visit, the service worker caches the static app for later offline r
 The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, incomplete hunks, and binary files can require manual review. Use the findings to prioritize review and testing. [Security policy](SECURITY.md)
 
 The `tls` rule skips documentation and test fixtures. Executable tests and examples are checked. The curl check recognizes flags on simple command lines, including clustered short flags. Shell expansions, multiline commands, and unfamiliar option syntax can require manual review.
+
+The `world-writable` rule reads simple command lines outside documentation and fixtures. It skips sticky modes such as `1777`. Modes held in variables and commands nested in `sh -c` can require manual review.
 
 ## Development
 

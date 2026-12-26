@@ -273,6 +273,44 @@ function curlDisablesVerification(text) {
   return false;
 }
 
+const shellScriptPath = (path) =>
+  /\.(?:sh|bash)$/i.test(path) || /(?:^|\/)Dockerfile[^/]*$/i.test(path) || isWorkflow(path);
+const worldWritableMode = /^(?:0*777|(?:a|ugo)[+=]rwx)$/;
+
+// Inspect simple chmod commands, including those run by find or xargs. A
+// sticky mode such as 1777 is left alone because shared folders like /tmp use it.
+function makesWorldWritable(text) {
+  if (!/\bchmod\b/.test(text)) return false;
+  const command = text.trimStart()
+    .replace(/^(?:RUN\s+|(?:-\s+)?run:\s*|-\s+)/, "")
+    .replace(/^(["'])(.*)\1\s*$/, "$2");
+  const tokens = command.match(/(?:[^\s;&|"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+|[;&|]+/g) ?? [];
+  let atCommand = true;
+  let runsCommand = false;
+  let inChmod = false;
+  for (const token of tokens) {
+    if (/^[;&|]+$/.test(token)) {
+      atCommand = true;
+      runsCommand = inChmod = false;
+      continue;
+    }
+    if (token.startsWith("#")) break;
+    if (inChmod) {
+      if (token.startsWith("-")) continue;
+      if (worldWritableMode.test(token.replace(/^("|')(.*)\1$/, "$2"))) return true;
+      inChmod = false;
+    } else if (atCommand && /^(?:if|then|else|do|!|command|exec|sudo)$|^[A-Za-z_][A-Za-z_0-9]*=|^-/.test(token)) {
+      continue;
+    } else if ((atCommand || runsCommand) && /^(?:\S*\/)?chmod$/.test(token)) {
+      inChmod = true;
+    } else if (atCommand) {
+      runsCommand = /^(?:\S*\/)?(?:find|xargs)$/.test(token);
+    }
+    atCommand = false;
+  }
+  return false;
+}
+
 const documentationOrFixturePath = (path) =>
   /(^|\/)(?:docs?|documentation)(\/|$)/i.test(path) ||
   /(^|\/)readme(?:\.[^/]*)?$/i.test(path) ||
@@ -373,6 +411,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);
     const tlsVerificationRelevant = !documentationOrFixturePath(file.path);
+    const chmodRelevant = shellScriptPath(file.path) && !documentationOrFixturePath(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
     const seen = new Set();
     for (const line of additions) {
@@ -455,6 +494,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Certificate verification may be disabled",
           "An added line matches a known TLS-verification bypass pattern.",
           "Keep verification enabled and fix the trust or certificate configuration.",
+        );
+      if (chmodRelevant && makesWorldWritable(text))
+        addOnce(
+          "world-writable",
+          "medium",
+          "A command makes files world-writable",
+          "An added chmod command lets every user on the system change the files.",
+          "Grant the least access that works, such as 755 for directories and executables or 644 for other files.",
         );
       if (/\b(?:eval|exec)\s*\(/.test(text) && !isTest(file.path))
         addOnce(
