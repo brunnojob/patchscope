@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { parseArgs } from "node:util";
 import { analyzeDiff, toMarkdown } from "../src/engine.js";
 import { severityRank } from "../src/change-risk.js";
@@ -33,6 +33,7 @@ Pass - to read a unified diff from stdin.
   --ci                     Disable color and prompts
   -q, --quiet              Print findings without terminal summary output
   --fail-on LEVEL          Exit 2 for findings at or above critical, high, medium, or low
+  --exclude GLOB           Skip matching repository paths before analysis (repeatable)
   --config PATH            Override the repository root's .patchscoperc.json
   --cache                  Cache the most recent report locally
   -h, --help               Show usage
@@ -58,6 +59,7 @@ const optionTypes = {
   ci: { type: "boolean" },
   quiet: { type: "boolean", short: "q" },
   "fail-on": { type: "string" },
+  exclude: { type: "string", multiple: true },
   config: { type: "string" },
   cache: { type: "boolean" },
   demo: { type: "boolean" },
@@ -70,7 +72,7 @@ function parseOptions() {
   const seen = new Set();
   for (const token of tokens) {
     if (token.kind !== "option") continue;
-    if (seen.has(token.name)) throw new Error(`Duplicate option --${token.name}.`);
+    if (token.name !== "exclude" && seen.has(token.name)) throw new Error(`Duplicate option --${token.name}.`);
     if (token.value === "") throw new Error(`Missing value for --${token.name}.`);
     seen.add(token.name);
   }
@@ -120,7 +122,9 @@ async function scan(options, input) {
   const config = await loadConfig(options.config ?? (input.root && join(input.root, configName)),
     { optional: !options.config });
   const patch = await input.read();
-  const settings = { allowEmpty: input.kind !== "patch" };
+  if (options.exclude && !posix.matchesGlob)
+    throw new Error("--exclude requires Node.js 22.5 or later.");
+  const settings = { allowEmpty: input.kind !== "patch", exclude: options.exclude, matchesGlob: posix.matchesGlob };
   const format = options.format ?? (input.kind === "patch" && !options.interactive && !options.quiet ? "markdown" : "table");
   const report = options.cache
     ? await (await import("./cli-cache.mjs")).analyzeCached(patch, config, settings, packageVersion())
