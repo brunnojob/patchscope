@@ -311,6 +311,10 @@ function makesWorldWritable(text) {
   return false;
 }
 
+const debugLeftoverPath = (path) =>
+  /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
+const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
+
 const documentationOrFixturePath = (path) =>
   /(^|\/)(?:docs?|documentation)(\/|$)/i.test(path) ||
   /(^|\/)readme(?:\.[^/]*)?$/i.test(path) ||
@@ -410,6 +414,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);
+    const debugLeftoverRelevant = debugLeftoverPath(file.path);
     const tlsVerificationRelevant = !documentationOrFixturePath(file.path);
     const chmodRelevant = shellScriptPath(file.path) && !documentationOrFixturePath(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
@@ -510,6 +515,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Dynamic code execution was added",
           "The added line calls eval or exec; context determines whether it is unsafe.",
           "Trace input provenance and prefer a parser or structured operation where possible.",
+        );
+      if (debugLeftoverRelevant && debugLeftover.test(text))
+        addOnce(
+          "debug-leftover",
+          "low",
+          "Debug statement was added",
+          "An added line contains a debugger statement or console.log call that may be a leftover.",
+          "Remove it, or keep it only if the output or breakpoint is intentional.",
         );
     }
   }
