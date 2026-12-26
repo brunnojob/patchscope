@@ -275,7 +275,7 @@ function curlDisablesVerification(text) {
 
 const debugLeftoverPath = (path) =>
   /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
-const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$)|console\s*\.\s*log\s*\()/;
+const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
 
 const documentationOrFixturePath = (path) =>
   /(^|\/)(?:docs?|documentation)(\/|$)/i.test(path) ||

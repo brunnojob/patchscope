@@ -18,7 +18,7 @@ const leftovers = (diff) => analyzeDiff(diff).findings.filter((finding) => findi
 
 test("debugger and console.log on added lines are low-severity findings in JavaScript and TypeScript files", () => {
   for (const extension of ["js", "mjs", "cjs", "ts", "tsx", "jsx"]) {
-    for (const line of ["  debugger;", "  console.log(user);", "console.log (user)"]) {
+    for (const line of ["  debugger;", "  console.log(user);", "console.log (user)", "debugger", "debugger // remove me", "if (x) { debugger }"]) {
       const findings = leftovers(added(`src/app.${extension}`, ["const a = 1;", line]));
       assert.equal(findings.length, 1, `${extension}: ${line}`);
       assert.equal(findings[0].line, 2);
@@ -26,6 +26,10 @@ test("debugger and console.log on added lines are low-severity findings in JavaS
       assert.match(findings[0].action, /Remove/);
     }
   }
+});
+
+test("pure comment lines are not flagged", () => {
+  assert.deepEqual(leftovers(added("src/app.js", ["// console.log(x)"])), []);
 });
 
 test("removed and context lines are not flagged", () => {
