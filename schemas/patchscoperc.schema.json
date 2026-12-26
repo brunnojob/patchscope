@@ -58,7 +58,8 @@
         "unpinned-action": { "$ref": "#/$defs/severity" },
         "dockerfile-root-user": { "$ref": "#/$defs/severity" },
         "dockerfile-latest-tag": { "$ref": "#/$defs/severity" },
-        "localhost-config": { "$ref": "#/$defs/severity" }
+        "localhost-config": { "$ref": "#/$defs/severity" },
+        "world-writable": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -127,7 +128,8 @@
         "unpinned-action",
         "dockerfile-root-user",
         "dockerfile-latest-tag",
-        "localhost-config"
+        "localhost-config",
+        "world-writable"
       ]
     },
     "relativePath": {
