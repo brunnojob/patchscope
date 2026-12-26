@@ -205,10 +205,13 @@ const destructiveSql = (text, path) =>
   explicitDestructiveSql.test(text) || uppercaseTruncate.test(text) ||
   inlineSqlTruncate.test(text) || (/\.sql$/i.test(path) && sqlFileTruncate.test(text));
 
-export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
+export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude = [], matchesGlob } = {}) {
   const config = validateConfig(options);
   const parsed = allowEmpty && typeof input === "string" && input.length <= limits.bytes && !input.trim() && new TextEncoder().encode(input).length <= limits.bytes
     ? { files: [], warnings: [], incomplete: false } : parseDiff(input);
+  if (exclude.length) {
+    parsed.files = parsed.files.filter((file) => !exclude.some((pattern) => matchesGlob(file.path, pattern)));
+  }
   const findings = [];
   const movedTests = movedTestFiles(parsed.files);
   let findingPathSize = 0;

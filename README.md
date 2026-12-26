@@ -107,6 +107,8 @@ Use Git and Node.js 22 or later. These commands run the CLI from the repositoryâ
 | Scan stdin with a specific policy | `git diff --cached \| npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 scan - --config team-policy.json --format json` |
 | Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3 init --action-ref 89a48ac4b9ebd7c38087ad4a1451da71eb63e34f` |
 
+To skip generated files for one scan, run `patchscope scan --exclude 'vendor/**' --exclude '**/*.generated.js'`. Quote each glob so the shell passes it unchanged. Patterns use Node.js `path.posix.matchesGlob` (Node.js 22.5+) against repository-relative paths. Matching files are omitted before rules, summaries and failure thresholds are evaluated.
+
 The default scan compares tracked working-tree content to `HEAD`. Stage a new file to include it. `--staged` compares the index to `HEAD`, and `--unstaged` compares the working tree to the index. An explicit Git revision or range also works, such as `patchscope scan origin/main...HEAD`. Add `--ci` for complete, colorless terminal output or `--interactive` to inspect findings by number.
 
 `patchscope --watch` keeps running and reviews the unstaged diff again when a file changes. It prints a report only when the result differs and stops with Ctrl+C. Changes inside `.git/` do not start a review, so after `git add` the report is updated with the next file change.

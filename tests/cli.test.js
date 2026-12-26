@@ -15,6 +15,33 @@ test("CLI reads an actual patch and emits a parseable JSON report", () => {
   assert.equal(result.summary.files, 4);
   assert.equal(result.summary.counts.high, 1);
 });
+test("CLI excludes matching paths before computing findings and thresholds", () => {
+  const input = ["vendor/db.sql", "generated/db.sql", "README.md"].map((path) =>
+    "--- a/" + path + "\n+++ b/" + path + "\n@@ -0,0 +1 @@\n+" +
+    (path.endsWith(".sql") ? "DROP TABLE users;" : "documentation") + "\n"
+  ).join("");
+  const scan = (...args) => spawnSync(process.execPath,
+    ["bin/patchscope.js", "-", "--json", "--fail-on", "high", ...args], { input, encoding: "utf8" });
+
+  const single = scan("--exclude", "vendor/**");
+  assert.equal(single.status, 2, single.stderr);
+  const report = JSON.parse(single.stdout);
+  assert.deepEqual(report.files.map((file) => file.path), ["generated/db.sql", "README.md"]);
+  assert.equal(report.summary.additions, 2);
+  assert.ok(report.findings.every((finding) => finding.path !== "vendor/db.sql"));
+
+  const multiple = scan("--exclude", "vendor/**", "--exclude", "generated/*.sql");
+  assert.equal(multiple.status, 0, multiple.stderr);
+  const filtered = JSON.parse(multiple.stdout);
+  assert.equal(filtered.summary.files, 1);
+  assert.equal(filtered.summary.level, "clear");
+  assert.deepEqual(filtered.findings, []);
+
+  const all = scan("--exclude", "**/*");
+  assert.equal(all.status, 0, all.stderr);
+  assert.deepEqual(JSON.parse(all.stdout).modules, []);
+});
+
 test("CLI accepts stdin and fails on malformed patches", () => {
   const patch = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b";
   const good = spawnSync(
