@@ -205,6 +205,17 @@ const destructiveSql = (text, path) =>
   explicitDestructiveSql.test(text) || uppercaseTruncate.test(text) ||
   inlineSqlTruncate.test(text) || (/\.sql$/i.test(path) && sqlFileTruncate.test(text));
 
+const localHostname = /(?<![\w.-])(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])/i;
+const productionConfigPath = (path) =>
+  !isTest(path) &&
+  !/(^|\/)(?:docs?|examples?)(\/|$)/i.test(path) &&
+  !/(^|\/)readme(?:\.[^/]*)?$/i.test(path) &&
+  !/\.(?:md|mdx)$/i.test(path) &&
+  (/^Dockerfile[^/]*$/i.test(path.split("/").pop()) ||
+    isWorkflow(path) ||
+    /(?:^|\/)(?:docker-)?compose[^/]*\.ya?ml$/i.test(path) ||
+    /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
+
 export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
   const config = validateConfig(options);
   const parsed = allowEmpty && typeof input === "string" && input.length <= limits.bytes && !input.trim() && new TextEncoder().encode(input).length <= limits.bytes
@@ -294,6 +305,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
     const workflowFindings = workflowReview(file, { checkActionPins: config.rules["unpinned-action"] !== "off" });
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
+    const productionConfig = productionConfigPath(file.path);
     const seen = new Set();
     for (const line of additions) {
       const text = line.text;
@@ -338,6 +350,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
           );
       }
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
+      if (productionConfig && localHostname.test(text))
+        addOnce(
+          "localhost-config",
+          "medium",
+          "A local endpoint is hardcoded in a production config",
+          "An added line in a deployment or production configuration points to localhost, 127.0.0.1, or 0.0.0.0.",
+          "Use the production service hostname or an environment variable, and keep local defaults in development-only configuration.",
+        );
       if (destructiveSql(text, file.path))
         addOnce(
           "destructive-sql",

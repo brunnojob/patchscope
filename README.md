@@ -183,6 +183,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `ci-check-removed` | Medium | Recognized lint or typecheck commands removed from a workflow without visible replacement |
 | `unpinned-action` | Medium | Added or changed workflow step `uses` reference not pinned to a full 40-character commit SHA |
 | `dockerfile-root-user`, `dockerfile-latest-tag` | Medium | Added `USER root` or `FROM <image>:latest` in a `Dockerfile*` |
+| `localhost-config` | Medium | Added `localhost`, `127.0.0.1`, or `0.0.0.0` endpoint in production or deployment config (tests and docs excluded) |
 | `deleted-tests`, `test-scope` | Medium | Removed test file or added skip or focus marker |
 | `lockfile` | Medium | Same-directory dependency manifest and lockfile changes diverge in either direction |
 | `critical-file`, `critical-route` | Medium, high | Dockerfiles, CODEOWNERS, built-in or configured paths, and configured HTTP route declarations |
