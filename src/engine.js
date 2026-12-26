@@ -196,6 +196,15 @@ const breakingRules = {
   schema: ["A schema change may break clients", "A visible schema type, field, or constraint was removed or changed.", "Check compatibility with existing clients and stored data before release."],
 };
 
+// A bare, case-insensitive TRUNCATE needs SQL context to avoid CSS and prose.
+const explicitDestructiveSql = /\b(?:drop\s+(?:table|database|schema)|truncate\s+table)\b/i;
+const uppercaseTruncate = /\bTRUNCATE\s+(?:[A-Za-z_]|["`\[])/;
+const sqlFileTruncate = /\btruncate\s+(?:[a-z_]|["`\[])/i;
+const inlineSqlTruncate = /\b(?:(?:query|execute|executemany|executescript)\s*\(\s*['"`]|sql(?:\s*\(\s*['"`]|\s*`))\s*truncate\s+(?:[a-z_]|["`\[])/i;
+const destructiveSql = (text, path) =>
+  explicitDestructiveSql.test(text) || uppercaseTruncate.test(text) ||
+  inlineSqlTruncate.test(text) || (/\.sql$/i.test(path) && sqlFileTruncate.test(text));
+
 export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
   const config = validateConfig(options);
   const parsed = allowEmpty && typeof input === "string" && input.length <= limits.bytes && !input.trim() && new TextEncoder().encode(input).length <= limits.bytes
@@ -329,11 +338,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false } = {}) {
           );
       }
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
-      if (
-        /\b(?:drop\s+(?:table|database|schema)|truncate\s+(?:table\s+)?[a-z_])/i.test(
-          text,
-        )
-      )
+      if (destructiveSql(text, file.path))
         addOnce(
           "destructive-sql",
           "high",

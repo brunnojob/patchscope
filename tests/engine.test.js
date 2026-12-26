@@ -207,3 +207,27 @@ test("incomplete hunks are disclosed even when all changed lines are present", (
   assert.equal(report.incomplete, true);
   assert.match(report.warnings.join(" "), /incomplete or malformed/);
 });
+
+test("destructive SQL is told apart from the truncate CSS class and prose", () => {
+  const flagged = (path, text) => analyzeDiff(
+    `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -0,0 +1 @@\n+${text}\n`,
+  ).findings.some(({ rule }) => rule === "destructive-sql");
+  for (const [path, text] of [
+    ["src/Card.tsx", '<p className="truncate font-medium">'],
+    ["src/Card.vue", '<span class="block truncate text-sm">'],
+    ["src/label.ts", 'cn("truncate text-sm", className)'],
+    ["README.md", "We truncate long lines."],
+  ]) assert.equal(flagged(path, text), false, text);
+  for (const [path, text] of [
+    ["db/reset.sql", "truncate users;"],
+    ["db/reset.sql", "TRUNCATE users;"],
+    ["src/reset.ts", 'db.query("TRUNCATE users")'],
+    ["src/reset.ts", 'db.query("truncate table users")'],
+    ["src/reset.ts", 'db.query("truncate users")'],
+    ["src/reset.ts", 'db.execute("TrUnCaTe ONLY users")'],
+    ["src/reset.ts", 'sql`truncate users`'],
+    ["db/reset.sql", 'truncate "order";'],
+    ["src/reset.ts", 'sql`truncate table "order"`'],
+    ["src/reset.ts", 'db.query("drop table users")'],
+  ]) assert.equal(flagged(path, text), true, text);
+});
