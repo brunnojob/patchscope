@@ -232,11 +232,49 @@ const productionConfigPath = (path) =>
     /(?:^|\/)(?:docker-)?compose[^/]*\.ya?ml$/i.test(path) ||
     /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
 
-// Recognize common explicit verification bypasses, including a curl short-option
-// cluster such as -fsSLk. This is a line heuristic, not a shell parser.
-const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0|curl(?:\.exe)?\b[^\r\n;&|]*?\s(?:--insecure(?![\w-])|-[A-Za-z]*k[A-Za-z]*\b))/;
+const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/;
+const curlArgumentOption = /^--(?:config|cookie(?:-jar)?|data(?:-ascii|-binary|-raw|-urlencode)?|form(?:-string)?|header|output|proxy|proxy-header|request|upload-file|url|user|user-agent|write-out)$/;
+const curlShortOption = /^-[#012346aBfgGiIjJlLMnNOpqRsSvVZ]*([A-Za-z])(.*)$/;
+const curlShortArgumentOption = /^[AbcCdDeEFHKmoPQrtTuUwxXyYz]$/;
+
+// Inspect simple command lines. Quoted arguments are kept together so text in
+// a header, command description, or other argument does not become a flag.
+function curlDisablesVerification(text) {
+  if (!/\bcurl(?:\.exe)?\b/i.test(text)) return false;
+  const command = text.trimStart().replace(/^(?:RUN\s+|(?:-\s+)?run:\s*|-\s+)/, "");
+  const tokens = command.match(/(?:[^\s;&|"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+|[;&|]+/g) ?? [];
+  let atCommand = true;
+  let inCurl = false;
+  let consumeValue = false;
+  for (const token of tokens) {
+    if (/^[;&|]+$/.test(token)) {
+      atCommand = true;
+      inCurl = consumeValue = false;
+      continue;
+    }
+    if (token.startsWith("#")) break;
+    const argument = token.replace(/^("|')(.*)\1$/, "$2");
+    if (atCommand) {
+      if (/^(?:if|then|do|!|command|exec|sudo)$|^[A-Za-z_][A-Za-z_0-9]*=/.test(argument)) continue;
+      inCurl = /(?:^|[/\\])curl(?:\.exe)?$/i.test(argument);
+      atCommand = false;
+    } else if (inCurl) {
+      if (consumeValue) {
+        consumeValue = false;
+        continue;
+      }
+      if (argument === "--") inCurl = false;
+      const shortOption = curlShortOption.exec(argument);
+      if (argument === "--insecure" || shortOption?.[1] === "k") return true;
+      consumeValue = curlArgumentOption.test(argument) ||
+        (shortOption?.[2] === "" && curlShortArgumentOption.test(shortOption[1]));
+    }
+  }
+  return false;
+}
+
 const documentationOrFixturePath = (path) =>
-  /(^|\/)(?:docs?|documentation|examples?)(\/|$)/i.test(path) ||
+  /(^|\/)(?:docs?|documentation)(\/|$)/i.test(path) ||
   /(^|\/)readme(?:\.[^/]*)?$/i.test(path) ||
   /\.(?:md|mdx|markdown|rst|adoc)$/i.test(path) ||
   /(^|\/)(?:__fixtures__|fixtures?|testdata|test-data|test_data)(\/|$)/i.test(path);
@@ -410,7 +448,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added skip or exclusive-test marker can change which tests run.",
           "Remove temporary focus markers and explain any intentional skips.",
         );
-      if (tlsVerificationRelevant && disabledTlsVerification.test(text))
+      if (tlsVerificationRelevant && (disabledTlsVerification.test(text) || curlDisablesVerification(text)))
         addOnce(
           "tls",
           "high",

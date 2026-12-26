@@ -19,6 +19,10 @@ test("common certificate-verification bypasses are high-severity findings", () =
     "curl.exe --insecure https://internal.example/health",
     "curl -fsSLk https://internal.example/health",
     "curl --retry 3 --insecure https://internal.example/health",
+    "run: /usr/bin/curl '--insecure' https://example.test",
+    "echo ready && curl -4k https://example.test",
+    "curl -H 'x-label: a; b' -k https://example.test",
+    "curl -Hx-label:H -k https://example.test",
   ];
   for (const line of cases) {
     const findings = tls("scripts/check-endpoint.sh", [line]);
@@ -28,6 +32,23 @@ test("common certificate-verification bypasses are high-severity findings", () =
     assert.equal(finding.severity, "high");
     assert.match(finding.action, /Keep verification enabled/i);
   }
+});
+
+test("TLS flags must belong to a curl invocation and be in its option list", () => {
+  const lines = [
+    "echo curl --insecure",
+    "echo 'first; curl -k https://example.test'",
+    "curl-wrapper -k https://example.test",
+    "curl https://example.test # --insecure",
+    "curl -- --insecure",
+    "curl --header 'example: literal --insecure' https://example.test",
+    "curl --data '--insecure' https://example.test",
+    "curl -o reportk https://example.test",
+    "curl -oreportk https://example.test",
+    "curl -sH '-k' https://example.test",
+    "curl --fail https://example.test && echo --insecure",
+  ];
+  assert.deepEqual(tls("scripts/check-endpoint.sh", lines), []);
 });
 
 test("a file with several bypasses gets one focused TLS finding", () => {
@@ -56,7 +77,7 @@ test("documentation, examples, and test fixtures can contain insecure examples w
     "README.md",
     "docs/troubleshooting.sh",
     "documentation/network.txt",
-    "examples/fetch-demo.py",
+    "docs/examples/fetch-demo.py",
     "src/README",
     "tests/fixtures/insecure-client.sh",
     "test/fixtures/requests_demo.py",
@@ -71,10 +92,11 @@ test("documentation, examples, and test fixtures can contain insecure examples w
   }
 });
 
-test("executable tests remain inspected and only added lines are reported", () => {
+test("executable tests and examples remain inspected and only added lines are reported", () => {
   const executableTest = tls("tests/test_http.py", ['response = get(url, verify=False)']);
   assert.equal(executableTest.length, 1);
   assert.equal(executableTest[0].line, 1);
+  assert.equal(tls("examples/check-endpoint.sh", ["curl -k https://example.test"]).length, 1);
 
   const diff = [
     "diff --git a/scripts/check.sh b/scripts/check.sh",
