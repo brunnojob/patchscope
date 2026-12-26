@@ -311,6 +311,53 @@ function makesWorldWritable(text) {
   return false;
 }
 
+const taskMarker = /\b(?:TODO|FIXME|HACK)\b/i;
+const taskReference = /#\d+\b|\b[A-Z][A-Z0-9_]*-\d+\b/;
+
+// Some comment delimiters are ordinary operators or arguments in other languages.
+function todoSyntax(path) {
+  if (/\.(?:py|pyi|sh|bash|zsh|fish|rb|ya?ml|toml)$/i.test(path) || /(?:^|\/)Dockerfile(?:$|\.)/i.test(path)) return "hash";
+  if (/\.(?:[cm]?[jt]sx?|java|c|h|cc|cpp|hpp|cs|go|rs|swift|kt)$/i.test(path)) return "c";
+  if (/\.(?:sql|lua)$/i.test(path)) return "dash";
+  return "mixed";
+}
+
+function hasUntrackedTodo(text, syntax) {
+  if (!taskMarker.test(text)) return false;
+  // Only consider references in the comment, not a string earlier on the line.
+  let quote = "";
+  const first = text.search(/\S/);
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quote) {
+      if (char === "\\") i++;
+      else if (char === quote) quote = "";
+    } else if (char === "'" || char === '"' || char === "`") {
+      quote = char;
+    } else if ((syntax !== "hash" && text.startsWith("/*", i)) ||
+               (syntax === "mixed" && text.startsWith("<!--", i))) {
+      const end = char === "/" ? "*/" : "-->";
+      const close = text.indexOf(end, i + 2);
+      const comment = text.slice(i, close < 0 ? undefined : close);
+      if (taskMarker.test(comment) && !taskReference.test(comment)) return true;
+      if (close < 0) return false;
+      i = close + end.length - 1;
+    } else {
+      const spaced = i === 0 || /\s/.test(text[i - 1]);
+      const slashComments = syntax === "c" || syntax === "mixed";
+      const hashComment = (syntax === "hash" || syntax === "mixed") && char === "#" && spaced;
+      const dashComment = text.startsWith("--", i) &&
+        (syntax === "dash" || (syntax === "mixed" && spaced && /\s/.test(text[i + 2] ?? "")));
+      if ((slashComments && text.startsWith("//", i)) ||
+          (syntax !== "hash" && char === "*" && i === first) || hashComment || dashComment) {
+        const comment = text.slice(i);
+        return taskMarker.test(comment) && !taskReference.test(comment);
+      }
+    }
+  }
+  return false;
+}
+
 const debugLeftoverPath = (path) =>
   /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
@@ -415,8 +462,9 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);
     const debugLeftoverRelevant = debugLeftoverPath(file.path);
-    const tlsVerificationRelevant = !documentationOrFixturePath(file.path);
-    const chmodRelevant = shellScriptPath(file.path) && !documentationOrFixturePath(file.path);
+    const sourceFile = !documentationOrFixturePath(file.path);
+    const chmodRelevant = shellScriptPath(file.path) && sourceFile;
+    const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
     const seen = new Set();
     for (const line of additions) {
@@ -461,6 +509,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
             "Pin the base image to a specific version tag or digest that has been reviewed.",
           );
       }
+      if (sourceFile && hasUntrackedTodo(text, commentSyntax))
+        addOnce(
+          "untracked-todo",
+          "low",
+          "Untracked follow-up comment",
+          "An added TODO, FIXME or HACK comment has no issue reference on the same line.",
+          "Link the follow-up to an issue such as #123 or PROJ-45, or resolve it in this change.",
+        );
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
       if (productionConfig && !devLines.has(line.new) &&
           !/^\s*(?:HEALTHCHECK\b|test\s*:)/i.test(text) &&
@@ -492,7 +548,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added skip or exclusive-test marker can change which tests run.",
           "Remove temporary focus markers and explain any intentional skips.",
         );
-      if (tlsVerificationRelevant && (disabledTlsVerification.test(text) || curlDisablesVerification(text)))
+      if (sourceFile && (disabledTlsVerification.test(text) || curlDisablesVerification(text)))
         addOnce(
           "tls",
           "high",
