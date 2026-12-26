@@ -14,9 +14,12 @@ ${lines.map(line => "+" + line).join("\n")}`;
 }
 
 test("only added comments without a ticket prompt a review, once per file", () => {
-  for (const line of ["// TODO: revisit", "fn(); // FIXME: revisit", "# HACK: revisit",
-    "/* TODO: revisit */", " * FIXME: revisit", "-- TODO: revisit", "<!-- TODO: revisit -->"]) {
-    const findings = todos(["// TODO #123", line, "// TODO: another"]);
+  for (const [path, line] of [
+    ["app.js", "// TODO: revisit"], ["app.js", "fn(); // FIXME: revisit"], ["app.py", "# HACK: revisit"],
+    ["app.c", "/* TODO: revisit */"], ["app.c", " * FIXME: revisit"], ["app.sql", "-- TODO: revisit"],
+    ["app.html", "<!-- TODO: revisit -->"],
+  ]) {
+    const findings = todos(["// TODO #123", line, line], {}, path);
     assert.equal(findings.length, 1, line);
     assert.equal(findings[0].line, 3);
     assert.equal(findings[0].severity, "low");
@@ -37,4 +40,15 @@ test("ignores ticket numbers outside the comment and supports disabling the rule
   assert.equal(todos(['const ref = "#123"; // TODO: remove']).length, 1);
   assert.deepEqual(todos(["// HACK"], { rules: { "untracked-todo": "off" } }), []);
   assert.deepEqual(todos(["# TODO"], {}, "README.md"), []);
+});
+
+test("operators and command options do not start comments", () => {
+  for (const [path, line] of [
+    ["run.sh", 'rg --fixed-strings "TODO" .'],
+    ["calc.py", 'value = total // lookup("TODO")'],
+    ["app.js", "const value = --TODO;"],
+  ]) assert.deepEqual(todos([line], {}, path), []);
+  assert.equal(todos(['rg --fixed-strings "TODO" . # FIXME'], {}, "run.sh").length, 1);
+  assert.equal(todos(["SELECT 1;--TODO"], {}, "query.sql").length, 1);
+  assert.deepEqual(todos(["# TODO: PROJ-45"], {}, "calc.py"), []);
 });

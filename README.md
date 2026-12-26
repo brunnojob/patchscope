@@ -198,7 +198,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `breaking-signature`, `breaking-route`, `breaking-schema` | High | Visible change to a public callable, HTTP route, or GraphQL or OpenAPI schema |
 | `destructive-sql`, `tls` | High | Destructive SQL operation or disabled certificate verification (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `curl --insecure`) |
 | `dynamic-code`, `large-file`, `branch-complexity` | Medium | Dynamic execution, large file change, or increased branching |
-| `untracked-todo` | Low | Added TODO, FIXME or HACK in a comment outside docs and fixtures. Link an issue on the same line (`#123` or `PROJ-45`). This line-based check recognizes `//`, `#`, `--`, `/*`, leading `*` and `<!--` and cannot follow multi-line strings or tickets on another line. |
+| `untracked-todo` | Low | Added TODO, FIXME or HACK in a comment outside docs and fixtures. Link an issue on the same line (`#123` or `PROJ-45`). Depending on the file type, this line-based check recognizes `//`, `#`, `--`, `/*`, leading `*` and `<!--` and cannot follow multi-line strings or tickets on another line. |
 | `debug-leftover` | Low | Added `debugger;` or `console.log(` in `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, or `.jsx` files outside tests and `bin/` |
 | `binary`, `workflow`, `test-coverage` | Low | Diff material or context that warrants a separate check |
 
