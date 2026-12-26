@@ -8,7 +8,7 @@ export const ruleIds: readonly [
   "workflow-privilege", "tls", "dynamic-code", "lockfile", "test-coverage",
   "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema",
   "workflow-secret", "ci-check-removed", "critical-route", "unpinned-action",
-  "dockerfile-root-user", "dockerfile-latest-tag",
+  "dockerfile-root-user", "dockerfile-latest-tag", "localhost-config",
 ];
 export type RuleId = typeof ruleIds[number];
 

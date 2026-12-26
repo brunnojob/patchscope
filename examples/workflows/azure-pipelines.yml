@@ -1,0 +1,49 @@
+# Copy to azure-pipelines.yml to review pull requests with PatchScope.
+# YAML PR triggers apply to GitHub and Bitbucket Cloud. For Azure Repos Git,
+# configure this pipeline as a build-validation policy for the target branch.
+# Uses the published CLI pinned to 2.1.0, requires no API token, and runs
+# PatchScope from a temporary directory outside the checked-out repository.
+trigger: none
+
+pr:
+  branches:
+    include:
+      - '*'
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+    fetchDepth: 0
+    persistCredentials: false
+
+  - task: NodeTool@0
+    displayName: Use Node.js 22
+    inputs:
+      versionSpec: '22.x'
+
+  - bash: |
+      set -euo pipefail
+      case "$BUILD_SOURCEBRANCH" in
+        refs/pull/*/merge) ;;
+        *) echo "PatchScope expects a pull-request merge checkout." >&2; exit 1 ;;
+      esac
+      git rev-parse --verify --quiet HEAD^2 >/dev/null
+      base="$(git rev-parse --verify HEAD^1)"
+      review_dir="$(mktemp -d)"
+      trap 'rm -rf "$review_dir"' EXIT
+      git diff --no-ext-diff --no-textconv "$base" HEAD -- > "$review_dir/patchscope.diff"
+      status=0
+      (cd "$review_dir" && npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0 - --format markdown --fail-on high) \
+        < "$review_dir/patchscope.diff" > "$review_dir/patchscope.md" || status=$?
+      mv -fT "$review_dir/patchscope.md" "$AGENT_TEMPDIRECTORY/patchscope.md"
+      exit "$status"
+    displayName: PatchScope review
+
+  - task: PublishPipelineArtifact@1
+    displayName: Publish PatchScope report
+    condition: succeededOrFailed()
+    inputs:
+      targetPath: $(Agent.TempDirectory)/patchscope.md
+      artifact: patchscope-review

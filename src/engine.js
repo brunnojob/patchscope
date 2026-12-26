@@ -205,6 +205,33 @@ const destructiveSql = (text, path) =>
   explicitDestructiveSql.test(text) || uppercaseTruncate.test(text) ||
   inlineSqlTruncate.test(text) || (/\.sql$/i.test(path) && sqlFileTruncate.test(text));
 
+const localUrl = /\b[a-z][a-z\d+.-]*:\/\/(?:[^\s/@]+@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])/i;
+const localServiceHost = /(?:^|[\s"'`{,])[\w-]+_(?:HOST|HOSTNAME|ENDPOINT)["']?\s*[:=]\s*["']?(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])/i;
+const localConfigName = /(?:^|[._-])(?:dev|development|local|test|override)(?:[._-]|$)/i;
+function netlifyDevLines(file) {
+  const lines = new Set();
+  if (!/(?:^|\/)netlify\.toml$/i.test(file.path)) return lines;
+  let development = false;
+  for (const {kind, text, new: line} of file.lines) {
+    if (kind === "hunk") development = false;
+    else if (kind !== "remove") {
+      if (/^\s*\[/.test(text)) development = /^\s*\[+dev(?:[.\]]|$)/i.test(text);
+      if (development && kind === "add") lines.add(line);
+    }
+  }
+  return lines;
+}
+const productionConfigPath = (path) =>
+  !isTest(path) &&
+  !localConfigName.test(path.split("/").at(-1)) &&
+  !/(^|\/)(?:docs?|examples?)(\/|$)/i.test(path) &&
+  !/(^|\/)readme(?:\.[^/]*)?$/i.test(path) &&
+  !/\.(?:md|mdx)$/i.test(path) &&
+  (/^Dockerfile[^/]*$/i.test(path.split("/").pop()) ||
+    isWorkflow(path) ||
+    /(?:^|\/)(?:docker-)?compose[^/]*\.ya?ml$/i.test(path) ||
+    /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
+
 export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude = [], matchesGlob } = {}) {
   const config = validateConfig(options);
   const parsed = allowEmpty && typeof input === "string" && input.length <= limits.bytes && !input.trim() && new TextEncoder().encode(input).length <= limits.bytes
@@ -297,6 +324,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const workflowFindings = workflowReview(file, { checkActionPins: config.rules["unpinned-action"] !== "off" });
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
+    const productionConfig = productionConfigPath(file.path);
+    const devLines = productionConfig ? netlifyDevLines(file) : new Set();
     const seen = new Set();
     for (const line of additions) {
       const text = line.text;
@@ -341,6 +370,16 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           );
       }
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
+      if (productionConfig && !devLines.has(line.new) &&
+          !/^\s*(?:HEALTHCHECK\b|test\s*:)/i.test(text) &&
+          (localUrl.test(text) || localServiceHost.test(text)))
+        addOnce(
+          "localhost-config",
+          "medium",
+          "A local endpoint is hardcoded in a production config",
+          "An added line in a deployment or production configuration points to localhost, 127.0.0.1, or 0.0.0.0.",
+          "Use the production service hostname or an environment variable, and keep local defaults in development-only configuration.",
+        );
       if (destructiveSql(text, file.path))
         addOnce(
           "destructive-sql",

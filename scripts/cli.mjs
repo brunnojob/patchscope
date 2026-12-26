@@ -9,11 +9,14 @@ import { toGitHubAnnotations } from "../src/github.js";
 import { configName, loadConfig } from "./config.mjs";
 import { gitRoot, selectInput } from "./cli-input.mjs";
 import { initialize } from "./init.mjs";
+import { installHook, uninstallHook } from "./cli-hook.mjs";
 import { inspectFindings, renderTerminal, terminalText } from "./cli-report.mjs";
 import { watchRepository } from "./cli-watch.mjs";
 
 const usage = `Usage: patchscope [scan] [revision|range|directory|patch.diff|-] [options]
        patchscope init [--action-ref COMMIT_SHA]
+       patchscope hook install [--force]
+       patchscope hook uninstall
 
 Review staged and unstaged tracked changes in the current Git repository.
 Pass - to read a unified diff from stdin.
@@ -36,6 +39,7 @@ Pass - to read a unified diff from stdin.
   --exclude GLOB           Skip matching repository paths before analysis (repeatable)
   --config PATH            Override the repository root's .patchscoperc.json
   --cache                  Cache the most recent report locally
+  --force                  Let hook install replace another pre-commit hook
   -h, --help               Show usage
   -v, --version            Show the package version
 
@@ -63,6 +67,7 @@ const optionTypes = {
   config: { type: "string" },
   cache: { type: "boolean" },
   demo: { type: "boolean" },
+  force: { type: "boolean" },
 };
 
 function parseOptions() {
@@ -76,7 +81,7 @@ function parseOptions() {
     if (token.value === "") throw new Error(`Missing value for --${token.name}.`);
     seen.add(token.name);
   }
-  const command = ["scan", "init"].includes(positionals[0]) ? positionals.shift() : "scan";
+  const command = ["scan", "init", "hook"].includes(positionals[0]) ? positionals.shift() : "scan";
   if (command === "init") {
     if (positionals.length || [...seen].some((option) => !["help", "action-ref"].includes(option)))
       throw new Error("Use patchscope init [--action-ref COMMIT_SHA].");
@@ -84,6 +89,14 @@ function parseOptions() {
       throw new Error("--action-ref must be a full GitHub commit SHA.");
     return { ...values, command };
   }
+  if (command === "hook") {
+    const [action, ...extra] = positionals;
+    const allowed = action === "install" ? ["help", "force"] : ["help"];
+    if ((!values.help && !["install", "uninstall"].includes(action)) || extra.length || [...seen].some((option) => !allowed.includes(option)))
+      throw new Error("Use patchscope hook install [--force] or patchscope hook uninstall.");
+    return { ...values, command, action };
+  }
+  if (values.force) throw new Error("--force is only available with hook install.");
   if (values["action-ref"]) throw new Error("--action-ref is only available with init.");
   if (values.demo && (positionals.length || [values.repo, values.pr, values.base, values.commit, values.staged, values.unstaged, values.watch].some(Boolean)))
     throw new Error("--demo cannot be combined with a target, --repo, --pr, or local diff options (including --watch).");
@@ -174,7 +187,10 @@ try {
   if (options.help) console.log(usage);
   else if (options.version) console.log(packageVersion());
   else if (options.command === "init") await initialize(await gitRoot(), options["action-ref"]);
-  else {
+  else if (options.command === "hook") {
+    if (options.action === "install") await installHook(await gitRoot(), options);
+    else await uninstallHook(await gitRoot());
+  } else {
     const input = await selectInput(options);
     if (options.watch) {
       if (input.kind !== "local") throw new Error("--watch reviews unstaged local changes only.");

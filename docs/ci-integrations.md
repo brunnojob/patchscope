@@ -76,9 +76,25 @@ pipelines:
 See [Bitbucket PR variables](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/)
 and [artifact settings](https://support.atlassian.com/bitbucket-cloud/docs/use-artifacts-in-steps/).
 
+## Azure Pipelines and CircleCI
+
+Copyable, token-free configs using the same pinned CLI invocation and artifact
+handling are available under `examples/workflows/`:
+
+- [Azure Pipelines (`azure-pipelines.yml`)](../examples/workflows/azure-pipelines.yml)
+  — runs on pull requests using `NodeTool@0` (Node.js 22), disables persisted
+  checkout credentials, compares the PR merge commit with its target parent,
+  and publishes the report from the agent's temporary directory. YAML PR triggers
+  apply to GitHub and Bitbucket Cloud. For Azure Repos Git, add this pipeline as
+  a build-validation policy on the target branch.
+- [CircleCI (`.circleci/config.yml`)](../examples/workflows/.circleci/config.yml)
+  — runs on non-`main` branches in `node:22-bookworm` (set
+  `PATCHSCOPE_BASE_BRANCH` to override `main`) and stores `patchscope.md` with
+  `store_artifacts`.
+
 ## Reports and exit codes
 
-Both jobs retain Markdown when the reviewer returns exit code 2 (a finding
+These jobs retain Markdown when the reviewer returns exit code 2 (a finding
 at or above `high`). Exit code 1 means there was an input or analysis error;
 inspect the job log instead of treating an empty report as a pass. To retain
 JSON or SARIF instead, change the `--format` value, redirected filename, and
