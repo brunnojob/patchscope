@@ -1,11 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { fetchGitHub } from "../scripts/cli-input.mjs";
+import { isGitPath } from "../scripts/cli-watch.mjs";
 
 const cli = fileURLToPath(new URL("../bin/patchscope.js", import.meta.url));
 const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
@@ -249,4 +252,61 @@ test("local scanning disables Git clean and process filters for working-tree cha
   await writeFile(join(directory, "data.txt"), "updated fixture content\n");
   assert.equal(json(invoke(directory, ["scan", "--unstaged", "--format", "json"])).summary.files, 1);
   await assert.rejects(readFile(marker), { code: "ENOENT" });
+});
+
+test("watch paths inside .git are ignored", () => {
+  for (const path of [".git", ".git/index", ".git\\index.lock", "vendor/lib/.git/HEAD"]) assert.ok(isGitPath(path), path);
+  for (const path of [".gitignore", ".github/workflows/ci.yml", "src/a.git.js"]) assert.ok(!isGitPath(path), path);
+});
+
+test("watch rejects targets and formats that it cannot follow", async (t) => {
+  const { directory } = await fixture(t);
+  for (const args of [["--staged"], ["--base", "main"], ["--commit", "abcdef"], ["HEAD"], ["-"], ["--repo", "a/b"],
+    ["--pr", "https://github.com/a/b/pull/1"], ["--json"], ["--fail-on", "high"]]) {
+    const run = invoke(directory, ["--watch", ...args]);
+    assert.equal(run.status, 1, args.join(" "));
+    assert.match(run.stderr, /--watch|cannot be combined/);
+  }
+});
+
+test("watch reviews again after a change, ignores .git and survives an invalid policy", { timeout: 30_000 }, async (t) => {
+  const { directory, git } = await fixture(t);
+  const file = join(directory, "a.js");
+  await writeFile(file, "const a = 1;\n");
+  git("add", ".");
+  const child = spawn(process.execPath, [cli, "--watch"], { cwd: directory, windowsHide: true });
+  const closed = once(child, "close");
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (text) => { output += text; });
+  const until = async (pattern) => {
+    while (!pattern.test(output)) await delay(20, undefined, { signal: t.signal });
+    const seen = output;
+    output = "";
+    return seen;
+  };
+
+  try {
+    await until(/No changes to review\./);
+    await writeFile(file, "const a = 1;\nconst b = 2;\n");
+    await until(/1 files {2}\+1 \/ -0/);
+
+    await writeFile(join(directory, ".git", "churn"), "x");
+    await writeFile(join(directory, "untracked.txt"), "x");
+    await delay(1000);
+    assert.equal(output, "");
+
+    await writeFile(join(directory, ".patchscoperc.json"), "{");
+    await until(/PatchScope: /);
+    await rm(join(directory, ".patchscoperc.json"));
+    await until(/1 files {2}\+1 \/ -0/);
+
+    // Windows cannot deliver SIGINT to another process: kill() ends it at once.
+    if (process.platform === "win32") return;
+    child.kill("SIGINT");
+    assert.deepEqual(await closed, [0, null]);
+  } finally {
+    // Windows cannot remove the directory while the watcher has it open.
+    child.kill("SIGKILL");
+    await closed;
+  }
 });
