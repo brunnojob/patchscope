@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/brunnojob/patchscope/main/schemas/patchscoperc.schema.json",
+  "title": "PatchScope Configuration",
+  "description": "Configuration schema for .patchscoperc.json policy files.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Optional JSON Schema URL for editor autocomplete and validation."
+    },
+    "criticalPaths": {
+      "type": "array",
+      "maxItems": 500,
+      "description": "Repository-relative file or directory paths (trailing / matches descendants).",
+      "items": {
+        "$ref": "#/$defs/relativePath"
+      }
+    },
+    "criticalRoutes": {
+      "type": "array",
+      "maxItems": 500,
+      "description": "Absolute HTTP route prefixes starting with /.",
+      "items": {
+        "$ref": "#/$defs/routePath"
+      }
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-rule severity overrides.",
+      "properties": {
+        "binary": { "$ref": "#/$defs/severity" },
+        "deleted-tests": { "$ref": "#/$defs/severity" },
+        "environment": { "$ref": "#/$defs/severity" },
+        "large-file": { "$ref": "#/$defs/severity" },
+        "workflow": { "$ref": "#/$defs/severity" },
+        "private-key": { "$ref": "#/$defs/severity" },
+        "credential": { "$ref": "#/$defs/severity" },
+        "destructive-sql": { "$ref": "#/$defs/severity" },
+        "test-scope": { "$ref": "#/$defs/severity" },
+        "workflow-privilege": { "$ref": "#/$defs/severity" },
+        "tls": { "$ref": "#/$defs/severity" },
+        "dynamic-code": { "$ref": "#/$defs/severity" },
+        "lockfile": { "$ref": "#/$defs/severity" },
+        "test-coverage": { "$ref": "#/$defs/severity" },
+        "critical-file": { "$ref": "#/$defs/severity" },
+        "branch-complexity": { "$ref": "#/$defs/severity" },
+        "breaking-signature": { "$ref": "#/$defs/severity" },
+        "breaking-route": { "$ref": "#/$defs/severity" },
+        "breaking-schema": { "$ref": "#/$defs/severity" },
+        "workflow-secret": { "$ref": "#/$defs/severity" },
+        "ci-check-removed": { "$ref": "#/$defs/severity" },
+        "critical-route": { "$ref": "#/$defs/severity" },
+        "unpinned-action": { "$ref": "#/$defs/severity" },
+        "dockerfile-root-user": { "$ref": "#/$defs/severity" },
+        "dockerfile-latest-tag": { "$ref": "#/$defs/severity" }
+      }
+    },
+    "suppressions": {
+      "type": "array",
+      "maxItems": 1000,
+      "description": "Reviewed per-rule and per-path finding suppressions.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule", "path", "reason"],
+        "properties": {
+          "rule": { "$ref": "#/$defs/ruleId" },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Exact repository-relative patch path."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Optional new-file line number restricting the suppression."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "\\S",
+            "description": "Explanation for why this finding is suppressed."
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "severity": {
+      "type": "string",
+      "enum": ["critical", "high", "medium", "low", "info", "off"]
+    },
+    "ruleId": {
+      "type": "string",
+      "enum": [
+        "binary",
+        "deleted-tests",
+        "environment",
+        "large-file",
+        "workflow",
+        "private-key",
+        "credential",
+        "destructive-sql",
+        "test-scope",
+        "workflow-privilege",
+        "tls",
+        "dynamic-code",
+        "lockfile",
+        "test-coverage",
+        "critical-file",
+        "branch-complexity",
+        "breaking-signature",
+        "breaking-route",
+        "breaking-schema",
+        "workflow-secret",
+        "ci-check-removed",
+        "critical-route",
+        "unpinned-action",
+        "dockerfile-root-user",
+        "dockerfile-latest-tag"
+      ]
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^(?!/|[A-Za-z]:)(?![\\s\\S]*//|[\\s\\S]*(?:^|/)\\.{1,2}(?:/|$))(?!\\s|[\\s\\S]*\\s$)[^\\\\\\u0000-\\u001f\\u007f*?]+$"
+    },
+    "routePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^(?![\\s\\S]*//|[\\s\\S]*(?:^|/)\\.{1,2}(?:/|$))(?![\\s\\S]*\\s$)/[^\\\\\\u0000-\\u001f\\u007f*?]*$"
+    }
+  }
+}

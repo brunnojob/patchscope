@@ -16,7 +16,9 @@ const keys = (value, allowed, label) => {
 
 export function validateConfig(config = {}) {
   if (!object(config)) throw new Error("Configuration must be a JSON object.");
-  keys(config, ["rules", "suppressions", "criticalPaths", "criticalRoutes"], "configuration");
+  keys(config, ["$schema", "rules", "suppressions", "criticalPaths", "criticalRoutes"], "configuration");
+  if (config.$schema !== undefined && (typeof config.$schema !== "string" || !config.$schema.trim()))
+    throw new Error("$schema must be a non-empty string.");
   const rules = config.rules === undefined ? {} : config.rules;
   const suppressions = config.suppressions === undefined ? [] : config.suppressions;
   if (!object(rules)) throw new Error("rules must be an object.");

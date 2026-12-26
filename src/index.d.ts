@@ -13,6 +13,7 @@ export const ruleIds: readonly [
 export type RuleId = typeof ruleIds[number];
 
 export interface Config {
+  $schema?: string;
   rules?: Partial<Record<RuleId, Severity | "info" | "off">>;
   criticalPaths?: string[];
   criticalRoutes?: string[];
@@ -111,3 +112,4 @@ export function parseDiff(input: string): ParsedDiff;
 export function analyzeDiff(input: string, config?: Config, settings?: { allowEmpty?: boolean }): Report;
 export function toMarkdown(report: Report, options?: { maxLength?: number }): string;
 export function toSarif(report: Report): SarifLog;
+export function toGitHubAnnotations(report: Report): string;

@@ -13,8 +13,16 @@ function badge(level, color) {
   return color ? `\x1b[${colors[level]}m${text}\x1b[0m` : text;
 }
 
-export function renderTerminal(report, { color, full }) {
+export function renderTerminal(report, { color, full, quiet = false }) {
   const { summary, modules, findings } = report;
+  if (quiet) {
+    return findings
+      .map((finding) => {
+        const location = terminalText(finding.path) + (finding.line === null ? "" : `:${finding.line}`);
+        return `${badge(finding.severity, color)} ${terminalText(finding.title)} · ${location}`;
+      })
+      .join("\n");
+  }
   const lines = [
     `PatchScope ${badge(summary.level, color)}  ${summary.files} files  +${summary.additions} / -${summary.deletions}  ${summary.findings} findings`,
   ];

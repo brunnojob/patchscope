@@ -140,3 +140,27 @@ test("critical threshold passes high-only findings and rejects critical findings
     assert.doesNotMatch(critical.stdout, /BEGIN PRIVATE KEY/);
   }
 });
+
+test("CLI --demo reviews the bundled sample diff offline in every format", async () => {
+  const run = (...options) => spawnSync(process.execPath, [join(process.cwd(), "bin/patchscope.js"), "--demo", ...options], {
+    cwd: tmpdir(), encoding: "utf8", env: { ...process.env, NO_COLOR: "1" },
+  });
+  const { examples } = await import("../src/examples.js");
+  const json = run("--format", "json");
+  assert.equal(json.status, 0, json.stderr);
+  const report = JSON.parse(json.stdout);
+  const fromStdin = JSON.parse(execFileSync(process.execPath, ["scripts/cli.mjs", "-", "--format", "json"], { input: examples.release, encoding: "utf8" }));
+  assert.deepEqual(report, fromStdin);
+  assert.deepEqual(report.findings.map((finding) => finding.rule).sort(),
+    ["deleted-tests", "destructive-sql", "lockfile", "workflow-privilege"]);
+  assert.match(run().stdout, /^PatchScope \[HIGH\]  4 files/);
+  assert.match(run("--format", "markdown").stdout, /PatchScope review checklist/);
+  assert.equal(JSON.parse(run("--format", "sarif").stdout).version, "2.1.0");
+  assert.equal(run("--fail-on", "high").status, 2);
+  for (const options of [["docs/example.diff"], ["-"], ["--staged"], ["--repo", "."], ["--pr", "1"], ["--watch"]]) {
+    const result = run(...options);
+    assert.equal(result.status, 1, options.join(" "));
+    assert.match(result.stderr, /--demo cannot be combined/);
+  }
+  assert.match(run("init").stderr, /Use patchscope init/);
+});

@@ -143,7 +143,8 @@ async function pathStatus(path) {
   }
 }
 
-export async function selectInput({ target, repo, pr, staged, unstaged, base, commit }) {
+export async function selectInput({ target, repo, pr, staged, unstaged, base, commit, demo }) {
+  if (demo) return { kind: "demo", read: async () => (await import("../src/examples.js")).examples.release };
   const localMode = staged || unstaged || base || commit;
   const repoPath = repo && resolve(repo);
   const repoStatus = repoPath && await pathStatus(repoPath);
