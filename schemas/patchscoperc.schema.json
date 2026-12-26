@@ -60,7 +60,8 @@
         "dockerfile-latest-tag": { "$ref": "#/$defs/severity" },
         "localhost-config": { "$ref": "#/$defs/severity" },
         "world-writable": { "$ref": "#/$defs/severity" },
-        "debug-leftover": { "$ref": "#/$defs/severity" }
+        "debug-leftover": { "$ref": "#/$defs/severity" },
+        "untracked-todo": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -131,7 +132,8 @@
         "dockerfile-latest-tag",
         "localhost-config",
         "world-writable",
-        "debug-leftover"
+        "debug-leftover",
+        "untracked-todo"
       ]
     },
     "relativePath": {
