@@ -37,6 +37,8 @@ try {
   assert.match(invoke("--help"), /^Usage: patchscope/);
   assert.equal(JSON.parse(invoke("--demo", "--format", "json")).summary.files, 4);
 
+  assert.match(invoke("--demo", "--format", "github", "--quiet"), /^::error /m);
+
   run("git", ["init", "-q"]);
   run("git", ["config", "core.autocrlf", "false"]);
   await writeFile(join(scratch, "readme.md"), "# Test\n");
@@ -47,7 +49,7 @@ try {
 
   run(process.execPath, [npm, "install", "--offline", "--no-audit", "--no-fund", tarball]);
   const api = run(process.execPath, ["--input-type=module", "-e",
-    "import { analyzeDiff, toSarif } from 'patchscope'; const report = analyzeDiff('', {}, {allowEmpty:true}); console.log(toSarif(report).version);"]);
+    "import { analyzeDiff, toSarif, toGitHubAnnotations } from 'patchscope'; const report = analyzeDiff('', {}, {allowEmpty:true}); console.log(toSarif(report).version + String(toGitHubAnnotations(report)));"]);
   assert.equal(api.trim(), "2.1.0");
   console.log("Packed CLI and ESM API passed in an isolated directory.");
 } finally {

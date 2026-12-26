@@ -112,3 +112,4 @@ export function parseDiff(input: string): ParsedDiff;
 export function analyzeDiff(input: string, config?: Config, settings?: { allowEmpty?: boolean }): Report;
 export function toMarkdown(report: Report, options?: { maxLength?: number }): string;
 export function toSarif(report: Report): SarifLog;
+export function toGitHubAnnotations(report: Report): string;

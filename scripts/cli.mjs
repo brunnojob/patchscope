@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { analyzeDiff, toMarkdown } from "../src/engine.js";
 import { severityRank } from "../src/change-risk.js";
 import { toSarif } from "../src/sarif.js";
+import { toGitHubAnnotations } from "../src/github.js";
 import { configName, loadConfig } from "./config.mjs";
 import { gitRoot, selectInput } from "./cli-input.mjs";
 import { initialize } from "./init.mjs";
@@ -27,9 +28,10 @@ Pass - to read a unified diff from stdin.
   --pr URL|NUMBER          Review a public GitHub PR (number requires --repo)
   --json                   Emit a JSON report
   --markdown               Emit a Markdown checklist
-  --format FORMAT          table, json, markdown, or sarif
+  --format FORMAT          table, json, markdown, sarif, or github
   --interactive            Inspect finding details in a terminal
   --ci                     Disable color and prompts
+  -q, --quiet              Print findings without terminal summary output
   --fail-on LEVEL          Exit 2 for findings at or above critical, high, medium, or low
   --config PATH            Override the repository root's .patchscoperc.json
   --cache                  Cache the most recent report locally
@@ -54,6 +56,7 @@ const optionTypes = {
   format: { type: "string" },
   interactive: { type: "boolean" },
   ci: { type: "boolean" },
+  quiet: { type: "boolean", short: "q" },
   "fail-on": { type: "string" },
   config: { type: "string" },
   cache: { type: "boolean" },
@@ -91,12 +94,14 @@ function parseOptions() {
     throw new Error("Choose one output format.");
   values.format ??= values.json ? "json" : values.markdown ? "markdown" : undefined;
   if (values.format === "terminal") values.format = "table";
-  if (values.format && !["table", "markdown", "json", "sarif"].includes(values.format))
-    throw new Error("Format must be table, markdown, json or sarif.");
+  if (values.format && !["table", "markdown", "json", "sarif", "github"].includes(values.format))
+    throw new Error("Format must be table, markdown, json, sarif or github.");
+  if (values.quiet && values.format && !["table", "github"].includes(values.format))
+    throw new Error("--quiet is only supported with table or github output.");
   if (values["fail-on"] && !["critical", "high", "medium", "low", "info"].includes(values["fail-on"]))
     throw new Error("Severity must be critical, high, medium or low.");
-  if (values.interactive && (values.ci || (values.format && values.format !== "table")))
-    throw new Error("--interactive requires terminal output without --ci.");
+  if (values.interactive && (values.ci || values.quiet || (values.format && values.format !== "table")))
+    throw new Error("--interactive requires terminal output without --ci or --quiet.");
   if (values.interactive && (!process.stdin.isTTY || !process.stdout.isTTY || positionals[0] === "-"))
     throw new Error("--interactive requires a terminal with stdin available.");
   if (values.watch) {
@@ -116,34 +121,37 @@ async function scan(options, input) {
     { optional: !options.config });
   const patch = await input.read();
   const settings = { allowEmpty: input.kind !== "patch" };
-  const format = options.format ?? (input.kind === "patch" && !options.interactive ? "markdown" : "table");
+  const format = options.format ?? (input.kind === "patch" && !options.interactive && !options.quiet ? "markdown" : "table");
   const report = options.cache
     ? await (await import("./cli-cache.mjs")).analyzeCached(patch, config, settings, packageVersion())
     : analyzeDiff(patch, config, settings);
   const color = !options.ci && !process.env.NO_COLOR && process.stdout.isTTY && process.env.TERM !== "dumb";
-  const output = format === "table"
-    ? renderTerminal(report, { color, full: options.ci || options.interactive })
-    : format === "markdown"
-      ? toMarkdown(report) : JSON.stringify(format === "sarif" ? toSarif(report) : report, null, 2);
-  return { report, output };
+  let output;
+  if (format === "table") output = renderTerminal(report, { color, full: options.ci || options.interactive, quiet: options.quiet });
+  else if (format === "github") output = toGitHubAnnotations(report);
+  else if (format === "markdown") output = toMarkdown(report);
+  else output = JSON.stringify(format === "sarif" ? toSarif(report) : report, null, 2);
+  const warning = options.quiet && format === "table"
+    ? report.warnings.map((message) => "Warning: " + terminalText(message)).join("\n") : "";
+  return { report, output, warning };
 }
 
-// Prints a report only when it differs from the last one. An error, such as a
-// half-saved policy file, does not end the watch.
+// An unreadable or half-saved policy should be reported without ending the watch.
 async function watchChanges(options, input) {
   let previous;
   await watchRepository(input.root, async () => {
-    let output;
-    let print = console.log;
+    let output = "", warning;
     try {
-      ({ output } = await scan(options, input));
+      ({ output, warning } = await scan(options, input));
     } catch (error) {
-      output = errorMessage(error);
-      print = console.error;
+      warning = errorMessage(error);
     }
-    if (output === previous) return;
-    print(previous === undefined ? output : `\n${output}`);
-    previous = output;
+    const current = JSON.stringify([output, warning]);
+    if (current === previous) return;
+    const separator = previous !== undefined && !options.quiet ? "\n" : "";
+    if (output) console.log(separator + output);
+    if (warning) console.error(separator + warning);
+    previous = current;
   });
 }
 
@@ -168,12 +176,14 @@ try {
       if (input.kind !== "local") throw new Error("--watch reviews unstaged local changes only.");
       watching = true;
       await watchChanges(options, input);
+    } else {
+      const { report, output, warning } = await scan(options, input);
+      if (output) console.log(output);
+      if (warning) console.error(warning);
+      const threshold = options["fail-on"];
+      if (threshold && severityRank[report.summary.level] >= severityRank[threshold]) process.exitCode = 2;
+      if (options.interactive) await inspectFindings(report.findings);
     }
-    const { report, output } = await scan(options, input);
-    console.log(output);
-    const threshold = options["fail-on"];
-    if (threshold && severityRank[report.summary.level] >= severityRank[threshold]) process.exitCode = 2;
-    if (options.interactive) await inspectFindings(report.findings);
   }
 } catch (error) {
   console.error(errorMessage(error));

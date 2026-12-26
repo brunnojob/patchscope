@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `--format github` and a quiet terminal output mode for CI.
 - Added `--demo` to review the built-in sample offline.
 - Added `--watch` to review unstaged changes again whenever a file changes.
 - Pinned CI and generated PR workflows. Restricted token-bearing requests to the GitHub.com API.
