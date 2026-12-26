@@ -18,6 +18,7 @@
   },
   "files": [
     "bin/patchscope.js",
+    "schemas/patchscoperc.schema.json",
     "scripts/cli*.mjs",
     "scripts/config.mjs",
     "scripts/init.mjs",

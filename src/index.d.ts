@@ -13,6 +13,7 @@ export const ruleIds: readonly [
 export type RuleId = typeof ruleIds[number];
 
 export interface Config {
+  $schema?: string;
   rules?: Partial<Record<RuleId, Severity | "info" | "off">>;
   criticalPaths?: string[];
   criticalRoutes?: string[];

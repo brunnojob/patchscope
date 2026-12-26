@@ -28,6 +28,7 @@ try {
   assert.ok(files.includes("bin/patchscope.js"));
   assert.ok(files.includes("scripts/cli.mjs"));
   assert.ok(files.includes("src/index.d.ts"));
+  assert.ok(files.includes("schemas/patchscoperc.schema.json"));
   assert.ok(!files.some((path) => /^(tests|docs|\.github)\//.test(path)));
   assert.equal(packed.entryCount, files.length);
 

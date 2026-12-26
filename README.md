@@ -146,6 +146,14 @@ Repository scans automatically load `.patchscoperc.json` from the repository roo
 }
 ~~~
 
+The current source accepts an optional `$schema` field for IDE autocomplete and validation. Older releases can continue using the policy above. PatchScope treats the field as editor metadata and analyzes policies offline.
+
+~~~json
+{
+  "$schema": "https://raw.githubusercontent.com/brunnojob/patchscope/main/schemas/patchscoperc.schema.json"
+}
+~~~
+
 An entry ending in `/` matches descendants. Other entries match exactly. HTTP route checks inspect visible Express-style and Python route declarations and OpenAPI YAML route or method declarations. Use `criticalPaths` for changes inside an implementation or in other frameworks. Set a rule to `critical`, `high`, `medium`, `low`, or `off`. A suppression requires a rule, exact path, and reason. An optional `line` restricts it to a new-file line. Suppressed findings remain visible in exported reports and do not count toward the threshold.
 
 ## GitHub Action
