@@ -57,7 +57,8 @@
         "critical-route": { "$ref": "#/$defs/severity" },
         "unpinned-action": { "$ref": "#/$defs/severity" },
         "dockerfile-root-user": { "$ref": "#/$defs/severity" },
-        "dockerfile-latest-tag": { "$ref": "#/$defs/severity" }
+        "dockerfile-latest-tag": { "$ref": "#/$defs/severity" },
+        "localhost-config": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -125,7 +126,8 @@
         "critical-route",
         "unpinned-action",
         "dockerfile-root-user",
-        "dockerfile-latest-tag"
+        "dockerfile-latest-tag",
+        "localhost-config"
       ]
     },
     "relativePath": {
