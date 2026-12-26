@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added `hook install` and `hook uninstall` for a local pre-commit check of staged changes.
+- Added pre-commit recipes for Husky, Lefthook and plain Git hooks.
 - Added `--format github` and a quiet terminal output mode for CI.
 - Added `--demo` to review the built-in sample offline.
 - Added `--watch` to review unstaged changes again whenever a file changes.

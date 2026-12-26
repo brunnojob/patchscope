@@ -14,6 +14,8 @@ Then review your own changes:
 npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3
 ~~~
 
+To run it before every commit, copy a [Husky, Lefthook or plain Git hook recipe](docs/git-hooks.md).
+
 [![Build](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/brunnojob/patchscope/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/patchscope)](https://www.npmjs.com/package/patchscope)
 [![License](https://img.shields.io/github/license/brunnojob/patchscope)](LICENSE)
