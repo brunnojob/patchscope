@@ -17,6 +17,7 @@ const usage = `Usage: patchscope [scan] [revision|range|directory|patch.diff|-] 
 Review staged and unstaged tracked changes in the current Git repository.
 Pass - to read a unified diff from stdin.
 
+  --demo                   Review a built-in sample diff, offline and outside Git
   --staged                 Review only changes staged for commit
   --commit SHA             Review the patch introduced by a single commit
   --unstaged               Review only tracked changes outside the index
@@ -56,6 +57,7 @@ const optionTypes = {
   "fail-on": { type: "string" },
   config: { type: "string" },
   cache: { type: "boolean" },
+  demo: { type: "boolean" },
 };
 
 function parseOptions() {
@@ -78,6 +80,8 @@ function parseOptions() {
     return { ...values, command };
   }
   if (values["action-ref"]) throw new Error("--action-ref is only available with init.");
+  if (values.demo && (positionals.length || [values.repo, values.pr, values.base, values.commit, values.staged, values.unstaged, values.watch].some(Boolean)))
+    throw new Error("--demo cannot be combined with a target, --repo, --pr, or local diff options (including --watch).");
   if (positionals.length > 1) throw new Error("Specify one revision, range, path, or stdin target.");
   if ([values.base, values.commit, values.staged, values.unstaged].filter(Boolean).length > 1)
     throw new Error("Choose one of --base, --commit, --staged, or --unstaged.");

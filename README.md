@@ -2,6 +2,14 @@
 
 Review Git diffs for leaked credentials, risky workflows, breaking changes, and regressions. The CLI, GitHub Action, and offline Workbench share a deterministic engine with zero runtime dependencies. Analysis runs locally without AI or API keys.
 
+From a PatchScope checkout, try the built-in sample diff. The demo needs only Node.js and runs offline:
+
+~~~sh
+node bin/patchscope.js --demo
+~~~
+
+Then review your own changes:
+
 ~~~sh
 npx --yes github:brunnojob/patchscope#5f3e9707fb67c3a28f5a4d5e37fe5635f7fe74d3
 ~~~
@@ -105,7 +113,9 @@ The default scan compares tracked working-tree content to `HEAD`. Stage a new fi
 
 Exit codes are **0** for a completed scan below the threshold, **1** for input or analysis errors, and **2** when an active finding meets the threshold. The CLI writes the report before exiting with code 2. Existing `--json`, `--markdown`, and `--format terminal` aliases continue to work. `info` in older policies maps to `low`. JSON report version 2 emits `low` and `critical` as severity keys.
 
-Local Git, patch-file, and stdin scans work without network access once PatchScope is installed. The optional `--pr` and `--repo owner/repo` inputs download public diffs from GitHub.
+Local Git, patch-file, stdin, and `--demo` scans work without network access once PatchScope is installed. The optional `--pr` and `--repo owner/repo` inputs download public diffs from GitHub.
+
+Once an npm release includes the demo flag, use `npx --yes patchscope --demo` to try the same sample without a checkout. Offline use requires PatchScope to be installed or cached first.
 
 ### Privacy and limits
 
