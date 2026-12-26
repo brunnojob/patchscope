@@ -14,9 +14,9 @@ const diffOptions = [
   "--indent-heuristic", "--inter-hunk-context=0", "--unified=8",
 ];
 
-async function git(cwd, args, { overrides = [], noMatch = false } = {}) {
+async function git(cwd, args, { overrides = [], noMatch = false, hooksPath = false } = {}) {
   try {
-    const { stdout } = await exec("git", ["-c", "core.fsmonitor=false", "-c", "diff.suppressBlankEmpty=false", "-c", "core.hooksPath=", "--no-pager", ...overrides, ...args], {
+    const { stdout } = await exec("git", ["-c", "core.fsmonitor=false", "-c", "diff.suppressBlankEmpty=false", ...(hooksPath ? [] : ["-c", "core.hooksPath="]), "--no-pager", ...overrides, ...args], {
       cwd, encoding: "buffer", maxBuffer: limits.bytes, timeout: 10_000, windowsHide: true,
       env: { ...process.env, GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
     });
@@ -34,6 +34,16 @@ async function git(cwd, args, { overrides = [], noMatch = false } = {}) {
 
 export async function gitRoot(directory = process.cwd()) {
   return (await git(directory, ["rev-parse", "--show-toplevel"])).replace(/\r?\n$/, "");
+}
+
+// Linked worktrees share the hooks of the main repository. A core.hooksPath that
+// points elsewhere makes Git ignore that directory.
+export async function gitHooks(root) {
+  const common = (await git(root, ["rev-parse", "--git-common-dir"])).replace(/\r?\n$/, "");
+  const directory = resolve(root, common, "hooks");
+  const configured = (await git(root, ["config", "--type=path", "--get", "core.hooksPath"], { noMatch: true, hooksPath: true }))
+    .replace(/\r?\n$/, "");
+  return { directory, configured: configured && resolve(root, configured) !== directory ? configured : null };
 }
 
 const commitAt = async (root, ref, noMatch = false) => (

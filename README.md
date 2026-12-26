@@ -111,6 +111,8 @@ The default scan compares tracked working-tree content to `HEAD`. Stage a new fi
 
 `patchscope --watch` keeps running and reviews the unstaged diff again when a file changes. It prints a report only when the result differs and stops with Ctrl+C. Changes inside `.git/` do not start a review, so after `git add` the report is updated with the next file change.
 
+`patchscope hook install` writes a pre-commit hook that runs `patchscope scan --staged --fail-on high`, so a commit stops on a high or critical finding (exit code 2) or an analysis error (exit code 1). The hook runs the CLI that installed it without network access. Install it again after that copy moves or its npx cache is cleared. An existing hook is kept unless you pass `--force`. If `core.hooksPath` points to another directory, as with Husky, the command changes nothing and prints the line to add there. `patchscope hook uninstall` removes only a hook that PatchScope installed. Use `git commit --no-verify` to skip the check once.
+
 On a CLI version that supports it, `patchscope scan --format github --fail-on high` emits native workflow annotations and applies the usual exit codes. `--quiet` (`-q`) prints only findings to stdout in terminal mode and keeps report warnings on stderr. GitHub annotation output already contains only findings and warnings.
 
 Exit codes are **0** for a completed scan below the threshold, **1** for input or analysis errors, and **2** when an active finding meets the threshold. The CLI writes the report before exiting with code 2. Existing `--json`, `--markdown`, and `--format terminal` aliases continue to work. `info` in older policies maps to `low`. JSON report version 2 emits `low` and `critical` as severity keys.
@@ -121,7 +123,7 @@ Once an npm release includes the demo flag, use `npx --yes patchscope --demo` to
 
 ### Privacy and limits
 
-Local analysis has no telemetry. An explicit `--cache` stores the last report in the user cache directory. `init` creates a workflow and policy. Review file names, paths and suppression reasons before sharing reports. Only use trusted Git metadata. For an untrusted checkout, supply a saved patch or stdin instead. Analysis accepts UTF-8 text up to 2,000,000 bytes, 60,000 lines and 500 file sections. A single line is limited to 65,536 UTF-16 code units and a path to 4,096. Combined finding paths are limited to 4,000,000 UTF-16 code units. JSON policies are limited to 256,000 bytes. The preview renders at most 1,500 rows at a time. Binary markers require manual inspection. These heuristics cannot replace a test runner, SAST or a security audit.
+Local analysis has no telemetry. An explicit `--cache` stores the last report in the user cache directory. `init` creates a workflow and policy. `hook install` writes one file in the repository’s Git hooks directory. Review file names, paths and suppression reasons before sharing reports. Only use trusted Git metadata. For an untrusted checkout, supply a saved patch or stdin instead. Analysis accepts UTF-8 text up to 2,000,000 bytes, 60,000 lines and 500 file sections. A single line is limited to 65,536 UTF-16 code units and a path to 4,096. Combined finding paths are limited to 4,000,000 UTF-16 code units. JSON policies are limited to 256,000 bytes. The preview renders at most 1,500 rows at a time. Binary markers require manual inspection. These heuristics cannot replace a test runner, SAST or a security audit.
 
 | Action mode | Minimum GitHub token permissions |
 | --- | --- |

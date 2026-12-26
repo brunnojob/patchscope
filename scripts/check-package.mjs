@@ -45,6 +45,7 @@ try {
   run("git", ["add", "--", "readme.md"]);
   assert.equal(JSON.parse(invoke("--staged", "--json")).summary.files, 1);
   assert.match(invoke("scan", "--format", "markdown"), /PatchScope review checklist/);
+  assert.match(invoke("hook", "install"), /^Created .*pre-commit$/m);
   assert.match(invoke("init"), /Created \.github\/workflows\/patchscope\.yml/);
 
   run(process.execPath, [npm, "install", "--offline", "--no-audit", "--no-fund", tarball]);
