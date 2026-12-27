@@ -466,6 +466,47 @@ function buildsSqlFromValues(text, path) {
   return false;
 }
 
+const markupPath = (path) => /\.(?:vue|svelte|html?)$/i.test(path);
+const htmlSinkWord = /innerHTML|outerHTML|document\s*\.\s*write|__html|v-html|\{\s*@html/i;
+const htmlSinks = /\.\s*(?:innerHTML|outerHTML)\s*\+?=(?!=)|\bdocument\s*\.\s*write(?:ln)?\s*\(|(?<![\w$])["']?__html["']?\s*:|\bdangerouslySetInnerHTML\s*(?:=\s*\{(?!\s*\{)|:(?!\s*\{))/g;
+const templateSinks = /(?<![\w:-])v-html\s*=\s*(["'])(.*?)\1|\{\s*@html\s+([^}]*)\}?/g;
+const sanitizerCall = /^(?:await\s+)?(?:(?:window\.)?DOMPurify\s*\.\s*sanitize|purify\.sanitize|sanitizeHtml|sanitizeHTML|xss|filterXSS)\s*\(/i;
+
+// The value is quiet when it is one fixed string or one sanitizer call.
+function safeHtmlValue(value) {
+  const fixed = /^\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|\$(?!\{)|[^`\\$])*`|null)\s*(.*)$/.exec(value);
+  if (fixed) return !fixed[1] || /^(?:[;,)}\]]|\/\/|\/\*)/.test(fixed[1]);
+  const call = sanitizerCall.exec(value.trimStart());
+  if (!call) return false;
+  let depth = 0;
+  const rest = value.trimStart().replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g, (string) => " ".repeat(string.length));
+  for (let i = call[0].length - 1; i < rest.length; i++) {
+    if (rest[i] === "(") depth++;
+    else if (rest[i] === ")" && --depth === 0) return !/^\s*(?:[+?|&.[]|as\b.*\+)/.test(rest.slice(i + 1));
+  }
+  // The call goes on in the next lines.
+  return true;
+}
+
+function writesUnsafeHtml(text, path) {
+  if (!htmlSinkWord.test(text)) return false;
+  const markup = markupPath(path);
+  if (markup) {
+    const visible = text.replace(/<!--.*?(?:-->|$)/g, " ");
+    for (const [, , directive, expression] of visible.matchAll(templateSinks))
+      if (!safeHtmlValue(directive ?? expression)) return true;
+  }
+  // Blank strings and comments, so that only code can name a sink.
+  const code = text.replace(/<!--.*?(?:-->|$)|\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
+    (token) => /^["']__html["']$/.test(token) ? token : " ".repeat(token.length));
+  for (const sink of code.matchAll(htmlSinks)) {
+    const value = text.slice(sink.index + sink[0].length);
+    // A value on the next line cannot be judged here, so it is reported.
+    if (!safeHtmlValue(value)) return true;
+  }
+  return false;
+}
+
 function bareSuppression(text, path) {
   if (/\.(?:py|pyi)$/i.test(path))
     return /#\s*(?:noqa|type:\s*ignore)\s*$/i.test(text);
@@ -729,6 +770,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     }
     const jsDynamicCode = dynamicCodePath(file.path);
     const sqlSource = nonTestSource && config.rules["sql-injection"] !== "off" && sqlConcatPath(file.path);
+    const htmlSource = nonTestSource && (dynamicCodePath(file.path) || markupPath(file.path));
     const chmodRelevant = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
@@ -853,6 +895,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A SQL query is built from values",
           "An added line interpolates or concatenates a value into a SQL statement; context determines whether it is unsafe.",
           "Pass values as bound parameters, and check dynamic table or column names against an allowlist.",
+        );
+      if (htmlSource && writesUnsafeHtml(text, file.path))
+        addOnce(
+          "unsafe-html",
+          "medium",
+          "Raw HTML is written to the page",
+          "An added line passes a value to an HTML sink that does not escape it; context determines whether it is unsafe.",
+          "Trace where the value comes from. Render it as text, or sanitize it with a maintained library first.",
         );
       if (debugLeftoverRelevant && debugLeftover.test(text))
         addOnce(

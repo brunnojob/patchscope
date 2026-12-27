@@ -202,6 +202,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `destructive-sql`, `tls` | High | Destructive SQL operation or disabled certificate verification (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `curl --insecure`) |
 | `permissive-cors` | Medium or high | Added wildcard CORS header or origin (`Access-Control-Allow-Origin: *`, `origin: '*'`, `allow_origins=["*"]`), or reflected `origin: true` paired with `credentials: true` (high severity when paired with credentials) |
 | `sql-injection` | Medium | Added SQL statement built with an interpolated template literal or `+` concatenation. See the `sql-injection` note below. |
+| `unsafe-html` | Medium | Added raw HTML sink (`dangerouslySetInnerHTML`, `v-html`, `{@html}`, `innerHTML =`, `outerHTML =`, `document.write()`). See the `unsafe-html` note below. |
 | `dynamic-code`, `large-file`, `branch-complexity` | Medium | Dynamic code or shell execution, large file change, or increased branching. See the `dynamic-code` note below. |
 | `untracked-todo` | Low | Added TODO, FIXME or HACK in a comment outside docs and fixtures. Link an issue on the same line (`#123` or `PROJ-45`). Depending on the file type, this line-based check recognizes `//`, `#`, `--`, `/*`, leading `*` and `<!--` and cannot follow multi-line strings or tickets on another line. |
 | `debug-leftover` | Low | Added `debugger;` or `console.log(` in `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, or `.jsx` files outside tests and `bin/` |
@@ -214,6 +215,8 @@ The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, inco
 The `dynamic-code` rule flags added `eval` and `exec` calls. In JavaScript and TypeScript it also checks `new Function`, `shell: true`, and interpolated `execSync` templates. It skips tests, docs and fixtures and ignores same-line JavaScript comments and quoted examples. Multiline syntax and aliases can require manual review.
 
 The `sql-injection` rule checks template literals in JavaScript and TypeScript, and `+` concatenation in those files and in Python, Ruby, Go, Java, Kotlin, C#, Scala and Swift. It skips tests, docs and fixtures, tagged templates such as `` sql`...` ``, generated placeholders, numbers, conversions such as `Number(id)` and `CONSTANT_CASE` names, including `Tables.USERS`. An uppercase field of a variable, such as `user.ID`, is reported. It reads one line at a time and cannot tell whether a value was validated. Statements split across lines, Python f-strings and other string formatting can require manual review.
+
+The `unsafe-html` rule reads JavaScript, TypeScript, Vue, Svelte and HTML files outside tests, docs and fixtures. It skips fixed strings and values that are one call to `DOMPurify.sanitize`, `sanitizeHtml`, `sanitizeHTML`, `xss` or `filterXSS`. It reads one line at a time: a value that was sanitized earlier or by another helper is still reported, and it cannot tell whether a sanitizer is configured safely. `insertAdjacentHTML` and other sinks can require manual review.
 
 The `tls` rule skips documentation and test fixtures. Executable tests and examples are checked. The curl check recognizes flags on simple command lines, including clustered short flags. Shell expansions, multiline commands, and unfamiliar option syntax can require manual review.
 
