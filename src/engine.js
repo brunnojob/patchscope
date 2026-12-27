@@ -390,6 +390,65 @@ function runsDynamicJavaScript(text) {
   return interpolatedExecSync || legacyDynamicCode.test(code) || dynamicCodeJs.test(code);
 }
 
+// Languages that join strings with +. Template literals are read in JS and TS only.
+const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
+const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
+// An unclosed string runs to the end of the line, which also keeps matching linear.
+const sqlTokens = {
+  c: /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
+  hash: /#.*|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
+};
+// Uppercase keywords read as SQL. Other casing needs more structure, or a query
+// call around it, because prose such as "Select a file from" looks similar.
+const uppercaseSql = /^\s*(?:SELECT\b.*\bFROM\b|INSERT\s+INTO\b|UPDATE\s.*\sSET\b|DELETE\s+FROM\b)/;
+const structuredSql = /^\s*(?:select\s+\*\s+from\b|select\s.*\sfrom\s+\S+\s+(?:where|(?:inner |left |right )?join|order by|group by|limit)\b|insert\s+into\s+\S+\s*(?:\(|values\b|select\b)|update\s+\S+\s+set\s+\S+\s*=|delete\s+from\s+\S+\s+where\b)/i;
+const queryCall = /\b(?:query|execute|executemany|raw|prepare|\$(?:query|execute)RawUnsafe)\s*\(\s*$/i;
+const templateTag = /(?:[\w$)\]]|[^=]>)\s*$/;
+const templateKeyword = /(?<![\w$.])(?:return|await|yield|case|default|throw)\s*$/;
+// Numbers, CONSTANT_CASE names and generated placeholder lists carry no input.
+const fixedSqlPart = /^[\s()]*(?:[\d.]+|(?:[\w$]+\.)*[A-Z][A-Z\d_]+)?[\s()]*$|(["'`])\?\1|\bplaceholders?\b/;
+
+// Follow each string and the values joined to it on one line. Tagged templates
+// are skipped because tags such as sql`...` normally bind values as parameters.
+function buildsSqlFromValues(text, path) {
+  if (!sqlKeyword.test(text)) return false;
+  const hash = todoSyntax(path) === "hash";
+  const tokens = [...text.matchAll(sqlTokens[hash ? "hash" : "c"])];
+  const isString = (token) => token && /^["'`]/.test(token[0]);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!isString(tokens[i])) continue;
+    const before = text.slice(i ? tokens[i - 1].index + tokens[i - 1][0].length : 0, tokens[i].index);
+    let sql = "";
+    let dynamic = false;
+    for (let token = tokens[i]; ; token = tokens[++i]) {
+      let body = token[0].slice(1);
+      if (body.endsWith(token[0][0])) body = body.slice(0, -1);
+      if (token[0][0] === "`" && dynamicCodePath(path)) {
+        const code = text.slice(Math.max(0, token.index - 80), token.index);
+        const tagged = templateTag.test(code) && !templateKeyword.test(code);
+        body = body.replace(/\\.|(\$?)\$\{([^}]*)\}?/g, (match, dollar, value) => {
+          if (value === undefined) return " ";
+          // $${index} writes a numbered placeholder such as $1.
+          if (!tagged && !dollar && !fixedSqlPart.test(value)) dynamic = true;
+          return "?";
+        });
+      }
+      sql += body;
+      const next = tokens[i + 1];
+      const gap = text.slice(token.index + token[0].length, next?.index);
+      if (!/^\s*\+/.test(gap)) break;
+      const joined = isString(next) && /\+\s*$/.test(gap);
+      const values = (joined ? gap : gap.split(/[,;]/)[0]).split("+");
+      if (!sql.endsWith("$") && values.some((value) => !fixedSqlPart.test(value))) dynamic = true;
+      if (!joined) break;
+      if (values.some((value) => value.trim())) sql += "?";
+    }
+    if (dynamic && (uppercaseSql.test(sql) || structuredSql.test(sql) ||
+        (queryCall.test(before) && uppercaseSql.test(sql.toUpperCase())))) return true;
+  }
+  return false;
+}
+
 function bareSuppression(text, path) {
   if (/\.(?:py|pyi)$/i.test(path))
     return /#\s*(?:noqa|type:\s*ignore)\s*$/i.test(text);
@@ -651,6 +710,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         emit("permissive-cors", corsFinding.severity, file, corsFinding.line, corsFinding.title, corsFinding.reason, corsFinding.action);
     }
     const jsDynamicCode = dynamicCodePath(file.path);
+    const sqlSource = nonTestSource && sqlConcatPath(file.path);
     const chmodRelevant = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
@@ -767,6 +827,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Dynamic code execution was added",
           "The added line may run dynamic code or a shell command; context determines whether it is unsafe.",
           "Trace input provenance and prefer a parser or structured operation where possible.",
+        );
+      if (sqlSource && buildsSqlFromValues(text, file.path))
+        addOnce(
+          "sql-injection",
+          "medium",
+          "A SQL query is built from values",
+          "An added line interpolates or concatenates a value into a SQL statement; context determines whether it is unsafe.",
+          "Pass values as bound parameters, and check dynamic table or column names against an allowlist.",
         );
       if (debugLeftoverRelevant && debugLeftover.test(text))
         addOnce(
