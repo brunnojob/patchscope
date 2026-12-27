@@ -190,6 +190,8 @@ For other CI providers, see the [GitLab CI and Bitbucket Pipelines examples](doc
 
 Open the [Workbench](https://brunnojob.github.io/patchscope/). Paste a unified diff or drop a `.diff` or `.patch` file onto the page. Inspect findings by severity and file, then download Markdown, JSON, or SARIF. Analysis, configuration, and export run in the browser. The page holds the patch in memory until you clear it or close the page.
 
+**Copy share link** puts the current review into the address after `#review=`. Browsers do not send that part to a server. The link contains the findings, file names and suppression reasons, not the diff, and anyone who has it can read them. Opening it restores the same review in the Workbench. When the link would be longer than 8,000 characters, the Workbench says so and copies nothing. Share the Markdown or JSON report instead.
+
 On the first visit, the service worker caches the static app for later offline reloads. To start entirely offline, use a local checkout and run `npm run dev`, then open the displayed localhost address. The development server serves static files and has no analysis endpoint.
 
 ## Rules

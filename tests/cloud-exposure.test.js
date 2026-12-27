@@ -95,6 +95,8 @@ test("closed, outbound, public web and unrelated Terraform rules are accepted", 
     ingress(0, 0, undefined, "-1", "egress"),
     ingress(22, 22, undefined, "tcp", "egress"),
     ingress(0, 65535, undefined, "icmp"),
+    ingress(22, 22, undefined, "1"),
+    ingress(22, 22, undefined, "58"),
     'resource "aws_route" "out" {\n  destination_cidr_block = "0.0.0.0/0"\n}',
   ]) assert.deepEqual(brief(added("main.tf", text)), [], text);
   // Values of two separate rules are not combined.

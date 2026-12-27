@@ -12,6 +12,7 @@
 - Added a configurable `mobile-config` review prompt for debuggable Android builds, cleartext traffic and `NSAllowsArbitraryLoads` (#111).
 - Added a configurable `kubernetes-privileged` review prompt for privileged containers, host namespaces and root users in Kubernetes manifests and Helm templates (#109).
 - Added opt-in, rule-scoped inline suppression directives with a required reason and a suppressed count (#116).
+- Added **Copy share link** to the Workbench. The link holds the review findings in the URL fragment and restores them without a server (#114).
 
 ## 2.4.0
 

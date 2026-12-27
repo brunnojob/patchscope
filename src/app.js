@@ -1,5 +1,6 @@
 import { analyzeDiff, parseDiff, toMarkdown, limits } from "./engine.js";
 import { toSarif } from "./sarif.js";
+import { decodeReview, encodeReview, isReviewLink, shareLimit } from "./share.js";
 import { validateConfig, configLimit } from "./config.js";
 import { examples, productionHotfixPolicy } from "./examples.js";
 const $ = (id) => document.getElementById(id);
@@ -15,12 +16,13 @@ let patchRead = 0, configRead = 0;
 let report = null,
   patchFiles = [],
   config,
-  hotfixDemo = false;
-function notify(message) {
+  hotfixDemo = false,
+  sharedReview = false;
+function notify(message, duration = 3500) {
   $("toast").textContent = message;
   $("toast").classList.add("show");
   clearTimeout(notify.timer);
-  notify.timer = setTimeout(() => $("toast").classList.remove("show"), 3500);
+  notify.timer = setTimeout(() => $("toast").classList.remove("show"), duration);
 }
 function sizeLabel() {
   $("inputSize").textContent =
@@ -33,15 +35,18 @@ function inspectFile(index, finding) {
   if (!file) return;
   $("filePicker").value = String(index);
   const diff = $("diff");
+  const lines = file.lines ?? [];
   // All current line-level findings use new-file coordinates.
   const targetIndex = finding?.line == null
     ? -1
-    : file.lines.findIndex((line) => line.new === finding.line);
+    : lines.findIndex((line) => line.new === finding.line);
   const firstLine = targetIndex < previewLimit
     ? 0
-    : Math.min(targetIndex - 20, file.lines.length - previewLimit);
-  const lastLine = Math.min(firstLine + previewLimit, file.lines.length);
-  diff.innerHTML = file.binary
+    : Math.min(targetIndex - 20, lines.length - previewLimit);
+  const lastLine = Math.min(firstLine + previewLimit, lines.length);
+  diff.innerHTML = sharedReview
+    ? '<div class="empty-state">A shared link has the findings and file names, not the diff. Paste the patch above and analyze it to see the lines.</div>'
+    : file.binary
     ? '<div class="empty-state">Binary content is not available in this patch.</div>'
     : file.lines.length
       ? file.lines.slice(firstLine, lastLine).map((line, offset) => {
@@ -75,44 +80,76 @@ function renderFindings() {
         .join("")
     : `<div class="empty-state"><strong>${report.findings.length ? "No signals in this filter." : "A focused patch. No heuristic flags."}</strong><p>${report.findings.length ? "Choose another severity to see more prompts." : "Review the change and run the relevant tests as usual."}</p></div>`;
 }
+function showError(error) {
+  report = null;
+  patchFiles = [];
+  $("results").hidden = true;
+  $("error").hidden = false;
+  $("error").textContent = error.message;
+}
+// The address keeps a shared review only while that review is on screen.
+function leaveSharedReview() {
+  sharedReview = false;
+  if (isReviewLink(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+}
 function analyze() {
+  patchRead++;
   $("error").hidden = true;
+  leaveSharedReview();
   try {
     report = analyzeDiff($("patch").value, hotfixDemo ? productionHotfixPolicy : config);
     patchFiles = parseDiff($("patch").value).files;
-    $("results").hidden = false;
-    const { summary } = report;
-    if (hotfixDemo) {
-      const blocked = summary.counts.critical > 0;
-      $("resultTitle").textContent = blocked ? "CI gate would block this PR" : "CI gate would pass";
-      $("resultSubtitle").textContent = `Production hotfix demo · --fail-on critical · CLI exit code ${blocked ? 2 : 0}`;
-    } else {
-      $("resultTitle").textContent = summary.level === "clear" ? "No findings" : "Review findings";
-      $("resultSubtitle").textContent = "";
-    }
-    $("stats").innerHTML =
-      `<div><span>FILES CHANGED</span><strong>${summary.files}</strong></div><div><span>LINES IN THE PATCH</span><strong class="line-totals"><i>+${summary.additions}</i> <em>−${summary.deletions}</em></strong></div><div><span>REVIEW PROMPTS</span><strong>${summary.findings}</strong></div><div><span>HIGHEST SEVERITY</span><strong class="severity-summary ${summary.level}">${summary.level === "clear" ? "Clear" : summary.level}</strong></div>`;
-    $("warnings").hidden = !report.warnings.length;
-    $("warnings").textContent = report.warnings.join(" ");
-    $("filePicker").innerHTML = patchFiles
-      .map(
-        (file, index) =>
-          `<option value="${index}">${esc(file.path)} · +${file.additions} / −${file.deletions}</option>`,
-      )
-      .join("");
-    $("filter").value = "all";
-    renderFindings();
-    inspectFile(0);
+    showReport();
     notify(
-      `${summary.files} files analyzed locally. ${summary.findings} review prompts.`,
+      `${report.summary.files} files analyzed locally. ${report.summary.findings} review prompts.`,
     );
   } catch (error) {
-    report = null;
-    patchFiles = [];
-    $("results").hidden = true;
-    $("error").hidden = false;
-    $("error").textContent = error.message;
+    showError(error);
   }
+}
+async function openSharedReview() {
+  if (!isReviewLink(location.hash)) return;
+  const id = ++patchRead;
+  try {
+    const restored = await decodeReview(location.hash);
+    if (id !== patchRead || !isReviewLink(location.hash)) return;
+    report = restored;
+    patchFiles = report.files;
+    hotfixDemo = false;
+    sharedReview = true;
+    $("patch").value = "";
+    sizeLabel();
+    $("error").hidden = true;
+    showReport();
+    $("resultTitle").focus();
+  } catch (error) {
+    if (id === patchRead) showError(error);
+  }
+}
+function showReport() {
+  $("results").hidden = false;
+  const { summary } = report;
+  if (hotfixDemo) {
+    const blocked = summary.counts.critical > 0;
+    $("resultTitle").textContent = blocked ? "CI gate would block this PR" : "CI gate would pass";
+    $("resultSubtitle").textContent = `Production hotfix demo · --fail-on critical · CLI exit code ${blocked ? 2 : 0}`;
+  } else {
+    $("resultTitle").textContent = summary.level === "clear" ? "No findings" : "Review findings";
+    $("resultSubtitle").textContent = sharedReview ? "Opened from a shared link" : "";
+  }
+  $("stats").innerHTML =
+    `<div><span>FILES CHANGED</span><strong>${summary.files}</strong></div><div><span>LINES IN THE PATCH</span><strong class="line-totals"><i>+${summary.additions}</i> <em>−${summary.deletions}</em></strong></div><div><span>REVIEW PROMPTS</span><strong>${summary.findings}</strong></div><div><span>HIGHEST SEVERITY</span><strong class="severity-summary ${summary.level}">${summary.level === "clear" ? "Clear" : summary.level}</strong></div>`;
+  $("warnings").hidden = !report.warnings.length;
+  $("warnings").textContent = report.warnings.join(" ");
+  $("filePicker").innerHTML = patchFiles
+    .map(
+      (file, index) =>
+        `<option value="${index}">${esc(file.path)} · +${file.additions} / −${file.deletions}</option>`,
+    )
+    .join("");
+  $("filter").value = "all";
+  renderFindings();
+  inspectFile(0);
 }
 function example(name) {
   patchRead++;
@@ -160,6 +197,7 @@ $("clear").onclick = () => {
   patchFiles = [];
   config = undefined;
   hotfixDemo = false;
+  leaveSharedReview();
   $("results").hidden = true;
   $("error").hidden = true;
   $("diff").replaceChildren();
@@ -270,7 +308,25 @@ $("copyReport").onclick = async () => {
   }
 };
 
+$("copyLink").onclick = async () => {
+  if (!report) return;
+  const hash = await encodeReview(report);
+  const link = new URL(hash, location.href).href;
+  if (link.length > shareLimit) {
+    notify(`This review needs a link of ${link.length.toLocaleString("en")} characters. Many apps cut links above ${shareLimit.toLocaleString("en")}, so nothing was copied. Share the Markdown or JSON report instead.`, 9000);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(link);
+    notify("Share link copied. It contains the findings and file names, not the diff.");
+  } catch {
+    notify("Clipboard unavailable. Use Markdown download instead.");
+  }
+};
+
 if (location.hash === "#hotfix-demo") example("hotfix");
+else openSharedReview();
+window.onhashchange = openSharedReview;
 
 if ("serviceWorker" in navigator && ["https:", "http:"].includes(location.protocol)) {
   navigator.serviceWorker.register(new URL("../sw.js", import.meta.url)).catch(() => {

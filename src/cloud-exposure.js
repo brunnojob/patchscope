@@ -28,7 +28,7 @@ function openIngress(frame) {
   const to = collect(frame, "to_port", "ToPort");
   const protocol = collect(frame, "protocol", "ip_protocol", "IpProtocol");
   const protocolName = protocol[0]?.text.toLowerCase();
-  if (/^icmp/.test(protocolName ?? "")) return null;
+  if (protocolName === "1" || protocolName === "58" || /^icmp/.test(protocolName ?? "")) return null;
   const line = firstAdded([...networks, ...from, ...to, ...protocol]);
   if (!line) return null;
 
