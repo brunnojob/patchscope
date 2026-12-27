@@ -360,7 +360,26 @@ function hasUntrackedTodo(text, syntax) {
 
 const debugLeftoverPath = (path) =>
   /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
+const dynamicCodePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
+const legacyDynamicCode = /\b(?:eval|exec)\s*\(/;
+const dynamicCodeJs = /\bnew\s+Function\s*\(|(?:\bshell|["']shell["'])\s*:\s*true\b/;
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
+
+function runsDynamicJavaScript(text) {
+  if (!/\b(?:eval|exec|execSync|Function|shell)\b/.test(text)) return false;
+  let interpolatedExecSync = false;
+  let previousTokenEnd = 0;
+  const code = text.replace(/\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
+    (token, offset) => {
+      const precedingCode = text.slice(previousTokenEnd, offset);
+      previousTokenEnd = offset + token.length;
+      if (token.startsWith("/")) return " ";
+      if (token.startsWith("`") && /(?<!\\)(?:\\\\)*\$\{/.test(token) &&
+          /\bexecSync\s*\(\s*$/.test(precedingCode)) interpolatedExecSync = true;
+      return /^["']shell["']$/.test(token) ? token : "''";
+    });
+  return interpolatedExecSync || legacyDynamicCode.test(code) || dynamicCodeJs.test(code);
+}
 
 function bareSuppression(text, path) {
   if (/\.(?:py|pyi)$/i.test(path))
@@ -592,11 +611,13 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const productionConfig = productionConfigPath(file.path);
     const debugLeftoverRelevant = debugLeftoverPath(file.path);
     const sourceFile = !documentationOrFixturePath(file.path);
-    if (file.additions && sourceFile && config.rules["permissive-cors"] !== "off" && !isTest(file.path)) {
+    const nonTestSource = sourceFile && !isTest(file.path);
+    if (file.additions && nonTestSource && config.rules["permissive-cors"] !== "off") {
       const corsFinding = permissiveCors(file);
       if (corsFinding)
         emit("permissive-cors", corsFinding.severity, file, corsFinding.line, corsFinding.title, corsFinding.reason, corsFinding.action);
     }
+    const jsDynamicCode = dynamicCodePath(file.path);
     const chmodRelevant = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
@@ -706,12 +727,12 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added chmod command lets every user on the system change the files.",
           "Grant the least access that works, such as 755 for directories and executables or 644 for other files.",
         );
-      if (/\b(?:eval|exec)\s*\(/.test(text) && !isTest(file.path))
+      if (nonTestSource && (jsDynamicCode ? runsDynamicJavaScript(text) : legacyDynamicCode.test(text)))
         addOnce(
           "dynamic-code",
           "medium",
           "Dynamic code execution was added",
-          "The added line calls eval or exec; context determines whether it is unsafe.",
+          "The added line may run dynamic code or a shell command; context determines whether it is unsafe.",
           "Trace input provenance and prefer a parser or structured operation where possible.",
         );
       if (debugLeftoverRelevant && debugLeftover.test(text))
