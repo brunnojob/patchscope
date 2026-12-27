@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { createInterface } from "node:readline";
+import { severityRank } from "../src/change-risk.js";
 
 const colors = { critical: 35, high: 31, medium: 33, low: 36, clear: 32 };
 const displayLimit = 12;
@@ -58,53 +59,31 @@ export function renderTerminal(report, { color, full, quiet = false }) {
   return lines.join("\n");
 }
 
-
-const severityOrder = { critical: 4, high: 3, medium: 2, low: 1, clear: 0 };
-
 export function renderSummary(report, { color }) {
   const { summary, findings, files } = report;
-  const counts = { critical: 0, high: 0, medium: 0, low: 0 };
-  const fileStats = new Map();
-  for (const file of files) {
-    fileStats.set(file.path, {
-      path: file.path,
-      additions: file.additions,
-      deletions: file.deletions,
-      findings: 0,
-      maxRank: file.critical ? 2 : 0,
-      maxSeverity: "clear",
-    });
-  }
-  for (const finding of findings) {
-    if (finding.severity in counts) counts[finding.severity]++;
-    const stat = fileStats.get(finding.path);
-    if (stat) {
-      stat.findings++;
-      const rank = severityOrder[finding.severity] ?? 0;
-      if (rank > stat.maxRank) {
-        stat.maxRank = rank;
-        stat.maxSeverity = finding.severity;
-      }
-    }
-  }
-  const topFiles = [...fileStats.values()]
+  const countsByPath = new Map();
+  for (const { path } of findings) countsByPath.set(path, (countsByPath.get(path) ?? 0) + 1);
+  const topFiles = [...files]
     .sort((a, b) =>
-      b.maxRank - a.maxRank ||
-      b.findings - a.findings ||
+      severityRank[b.level] - severityRank[a.level] ||
+      (countsByPath.get(b.path) ?? 0) - (countsByPath.get(a.path) ?? 0) ||
       (b.additions + b.deletions) - (a.additions + a.deletions) ||
-      a.path.localeCompare(b.path)
+      (a.path < b.path ? -1 : Number(a.path > b.path))
     )
     .slice(0, 3);
 
+  const { critical, high, medium, low } = summary.counts;
   const lines = [
     `PatchScope ${badge(summary.level, color)}  ${summary.files} files  +${summary.additions} / -${summary.deletions}  ${summary.findings} findings`,
-    `Severity   Critical: ${counts.critical}  |  High: ${counts.high}  |  Medium: ${counts.medium}  |  Low: ${counts.low}`,
+    `Severity   Critical: ${critical}  |  High: ${high}  |  Medium: ${medium}  |  Low: ${low}`,
   ];
-  if (summary.files === 0) return lines.concat("No changes to review.").join("\n");
+  if (summary.suppressed) lines.push(`${summary.suppressed} suppressed findings (see --json or --markdown)`);
+  for (const warning of report.warnings) lines.push(`Warning: ${terminalText(warning)}`);
+  if (!files.length) return lines.concat("No changes to review.").join("\n");
   lines.push("Top 3 riskiest files:");
   for (const [index, file] of topFiles.entries()) {
     lines.push(
-      `  ${index + 1}. ${badge(file.maxSeverity, color)} ${terminalText(file.path)}  (${file.findings} findings, +${file.additions} / -${file.deletions})`
+      `  ${index + 1}. ${badge(file.level, color)} ${terminalText(file.path)}  (${countsByPath.get(file.path) ?? 0} findings, +${file.additions} / -${file.deletions})`
     );
   }
   return lines.join("\n");

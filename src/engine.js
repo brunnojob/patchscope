@@ -757,7 +757,8 @@ function mobileConfig(file) {
       // Each part is a statement, or the name of the block that "{" opens.
       let debug = blocks.at(-1) ?? false;
       for (const [, part, end] of code.matchAll(/([^{};]*)([{};]|$)/g)) {
-        const inDebug = debug || /debug\b/i.test(part);
+        const debugBlock = end === "{" && /^\s*(?:debug|(?:getByName|named|maybeCreate|create)\s*\(\s*["']debug["']\s*\))\s*$/i.test(part);
+        const inDebug = debug || debugBlock;
         if (added != null && !inDebug) {
           for (const [setting, pattern] of Object.entries(gradleSettings))
             if (pattern.test(part)) report(setting, added);
@@ -1226,7 +1227,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
             "test-scope",
             "medium",
             file,
-            removedAssertion.old ?? null,
+            null,
             "Test assertions were removed without replacement",
             "A diff hunk in a test file deletes one or more assertion calls without adding a replacement assertion.",
             "Confirm the removed assertions are intentionally retired or covered elsewhere, and restore any accidentally dropped checks.",
