@@ -5,7 +5,7 @@ export const ruleIds = Object.freeze([
   "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema",
   "workflow-secret", "ci-check-removed", "critical-route", "unpinned-action",
   "dockerfile-root-user", "dockerfile-latest-tag", "localhost-config", "world-writable", "debug-leftover", "untracked-todo",
-  "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html",
+  "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html", "mobile-config", "kubernetes-privileged",
 ]);
 export const configLimit = 256_000;
 
@@ -17,7 +17,7 @@ const keys = (value, allowed, label) => {
 
 export function validateConfig(config = {}) {
   if (!object(config)) throw new Error("Configuration must be a JSON object.");
-  keys(config, ["$schema", "rules", "suppressions", "criticalPaths", "criticalRoutes"], "configuration");
+  keys(config, ["$schema", "rules", "suppressions", "inlineSuppressions", "criticalPaths", "criticalRoutes"], "configuration");
   if (config.$schema !== undefined && (typeof config.$schema !== "string" || !config.$schema.trim()))
     throw new Error("$schema must be a non-empty string.");
   const rules = config.rules === undefined ? {} : config.rules;
@@ -41,7 +41,12 @@ export function validateConfig(config = {}) {
     if (typeof suppression.reason !== "string" || !suppression.reason.trim() || suppression.reason.length > 500)
       throw new Error("A suppression requires a non-empty reason of at most 500 characters.");
   }
+  const inlineSuppressions = config.inlineSuppressions === undefined ? [] : config.inlineSuppressions;
+  if (!Array.isArray(inlineSuppressions) || inlineSuppressions.length > ruleIds.length ||
+      inlineSuppressions.some((rule) => !ruleIds.includes(rule)))
+    throw new Error("inlineSuppressions must be an array of known rule IDs.");
   return {
+    inlineSuppressions: [...new Set(inlineSuppressions)],
     rules: Object.fromEntries(Object.entries(rules).map(([rule, severity]) => [rule, severity === "info" ? "low" : severity])),
     suppressions: suppressions.map((entry) => ({ ...entry, reason: entry.reason.trim() })),
     criticalPaths: pathList(config, "criticalPaths", false),

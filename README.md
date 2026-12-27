@@ -167,6 +167,17 @@ The current source accepts an optional `$schema` field for IDE autocomplete and 
 
 An entry ending in `/` matches descendants. Other entries match exactly. HTTP route checks inspect visible Express-style and Python route declarations and OpenAPI YAML route or method declarations. Use `criticalPaths` for changes inside an implementation or in other frameworks. Set a rule to `critical`, `high`, `medium`, `low`, or `off`. A suppression requires a rule, exact path, and reason. An optional `line` restricts it to a new-file line. Suppressed findings remain visible in exported reports and do not count toward the threshold.
 
+To allow inline suppressions, list the eligible rule IDs in `inlineSuppressions`
+in the repository policy. GitHub PR scans read that policy from the base commit.
+A directive needs a same-line comment such as `// patchscope-ignore debug-leftover -- Intentional startup log`,
+`# patchscope-ignore world-writable -- Disposable fixture`, or an HTML comment
+with the same directive and reason. List multiple enabled rule IDs with spaces
+or commas. Reports retain the suppressed prompts and a count, and omit the
+comment text. Inline suppression is disabled by default.
+
+Use `--summary-only` for severity totals and the three riskiest files. This
+view requires terminal table output and supports `NO_COLOR` and `--ci`.
+
 ## GitHub Action
 
 Run `patchscope init` from the target repository and commit the generated files. Init preserves any existing workflow or configuration. For an immutable setup, run `patchscope init --action-ref <40-character-reviewed-commit-sha>`. The generated workflow pins a reviewed Action commit by default. Review the pin before enabling write permissions.
@@ -194,7 +205,8 @@ On the first visit, the service worker caches the static app for later offline r
 | `dockerfile-root-user`, `dockerfile-latest-tag` | Medium | Added `USER root` or `FROM <image>:latest` in a `Dockerfile*` |
 | `world-writable` | Medium | Added `chmod 777`, `chmod 0777`, `chmod a+rwx`, or `chmod ugo+rwx` in a `*.sh` or `*.bash` script, `Dockerfile*`, or workflow, including through `find -exec` or `xargs` |
 | `localhost-config` | Medium | Added `localhost`, `127.0.0.1`, or `0.0.0.0` URL or service host in production or deployment config (development files, bind addresses, and Docker health checks are excluded) |
-| `deleted-tests`, `test-scope` | Medium | Removed test file or added skip or focus marker |
+| `kubernetes-privileged` | Medium or high | Added `privileged: true`, `hostNetwork: true`, or `hostPID: true` (high), or `allowPrivilegeEscalation: true` or `runAsUser: 0` (medium), in a Kubernetes manifest or Helm template. See the `kubernetes-privileged` note below. |
+| `deleted-tests`, `test-scope` | Medium | Removed test file, added skip or focus marker, or removed assertions without a replacement in the same hunk |
 | `lockfile` | Medium | Same-directory dependency manifest and lockfile changes diverge in either direction |
 | `critical-file`, `critical-route` | Medium, high | Dockerfiles, CODEOWNERS, built-in or configured paths, and configured HTTP route declarations |
 | `environment` | High or low | Environment file changes, with low severity for example, sample, and template files |
@@ -203,6 +215,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `permissive-cors` | Medium or high | Added wildcard CORS header or origin (`Access-Control-Allow-Origin: *`, `origin: '*'`, `allow_origins=["*"]`), or reflected `origin: true` paired with `credentials: true` (high severity when paired with credentials) |
 | `sql-injection` | Medium | Added SQL statement built with an interpolated template literal or `+` concatenation. See the `sql-injection` note below. |
 | `unsafe-html` | Medium | Added raw HTML sink (`dangerouslySetInnerHTML`, `v-html`, `{@html}`, `innerHTML =`, `outerHTML =`, `document.write()`). See the `unsafe-html` note below. |
+| `mobile-config` | Medium or high | Added `android:debuggable="true"` or `android:usesCleartextTraffic="true"` in an `AndroidManifest.xml`, the matching Gradle settings, or `NSAllowsArbitraryLoads` set to `true` in an `Info.plist` (high severity for a debuggable build). See the `mobile-config` note below. |
 | `dynamic-code`, `large-file`, `branch-complexity` | Medium | Dynamic code or shell execution, large file change, or increased branching. See the `dynamic-code` note below. |
 | `untracked-todo` | Low | Added TODO, FIXME or HACK in a comment outside docs and fixtures. Link an issue on the same line (`#123` or `PROJ-45`). Depending on the file type, this line-based check recognizes `//`, `#`, `--`, `/*`, leading `*` and `<!--` and cannot follow multi-line strings or tickets on another line. |
 | `debug-leftover` | Low | Added `debugger;` or `console.log(` in `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, or `.jsx` files outside tests and `bin/` |
@@ -220,9 +233,13 @@ The `destructive-sql` rule looks for `DROP TABLE`, `DROP DATABASE`, `DROP SCHEMA
 
 The `unsafe-html` rule reads JavaScript, TypeScript, Vue, Svelte and HTML files outside tests, docs and fixtures. It skips fixed strings and values that are one call to `DOMPurify.sanitize`, `sanitizeHtml`, `sanitizeHTML`, `xss` or `filterXSS`. It reads one line at a time: a value that was sanitized earlier or by another helper is still reported, and it cannot tell whether a sanitizer is configured safely. `insertAdjacentHTML` and other sinks can require manual review.
 
+The `mobile-config` rule reads `AndroidManifest.xml`, `*.gradle`, `*.gradle.kts` and `*Info*.plist` files outside tests, docs and fixtures. It skips debug source sets such as `src/debug/` and Gradle blocks named after a debug build type. In Gradle it looks for `debuggable true`, `isDebuggable = true` and a `usesCleartextTraffic` manifest placeholder set to `true`. A block that opens outside the visible diff cannot be recognized, so a setting for the debug build type can be reported there. Values held in variables or resources, network security config files and generated projects such as Expo `app.json` can require manual review.
+
 The `tls` rule skips documentation and test fixtures. Executable tests and examples are checked. The curl check recognizes flags on simple command lines, including clustered short flags. Shell expansions, multiline commands, and unfamiliar option syntax can require manual review.
 
 The `world-writable` rule reads simple command lines outside documentation and fixtures. It skips sticky modes such as `1777`. Modes held in variables and commands nested in `sh -c` can require manual review.
+
+The `kubernetes-privileged` rule reads added lines outside tests, documentation and fixtures in `.yaml` and `.yml` files under Kubernetes, Helm, manifest, kustomize, overlay, template, deployment or infrastructure paths, files named after workload kinds, and YAML files whose visible lines show a workload `apiVersion` and `kind`. Docker Compose files and Helm `values` files are skipped. It reads one line at a time: Helm expressions, anchors, aliases and keys inside block scalars can require manual review.
 
 For a newly added binary file, the `binary` rule suggests `.gitignore` or Git LFS. The size is only known from a binary patch (`git diff --binary`); the usual `Binary files … differ` line has none. A newly added text file larger than 1 MB is reported by `large-file` with the same advice.
 

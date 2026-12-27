@@ -416,6 +416,85 @@ function makesWorldWritable(text) {
   return false;
 }
 
+// Pod and container settings that grant more access than a workload needs.
+// Kept to literal YAML lines; Helm expressions, anchors and aliases are not resolved.
+const kubernetesEscalations = [
+  [
+    "high",
+    /^\s*(?:-\s+)?privileged\s*:\s*(?:true|True|TRUE)(?:\s+#.*)?\s*$/,
+    "A container runs in privileged mode",
+    "An added line sets privileged: true, which gives the container access to all host devices and kernel capabilities.",
+    "Remove privileged mode, or grant only the specific capabilities the workload needs.",
+  ],
+  [
+    "high",
+    /^\s*(?:-\s+)?hostNetwork\s*:\s*(?:true|True|TRUE)(?:\s+#.*)?\s*$/,
+    "A pod shares the host network namespace",
+    "An added line sets hostNetwork: true, so the pod uses the node's network interfaces and ports.",
+    "Remove hostNetwork and expose the workload through a Service or ingress instead.",
+  ],
+  [
+    "high",
+    /^\s*(?:-\s+)?hostPID\s*:\s*(?:true|True|TRUE)(?:\s+#.*)?\s*$/,
+    "A pod shares the host process namespace",
+    "An added line sets hostPID: true, so the pod can see and signal processes on the node.",
+    "Remove hostPID unless the workload has a reviewed reason to inspect node processes.",
+  ],
+  [
+    "medium",
+    /^\s*(?:-\s+)?allowPrivilegeEscalation\s*:\s*(?:true|True|TRUE)(?:\s+#.*)?\s*$/,
+    "A container allows privilege escalation",
+    "An added line sets allowPrivilegeEscalation: true, so a process can gain more privileges than its parent.",
+    "Set allowPrivilegeEscalation: false unless the container is reviewed and needs setuid or setgid binaries.",
+  ],
+  [
+    "medium",
+    /^\s*(?:-\s+)?runAsUser\s*:\s*0(?:\s+#.*)?\s*$/,
+    "A container runs as the root user",
+    "An added line sets runAsUser: 0, which runs the container process as root.",
+    "Run as a non-root numeric user, for example with runAsNonRoot: true and a non-zero runAsUser.",
+  ],
+];
+
+const kubernetesPath =
+  /(?:^|\/)(?:\.?k8s|\.?kube|kubernetes|manifests?|kustomize|helm|overlays?|templates?|deploy(?:ments?)?|infra)\//i;
+const kubernetesName =
+  /(?:^|\/)(?:[\w.-]*[-_.])?(?:deployment|statefulset|daemonset|replicaset|replicationcontroller|cronjob|deploymentconfig|rollout|pod)(?:[-_.][\w.-]*)?\.ya?ml$/i;
+const kubernetesExcluded = (path) =>
+  /^(?:docker-)?compose[^/]*\.ya?ml$/i.test(path.split("/").pop()) ||
+  /^values(?:[-_.][\w.-]*)?\.ya?ml$/i.test(path.split("/").pop());
+const kubernetesKind = /^kind\s*:\s*(?:Pod|Deployment|StatefulSet|DaemonSet|ReplicaSet|ReplicationController|CronJob|Job|DeploymentConfig|Rollout|PodTemplate)(?:\s+#.*)?\s*$/;
+
+// YAML manifests under the usual Kubernetes or Helm paths, files named after a
+// workload kind, and YAML files whose visible lines show a Kubernetes resource header.
+function kubernetesManifest(file) {
+  if (!/\.ya?ml$/i.test(file.path) || kubernetesExcluded(file.path)) return false;
+  if (kubernetesPath.test(file.path) || kubernetesName.test(file.path)) return true;
+  let apiVersion = false;
+  let kind = false;
+  for (const line of file.lines) {
+    if (line.kind === "remove") continue;
+    if (/^apiVersion\s*:/.test(line.text)) apiVersion = true;
+    else if (kubernetesKind.test(line.text)) kind = true;
+  }
+  return apiVersion && kind;
+}
+
+// Report one finding per file for the most severe added escalation.
+function kubernetesEscalation(file) {
+  let found = null;
+  for (const { kind, text, new: line } of file.lines) {
+    if (kind !== "add") continue;
+    for (const [severity, pattern, title, reason, action] of kubernetesEscalations) {
+      if (!pattern.test(text)) continue;
+      if (!found || severityRank[severity] > severityRank[found.severity])
+        found = { severity, line, title, reason, action };
+      break;
+    }
+  }
+  return found;
+}
+
 const taskMarker = /\b(?:TODO|FIXME|HACK)\b/i;
 const taskReference = /#\d+\b|\b[A-Z][A-Z0-9_]*-\d+\b/;
 
@@ -613,12 +692,134 @@ function writesUnsafeHtml(text, path) {
   return false;
 }
 
+const androidManifest = /(?:^|\/)AndroidManifest\.xml$/i;
+const gradleScript = /\.gradle(?:\.kts)?$/i;
+const infoPlist = /(?:^|\/)[^/]*Info[^/]*\.plist$/i;
+// These manifests and property lists are not part of a release build.
+const debugOnlyPath = /(?:^|\/)src\/(?:[^/]*debug|androidTest[^/]*)\/|debug[^/]*\.plist$/i;
+const mobileSettings = {
+  debuggable: ["high", "An Android build is marked debuggable",
+    "An added line sets debuggable to true. Anyone with the device can attach a debugger to the app and read its private data, and Google Play rejects debuggable releases.",
+    "Remove the setting. The debug build type is already debuggable, and release builds should not be."],
+  cleartext: ["medium", "An Android app allows cleartext traffic",
+    "An added line sets usesCleartextTraffic to true, so the app may send data over unencrypted HTTP to any host.",
+    "Use HTTPS. If one host needs HTTP, allow only that host in a network security config, or move the setting to the debug source set."],
+  arbitraryLoads: ["medium", "An iOS app turns off App Transport Security",
+    "NSAllowsArbitraryLoads is set to true, so the app may use insecure connections to any host. App Store review can ask for a justification.",
+    "Remove the key and use HTTPS. If one host needs an exception, list only that host under NSExceptionDomains."],
+};
+const manifestSettings = {
+  debuggable: /\bandroid:debuggable\s*=\s*(["'])true\1/,
+  cleartext: /\bandroid:usesCleartextTraffic\s*=\s*(["'])true\1/,
+};
+const gradleSettings = {
+  debuggable: /\b(?:debuggable|isDebuggable|setDebuggable)\b\s*(?:[=(]\s*)?true\b/,
+  // A manifest placeholder, written as a map entry, an index or a call.
+  cleartext: /\busesCleartextTraffic["']?\]?\s*(?:[:=,]|to\b)\s*["']?true\b/,
+};
+// An unclosed string runs to the end of the line, which keeps matching linear.
+const gradleTokens = /\/\/.*|\/\*.*?(?:\*\/|$)|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g;
+const plistTokens = /<key>([^<]*)<\/key>|<(true)\s*\/?>|<[^<>]*>|[^<\s]+/g;
+
+// Find the first added line of each mobile setting in the visible lines.
+function mobileConfig(file) {
+  const found = new Map();
+  const report = (setting, line) => { if (!found.has(setting)) found.set(setting, line); };
+  const gradle = gradleScript.test(file.path);
+  const manifest = androidManifest.test(file.path);
+  if (!gradle && !manifest && !infoPlist.test(file.path)) return found;
+  const [open, close] = gradle ? ["/*", "*/"] : ["<!--", "-->"];
+  let comment = false;
+  let blocks = [];
+  let key = null;
+  for (const { kind, text, new: number } of file.lines) {
+    if (kind === "remove") continue;
+    if (kind === "hunk") {
+      comment = false;
+      blocks = [];
+      key = null;
+      continue;
+    }
+    const added = kind === "add" ? number : null;
+    let code = text;
+    if (comment) {
+      const end = code.indexOf(close);
+      if (end < 0) continue;
+      code = code.slice(end + close.length);
+      comment = false;
+    }
+    if (gradle) {
+      code = code.replace(gradleTokens, (token) => {
+        if (!token.startsWith("/")) return token.replace(/[{};]/g, " ");
+        if (token.startsWith(open) && (token.length < 4 || !token.endsWith(close))) comment = true;
+        return " ";
+      });
+      // Each part is a statement, or the name of the block that "{" opens.
+      let debug = blocks.at(-1) ?? false;
+      for (const [, part, end] of code.matchAll(/([^{};]*)([{};]|$)/g)) {
+        const debugBlock = end === "{" &&
+          /^\s*(?:\w*debug|(?:getByName|named|maybeCreate|create)\s*\(\s*["']\w*debug["']\s*\))\s*$/i.test(part);
+        const inDebug = debug || debugBlock;
+        const debugAssignment = /^\s*buildTypes\s*\.\s*\w*debug\s*\./i.test(part);
+        if (added != null && !inDebug && !debugAssignment) {
+          for (const [setting, pattern] of Object.entries(gradleSettings))
+            if (pattern.test(part)) report(setting, added);
+        }
+        if (end === "{") blocks.push(inDebug);
+        else if (end === "}") blocks.pop();
+        debug = blocks.at(-1) ?? false;
+      }
+      continue;
+    }
+    code = code.replace(/<!--.*?(?:-->|$)/g, (token) => {
+      if (token.length < 7 || !token.endsWith(close)) comment = true;
+      return " ";
+    });
+    if (manifest) {
+      if (added != null) {
+        for (const [setting, pattern] of Object.entries(manifestSettings))
+          if (pattern.test(code)) report(setting, added);
+      }
+      continue;
+    }
+    // The value usually follows its key on the next line, and either can be new.
+    for (const [, name, value] of code.matchAll(plistTokens)) {
+      if (value && key && (added ?? key.added) != null) report("arbitraryLoads", added ?? key.added);
+      key = name?.trim() === "NSAllowsArbitraryLoads" ? { added } : null;
+    }
+  }
+  return found;
+}
+
 function bareSuppression(text, path) {
   if (/\.(?:py|pyi)$/i.test(path))
     return /#\s*(?:noqa|type:\s*ignore)\s*$/i.test(text);
   if (/\.(?:[cm]?[jt]sx?|vue|svelte)$/i.test(path))
     return /(?:\/\/|\/\*)\s*(?:@ts-ignore|@ts-nocheck|eslint-disable(?:-next-line|-line)?)\s*(?:\*\/\s*)?$/.test(text);
   return false;
+}
+
+// Only same-line comments in a supported syntax can opt out of an enabled rule.
+const inlineHashTokens = /(?:^|\s)#.*|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g;
+const inlineHtmlTokens = /<!--.*?-->|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g;
+
+function inlineIgnoreRules(text, path, allowed) {
+  if (!text.includes("patchscope-ignore")) return [];
+  const syntax = todoSyntax(path);
+  const tokens = syntax === "c" ? sqlTokens.c : syntax === "hash" ? inlineHashTokens :
+    /\.(?:html?|md|markdown|mdx)$/i.test(path) ? inlineHtmlTokens : null;
+  if (!tokens) return [];
+  const rules = new Set();
+  for (const [token] of text.matchAll(tokens)) {
+    if (/^["'`]/.test(token)) continue;
+    if (token.startsWith("/*") && !token.endsWith("*/")) continue;
+    const comment = token.trimStart().replace(/^(?:\/\/|\/\*|#|<!--)\s*|\s*(?:\*\/|-->)$/g, "");
+    const directive = /^patchscope-ignore\s+([a-z0-9,-]+(?:\s+[a-z0-9,-]+)*)\s+--\s+(\S.{0,499})$/u.exec(comment.trim());
+    if (!directive) continue;
+    const ids = directive[1].split(/[\s,]+/);
+    if (ids.every((id) => allowed.has(id))) for (const rule of ids) rules.add(rule);
+  }
+  return [...rules];
 }
 
 const documentationOrFixturePath = (path) =>
@@ -874,6 +1075,12 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       if (corsFinding)
         emit("permissive-cors", corsFinding.severity, file, corsFinding.line, corsFinding.title, corsFinding.reason, corsFinding.action);
     }
+    if (nonTestSource && !debugOnlyPath.test(file.path)) {
+      for (const [setting, line] of mobileConfig(file)) {
+        const [severity, title, reason, action] = mobileSettings[setting];
+        emit("mobile-config", severity, file, line, title, reason, action);
+      }
+    }
     const jsDynamicCode = dynamicCodePath(file.path);
     const sqlSource = nonTestSource && config.rules["sql-injection"] !== "off" && sqlConcatPath(file.path);
     const sqlStatements = sqlFile(file.path) ? readSqlFile(file) : null;
@@ -883,6 +1090,11 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
     const seen = new Set();
+    if (nonTestSource && kubernetesManifest(file)) {
+      const escalation = kubernetesEscalation(file);
+      if (escalation)
+        emit("kubernetes-privileged", escalation.severity, file, escalation.line, escalation.title, escalation.reason, escalation.action);
+    }
     for (const line of additions) {
       const text = line.text;
       const addOnce = (rule, severity, title, reason, action) => {
@@ -969,7 +1181,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Add a WHERE clause, or confirm that every row is meant and that a backup and a recovery plan exist.",
         );
       if (
-        isTest(file.path) && /\b(?:it|test|describe|suite|specify|context)\s*\.\s*(?:skip|only|skipIf|skipUnless)\b|@pytest\.mark\.skip(?:if)?\b|\b(?:pytest\.skip|t\.Skip(?:f|Now)?|(?:xit|xtest|xdescribe))\s*\(/.test(
+        isTest(file.path) && !/^\s*(?:\/\/|#|\*)/.test(text) && /\b(?:it|test|describe|suite|specify|context)\s*\.\s*(?:skip|only|skipIf|skipUnless)\b|@pytest\.mark\.skip(?:if)?\b|\b(?:pytest\.skip|t\.Skip(?:f|Now)?|(?:xit|xtest|xdescribe|fit|ftest|fdescribe))\s*\(/.test(
           text,
         )
       )
@@ -1029,6 +1241,43 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Remove it, or keep it only if the output or breakpoint is intentional.",
         );
     }
+    if (isTest(file.path) && file.status !== "deleted" && !seen.has("test-scope")) {
+      const assertionCall = /^\s*(?:assert\b)|\b(?:expect|assert(?:\.\w+)?|self\.assert\w*|pytest\.raises|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)|require\.\w+)\s*\(/;
+      const isAssertionLine = (line) => !/^\s*(?:\/\/|#|\*)/.test(line.text) && assertionCall.test(line.text);
+      let removedAssertion = null;
+      let addedAssertion = false;
+      const flushHunk = () => {
+        if (removedAssertion && !addedAssertion) {
+          emit(
+            "test-scope",
+            "medium",
+            file,
+            null,
+            "Test assertions were removed without replacement",
+            "A diff hunk in a test file deletes one or more assertion calls without adding a replacement assertion.",
+            "Confirm the removed assertions are intentionally retired or covered elsewhere, and restore any accidentally dropped checks.",
+          );
+          return true;
+        }
+        removedAssertion = null;
+        addedAssertion = false;
+        return false;
+      };
+      let emitted = false;
+      for (const entry of file.lines) {
+        if (entry.kind === "hunk") {
+          if (flushHunk()) {
+            emitted = true;
+            break;
+          }
+        } else if (entry.kind === "remove" && !removedAssertion && isAssertionLine(entry)) {
+          removedAssertion = entry;
+        } else if (entry.kind === "add" && isAssertionLine(entry)) {
+          addedAssertion = true;
+        }
+      }
+      if (!emitted) flushHunk();
+    }
   }
   for (const { file, manifestOnly } of dependencyMismatches(parsed.files)) {
     emit(
@@ -1064,12 +1313,29 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       "Source code changed, but this patch contains no changed test files. Existing tests may already cover it.",
       "Run the relevant suite and add a regression test when behavior changes.",
     );
+  const inlineIgnores = new Map();
+  const inlinePolicy = new Set(config.inlineSuppressions);
+  for (const file of inlinePolicy.size ? parsed.files : []) {
+    let lines = null;
+    for (const line of file.lines) {
+      if (line.kind !== "add") continue;
+      const rules = inlineIgnoreRules(line.text, file.path, inlinePolicy);
+      if (rules.length) (lines ??= new Map()).set(line.new, rules);
+    }
+    if (lines) inlineIgnores.set(file.path, lines);
+  }
   const { active: configured, suppressed } = configureFindings(findings, config);
   const active = configured.filter((finding) => {
     const destination = finding.rule === "deleted-tests" && movedTests.get(finding.path);
-    if (!destination) return true;
-    suppressed.push({ ...finding, justification: `Complete deleted test content reappears unchanged in added test file ${destination}. Verify test discovery and imports after the move.` });
-    return false;
+    if (destination) {
+      suppressed.push({ ...finding, justification: `Complete deleted test content reappears unchanged in added test file ${destination}. Verify test discovery and imports after the move.` });
+      return false;
+    }
+    if (finding.line !== null && inlineIgnores.get(finding.path)?.get(finding.line)?.includes(finding.rule)) {
+      suppressed.push({ ...finding, justification: "Suppressed by an inline patchscope-ignore directive." });
+      return false;
+    }
+    return true;
   });
   active.sort(
     (a, b) =>

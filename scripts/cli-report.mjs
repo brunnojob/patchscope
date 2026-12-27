@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { createInterface } from "node:readline";
+import { severityRank } from "../src/change-risk.js";
 
 const colors = { critical: 35, high: 31, medium: 33, low: 36, clear: 32 };
 const displayLimit = 12;
@@ -55,6 +56,36 @@ export function renderTerminal(report, { color, full, quiet = false }) {
       lines.push(`  … ${findings.length - displayLimit} more findings (see --interactive, --json or --markdown)`);
   }
   if (summary.suppressed) lines.push("", `${summary.suppressed} suppressed findings (see --json or --markdown)`);
+  return lines.join("\n");
+}
+
+export function renderSummary(report, { color }) {
+  const { summary, findings, files } = report;
+  const countsByPath = new Map();
+  for (const { path } of findings) countsByPath.set(path, (countsByPath.get(path) ?? 0) + 1);
+  const topFiles = [...files]
+    .sort((a, b) =>
+      severityRank[b.level] - severityRank[a.level] ||
+      (countsByPath.get(b.path) ?? 0) - (countsByPath.get(a.path) ?? 0) ||
+      (b.additions + b.deletions) - (a.additions + a.deletions) ||
+      (a.path < b.path ? -1 : Number(a.path > b.path))
+    )
+    .slice(0, 3);
+
+  const { critical, high, medium, low } = summary.counts;
+  const lines = [
+    `PatchScope ${badge(summary.level, color)}  ${summary.files} files  +${summary.additions} / -${summary.deletions}  ${summary.findings} findings`,
+    `Severity   Critical: ${critical}  |  High: ${high}  |  Medium: ${medium}  |  Low: ${low}`,
+  ];
+  if (summary.suppressed) lines.push(`${summary.suppressed} suppressed findings (see --json or --markdown)`);
+  for (const warning of report.warnings) lines.push(`Warning: ${terminalText(warning)}`);
+  if (!files.length) return lines.concat("No changes to review.").join("\n");
+  lines.push("Top 3 riskiest files:");
+  for (const [index, file] of topFiles.entries()) {
+    lines.push(
+      `  ${index + 1}. ${badge(file.level, color)} ${terminalText(file.path)}  (${countsByPath.get(file.path) ?? 0} findings, +${file.additions} / -${file.deletions})`
+    );
+  }
   return lines.join("\n");
 }
 

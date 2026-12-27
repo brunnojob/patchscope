@@ -9,7 +9,7 @@ export const ruleIds: readonly [
   "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema",
   "workflow-secret", "ci-check-removed", "critical-route", "unpinned-action",
   "dockerfile-root-user", "dockerfile-latest-tag", "localhost-config", "world-writable", "debug-leftover", "untracked-todo",
-  "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html",
+  "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html", "mobile-config", "kubernetes-privileged",
 ];
 export type RuleId = typeof ruleIds[number];
 
@@ -18,6 +18,7 @@ export interface Config {
   rules?: Partial<Record<RuleId, Severity | "info" | "off">>;
   criticalPaths?: string[];
   criticalRoutes?: string[];
+  inlineSuppressions?: RuleId[];
   suppressions?: { rule: RuleId; path: string; line?: number; reason: string }[];
 }
 

@@ -11,7 +11,7 @@ import { gitRoot, selectInput } from "./cli-input.mjs";
 import { initialize } from "./init.mjs";
 import { copyText } from "./cli-clipboard.mjs";
 import { installHook, uninstallHook } from "./cli-hook.mjs";
-import { inspectFindings, renderTerminal, terminalText } from "./cli-report.mjs";
+import { inspectFindings, renderSummary, renderTerminal, terminalText } from "./cli-report.mjs";
 import { watchRepository } from "./cli-watch.mjs";
 
 const usage = `Usage: patchscope [scan] [revision|range|directory|patch.diff|-] [options]
@@ -37,6 +37,7 @@ Pass - to read a unified diff from stdin.
   --interactive            Inspect finding details in a terminal
   --ci                     Disable color and prompts
   -q, --quiet              Print findings without terminal summary output
+  --summary-only           Print a compact terminal summary table
   --fail-on LEVEL          Exit 2 for findings at or above critical, high, medium, or low
   --exclude GLOB           Skip matching repository paths before analysis (repeatable)
   --config PATH            Override the repository root's .patchscoperc.json
@@ -65,6 +66,7 @@ const optionTypes = {
   interactive: { type: "boolean" },
   ci: { type: "boolean" },
   quiet: { type: "boolean", short: "q" },
+  "summary-only": { type: "boolean" },
   "fail-on": { type: "string" },
   exclude: { type: "string", multiple: true },
   config: { type: "string" },
@@ -116,6 +118,8 @@ function parseOptions() {
     throw new Error("Format must be table, markdown, json, sarif or github.");
   if (values.quiet && values.format && !["table", "github"].includes(values.format))
     throw new Error("--quiet is only supported with table or github output.");
+  if (values["summary-only"] && (values.quiet || values.interactive || (values.format && values.format !== "table")))
+    throw new Error("--summary-only requires table output without --quiet or --interactive.");
   if (values["fail-on"] && !["critical", "high", "medium", "low", "info"].includes(values["fail-on"]))
     throw new Error("Severity must be critical, high, medium or low.");
   if (values.interactive && (values.ci || values.quiet || (values.format && values.format !== "table")))
@@ -141,13 +145,13 @@ async function scan(options, input) {
   if (options.exclude && !posix.matchesGlob)
     throw new Error("--exclude requires Node.js 22.5 or later.");
   const settings = { allowEmpty: input.kind !== "patch", exclude: options.exclude, matchesGlob: posix.matchesGlob };
-  const format = options.format ?? (input.kind === "patch" && !options.interactive && !options.quiet ? "markdown" : "table");
+  const format = options.format ?? (input.kind === "patch" && !options.interactive && !options.quiet && !options["summary-only"] ? "markdown" : "table");
   const report = options.cache
     ? await (await import("./cli-cache.mjs")).analyzeCached(patch, config, settings, packageVersion())
     : analyzeDiff(patch, config, settings);
   const color = !options.ci && !process.env.NO_COLOR && process.stdout.isTTY && process.env.TERM !== "dumb";
   let output;
-  if (format === "table") output = renderTerminal(report, { color, full: options.ci || options.interactive, quiet: options.quiet });
+  if (format === "table") output = options["summary-only"] ? renderSummary(report, { color }) : renderTerminal(report, { color, full: options.ci || options.interactive, quiet: options.quiet });
   else if (format === "github") output = toGitHubAnnotations(report);
   else if (format === "markdown") output = toMarkdown(report);
   else output = JSON.stringify(format === "sarif" ? toSarif(report) : report, null, 2);
