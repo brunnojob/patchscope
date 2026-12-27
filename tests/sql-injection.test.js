@@ -24,6 +24,7 @@ test("interpolated templates that build SQL are flagged", () => {
     "const build = (id) => `SELECT * FROM users WHERE id = ${id}`;",
     "const q = `SELECT * FROM users WHERE id = ${id}",
     "const q = `SELECT * FROM users WHERE a = $1 AND b = ${b}`;",
+    "const q = `SELECT * FROM users WHERE id IN (${request.placeholders})`;",
   ]) {
     const findings = flagged(line);
     assert.equal(findings.length, 1, line);

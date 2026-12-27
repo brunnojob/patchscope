@@ -4,6 +4,7 @@
 
 - Point out newly added binary files and added files larger than 1 MB, and suggest `.gitignore` or Git LFS (#87).
 - Group the findings of the Markdown report by severity, with a count for each (#89).
+- Added a configurable `sql-injection` review prompt for same-line SQL interpolation and concatenation (#85).
 
 ## 2.4.0
 

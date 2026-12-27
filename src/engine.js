@@ -39,6 +39,9 @@ function gitPath(header) {
   const names = header.match(/"(?:\\.|[^"\\])*"|\S+/g) || [];
   return pathName(names[1] || names[0] || "untitled");
 }
+const binarySizes = new WeakMap();
+const withoutNewline = new WeakSet();
+
 export function parseDiff(input) {
   if (typeof input !== "string")
     throw new Error("Paste a unified Git diff or open a .diff / .patch file.");
@@ -54,7 +57,6 @@ export function parseDiff(input) {
     throw new Error("This patch exceeds the 60,000-line limit.");
   if (lines.some((line) => line.length > 65_536)) throw new Error("Patch line exceeds 65,536 characters.");
   const files = [];
-  const binarySizes = new Map();
   let current = null,
     hunk = false,
     incomplete = false,
@@ -101,6 +103,11 @@ export function parseDiff(input) {
       continue;
     }
     if (!current) continue;
+    if (line.startsWith("\\ No newline")) {
+      const preceding = current.lines.at(-1);
+      if (preceding?.kind === "add") withoutNewline.add(preceding);
+      continue;
+    }
     const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (header) {
       if (hunk) incomplete = true;
@@ -148,8 +155,7 @@ export function parseDiff(input) {
           old: oldLine++,
           new: newLine++,
         });
-      } else if (line.startsWith("\\ No newline")) continue;
-      else {
+      } else {
         incomplete = true;
         hunk = false;
       }
@@ -174,7 +180,7 @@ export function parseDiff(input) {
     // The first block of a binary patch gives the size of the new content.
     if (line === "GIT binary patch") {
       const size = /^literal (\d+)$/.exec(lines[index + 1] ?? "");
-      if (size) binarySizes.set(current, Number(size[1]));
+      if (size && Number.isSafeInteger(Number(size[1]))) binarySizes.set(current, Number(size[1]));
     }
   }
   if (!files.length)
@@ -188,7 +194,6 @@ export function parseDiff(input) {
   );
   return {
     files,
-    binarySizes,
     incomplete: incomplete || hunk,
     warnings: [
       ...(unsupported.length ? ["Some file sections contain no supported hunks. Their content could not be inspected."] : []),
@@ -406,7 +411,7 @@ const queryCall = /\b(?:query|execute|executemany|raw|prepare|\$(?:query|execute
 const templateTag = /(?:[\w$)\]]|[^=]>)\s*$/;
 const templateKeyword = /(?<![\w$.])(?:return|await|yield|case|default|throw)\s*$/;
 // Numbers, CONSTANT_CASE names and generated placeholder lists carry no input.
-const fixedSqlPart = /^[\s()]*(?:[\d.]+|(?:[\w$]+\.)*[A-Z][A-Z\d_]+)?[\s()]*$|(["'`])\?\1|\bplaceholders?\b/;
+const fixedSqlPart = /^[\s()]*$|^[\s()]*(?:[\d.]+|(?:[\w$]+\.)*[A-Z][A-Z\d_]+|placeholders?)[\s()]*$|^\s*\w+\.map\(\(\)\s*=>\s*(["'])\?\1\)\.join\((["']),\2\)\s*$/;
 
 // Follow each string and the values joined to it on one line. Tagged templates
 // are skipped because tags such as sql`...` normally bind values as parameters.
@@ -633,7 +638,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         "A configured critical HTTP route changed", "An added or removed route declaration matches criticalRoutes.",
         "Verify behavior with the route owner and exercise affected clients before merging.");
     const addedBytes = file.status !== "added" ? 0
-      : parsed.binarySizes.get(file) ?? additions.reduce((size, { text }) => size + encoder.encode(text).length + 1, 0);
+      : binarySizes.get(file) ?? additions.reduce((size, line) =>
+        size + encoder.encode(line.text).length + Number(!withoutNewline.has(line)), 0);
     const oversized = addedBytes > assetLimit;
     if (file.binary && file.status === "added")
       emit(
@@ -683,7 +689,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         file,
         null,
         "A file larger than 1 MB was added",
-        "The added file stays in the Git history, so every clone downloads it.",
+        "The added file increases the size of Git history.",
         "Confirm that it belongs in the repository. Add generated files to .gitignore, or track a large asset with Git LFS.",
       );
     else if (file.additions + file.deletions >= 400)
@@ -710,7 +716,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         emit("permissive-cors", corsFinding.severity, file, corsFinding.line, corsFinding.title, corsFinding.reason, corsFinding.action);
     }
     const jsDynamicCode = dynamicCodePath(file.path);
-    const sqlSource = nonTestSource && sqlConcatPath(file.path);
+    const sqlSource = nonTestSource && config.rules["sql-injection"] !== "off" && sqlConcatPath(file.path);
     const chmodRelevant = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
@@ -963,7 +969,12 @@ export function toMarkdown(report, { maxLength = Infinity } = {}) {
     "",
   ];
   // Each severity starts with its own heading, in the section of its first finding.
-  const details = Object.entries(Object.groupBy(report.findings, (f) => f.severity)).flatMap(([severity, group]) =>
+  const groups = new Map();
+  for (const finding of report.findings) {
+    if (!groups.has(finding.severity)) groups.set(finding.severity, []);
+    groups.get(finding.severity).push(finding);
+  }
+  const details = [...groups].flatMap(([severity, group]) =>
     group.map((f, index) => [
       ...(index ? [] : [`## ${severity.toUpperCase()} (${group.length})`, ""]),
       `### ${markdownText(f.title)}`,

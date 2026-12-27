@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { analyzeDiff, toMarkdown } from "../src/engine.js";
+import { analyzeDiff, parseDiff, toMarkdown } from "../src/engine.js";
 
 const header = (path, ...mode) => [`diff --git a/${path} b/${path}`, ...mode, "index 0000000..1111111"];
 const added = (path, ...rest) => [...header(path, "new file mode 100644"), ...rest].join("\n");
@@ -59,9 +59,18 @@ test("an added text file above 1 MB is a large file, measured in bytes", () => {
   assert.deepEqual(find(oversized, "binary"), []);
 
   assert.deepEqual(find(textFile("data/small.json", Array(20).fill("e".repeat(25_000))), "large-file"), []);
+  const atLimit = textFile("data/limit.txt", [...Array(19).fill("x".repeat(49_999)), "x".repeat(50_000)]);
+  assert.deepEqual(find(atLimit + "\n\\ No newline at end of file", "large-file"), []);
+  assert.equal(find(atLimit, "large-file").length, 1);
   assert.equal(find(textFile("src/long.js", Array(400).fill("a();")), "large-file")[0].title, "Large change in one file");
   const changed = oversized.replace("new file mode 100644\n", "").replace("--- /dev/null", "--- a/data/dump.json");
   assert.deepEqual(find(changed, "large-file"), []);
+});
+
+test("binary size tracking stays internal to the public diff parser", () => {
+  const parsed = parseDiff(added("big.bin", ...literal(1_200_000)));
+  assert.deepEqual(Object.keys(parsed).sort(), ["files", "incomplete", "warnings"]);
+  assert.equal(parsed.files[0].binary, true);
 });
 
 test("the sizes come from a real git diff --binary", async (t) => {
