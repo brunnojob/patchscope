@@ -613,6 +613,102 @@ function writesUnsafeHtml(text, path) {
   return false;
 }
 
+const androidManifest = /(?:^|\/)AndroidManifest\.xml$/i;
+const gradleScript = /\.gradle(?:\.kts)?$/i;
+const infoPlist = /(?:^|\/)[^/]*Info[^/]*\.plist$/i;
+// These manifests and property lists are not part of a release build.
+const debugOnlyPath = /(?:^|\/)src\/(?:[^/]*debug|androidTest[^/]*)\/|debug[^/]*\.plist$/i;
+const mobileSettings = {
+  debuggable: ["high", "An Android build is marked debuggable",
+    "An added line sets debuggable to true. Anyone with the device can attach a debugger to the app and read its private data, and Google Play rejects debuggable releases.",
+    "Remove the setting. The debug build type is already debuggable, and release builds should not be."],
+  cleartext: ["medium", "An Android app allows cleartext traffic",
+    "An added line sets usesCleartextTraffic to true, so the app may send data over unencrypted HTTP to any host.",
+    "Use HTTPS. If one host needs HTTP, allow only that host in a network security config, or move the setting to the debug source set."],
+  arbitraryLoads: ["medium", "An iOS app turns off App Transport Security",
+    "NSAllowsArbitraryLoads is set to true, so the app may use insecure connections to any host. App Store review can ask for a justification.",
+    "Remove the key and use HTTPS. If one host needs an exception, list only that host under NSExceptionDomains."],
+};
+const manifestSettings = {
+  debuggable: /\bandroid:debuggable\s*=\s*(["'])true\1/,
+  cleartext: /\bandroid:usesCleartextTraffic\s*=\s*(["'])true\1/,
+};
+const gradleSettings = {
+  debuggable: /\b(?:debuggable|isDebuggable|setDebuggable)\b\s*(?:[=(]\s*)?true\b/,
+  // A manifest placeholder, written as a map entry, an index or a call.
+  cleartext: /\busesCleartextTraffic["']?\]?\s*(?:[:=,]|to\b)\s*["']?true\b/,
+};
+// An unclosed string runs to the end of the line, which keeps matching linear.
+const gradleTokens = /\/\/.*|\/\*.*?(?:\*\/|$)|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g;
+const plistTokens = /<key>([^<]*)<\/key>|<(true)\s*\/?>|<[^<>]*>|[^<\s]+/g;
+
+// Find the first added line of each mobile setting in the visible lines.
+function mobileConfig(file) {
+  const found = new Map();
+  const report = (setting, line) => { if (!found.has(setting)) found.set(setting, line); };
+  const gradle = gradleScript.test(file.path);
+  const manifest = androidManifest.test(file.path);
+  if (!gradle && !manifest && !infoPlist.test(file.path)) return found;
+  const [open, close] = gradle ? ["/*", "*/"] : ["<!--", "-->"];
+  let comment = false;
+  let blocks = [];
+  let key = null;
+  for (const { kind, text, new: number } of file.lines) {
+    if (kind === "remove") continue;
+    if (kind === "hunk") {
+      comment = false;
+      blocks = [];
+      key = null;
+      continue;
+    }
+    const added = kind === "add" ? number : null;
+    let code = text;
+    if (comment) {
+      const end = code.indexOf(close);
+      if (end < 0) continue;
+      code = code.slice(end + close.length);
+      comment = false;
+    }
+    if (gradle) {
+      code = code.replace(gradleTokens, (token) => {
+        if (!token.startsWith("/")) return token.replace(/[{};]/g, " ");
+        if (token.startsWith(open) && (token.length < 4 || !token.endsWith(close))) comment = true;
+        return " ";
+      });
+      // Each part is a statement, or the name of the block that "{" opens.
+      let debug = blocks.at(-1) ?? false;
+      for (const [, part, end] of code.matchAll(/([^{};]*)([{};]|$)/g)) {
+        const inDebug = debug || /debug\b/i.test(part);
+        if (added != null && !inDebug) {
+          for (const [setting, pattern] of Object.entries(gradleSettings))
+            if (pattern.test(part)) report(setting, added);
+        }
+        if (end === "{") blocks.push(inDebug);
+        else if (end === "}") blocks.pop();
+        debug = blocks.at(-1) ?? false;
+      }
+      continue;
+    }
+    code = code.replace(/<!--.*?(?:-->|$)/g, (token) => {
+      if (token.length < 7 || !token.endsWith(close)) comment = true;
+      return " ";
+    });
+    if (manifest) {
+      if (added != null) {
+        for (const [setting, pattern] of Object.entries(manifestSettings))
+          if (pattern.test(code)) report(setting, added);
+      }
+      continue;
+    }
+    // The value usually follows its key on the next line, and either can be new.
+    for (const [, name, value] of code.matchAll(plistTokens)) {
+      if (value && key && (added ?? key.added) != null) report("arbitraryLoads", added ?? key.added);
+      key = name?.trim() === "NSAllowsArbitraryLoads" ? { added } : null;
+    }
+  }
+  return found;
+}
+
 function bareSuppression(text, path) {
   if (/\.(?:py|pyi)$/i.test(path))
     return /#\s*(?:noqa|type:\s*ignore)\s*$/i.test(text);
@@ -873,6 +969,12 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       const corsFinding = permissiveCors(file);
       if (corsFinding)
         emit("permissive-cors", corsFinding.severity, file, corsFinding.line, corsFinding.title, corsFinding.reason, corsFinding.action);
+    }
+    if (nonTestSource && !debugOnlyPath.test(file.path)) {
+      for (const [setting, line] of mobileConfig(file)) {
+        const [severity, title, reason, action] = mobileSettings[setting];
+        emit("mobile-config", severity, file, line, title, reason, action);
+      }
     }
     const jsDynamicCode = dynamicCodePath(file.path);
     const sqlSource = nonTestSource && config.rules["sql-injection"] !== "off" && sqlConcatPath(file.path);

@@ -65,7 +65,8 @@
         "linter-suppression": { "$ref": "#/$defs/severity" },
         "permissive-cors": { "$ref": "#/$defs/severity" },
         "sql-injection": { "$ref": "#/$defs/severity" },
-        "unsafe-html": { "$ref": "#/$defs/severity" }
+        "unsafe-html": { "$ref": "#/$defs/severity" },
+        "mobile-config": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -141,7 +142,8 @@
         "linter-suppression",
         "permissive-cors",
         "sql-injection",
-        "unsafe-html"
+        "unsafe-html",
+        "mobile-config"
       ]
     },
     "relativePath": {

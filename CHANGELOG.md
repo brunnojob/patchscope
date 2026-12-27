@@ -7,6 +7,7 @@
 - Group the findings of the Markdown report by severity, with a count for each (#89).
 - Added a configurable `sql-injection` review prompt for same-line SQL interpolation and concatenation (#85).
 - Added a configurable `unsafe-html` review prompt for raw HTML sinks such as `dangerouslySetInnerHTML`, `v-html`, `{@html}` and `innerHTML` (#110).
+- Added a configurable `mobile-config` review prompt for debuggable Android builds, cleartext traffic and `NSAllowsArbitraryLoads` (#111).
 
 ## 2.4.0
 
