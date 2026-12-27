@@ -213,7 +213,7 @@ The `tls` rule skips documentation and test fixtures. Executable tests and examp
 
 The `world-writable` rule reads simple command lines outside documentation and fixtures. It skips sticky modes such as `1777`. Modes held in variables and commands nested in `sh -c` can require manual review.
 
-The `permissive-cors` rule skips tests, documentation, and fixtures. It inspects added lines and nearby hunk lines (within 8 lines) to catch multi-line configurations that combine a wildcard or reflected origin with credentials. Dynamically computed origins and policies spread across distant files can require manual review.
+The `permissive-cors` rule skips tests, documentation, and fixtures. It pairs origins with credentials within the same visible configuration block and eight lines of diff context. Dynamically computed origins and policies split across hunks can require manual review.
 
 ## Development
 

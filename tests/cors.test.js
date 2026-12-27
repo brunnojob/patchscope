@@ -40,6 +40,7 @@ test("permissive CORS paired with credentials is escalated to high severity", ()
     ["server/app.js", ["app.use(cors({ credentials: true, origin: true }));"]],
     ["server/app.js", ["app.use(cors({ origin: '*', credentials: true }));"]],
     ["server/main.py", ['app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)']],
+    ["server/app.js", ["app.use(cors({ /* policy note */ origin: '*', credentials: true }));"]],
   ];
   for (const [path, lines] of inlineCases) {
     const findings = corsFindings(path, lines);
@@ -80,6 +81,9 @@ test("permissive CORS paired with credentials is escalated to high severity", ()
       ],
       4,
     ],
+    ["server/main.go", ["policy := cors.Options{", '  AllowedOrigins: []string{"*"},', "  AllowCredentials: true,", "}"], 3],
+    ["config/headers.json", ["{", '  "Access-Control-Allow-Origin": "*",', '  "Access-Control-Allow-Credentials": "true"', "}"], 3],
+    ["server/api.js", ["res.setHeader('Access-Control-Allow-Origin', '*');", "res.setHeader('Access-Control-Allow-Credentials', 'true');"], 2],
   ];
   for (const [path, lines, expectedLine] of multilineCases) {
     const findings = corsFindings(path, lines);
@@ -118,6 +122,7 @@ test("explicit allowlists, comments, non-credential origin: true, and distant li
     "# Access-Control-Allow-Origin: *",
     "/* cors({ origin: true, credentials: true }) */",
     "const origin = 'https://app.example.com'; // not origin: '*'",
+    'const message = "The sample uses origin: true and credentials: true";',
   ];
   assert.deepEqual(corsFindings("server/app.js", safeLines), []);
 
@@ -127,6 +132,45 @@ test("explicit allowlists, comments, non-credential origin: true, and distant li
     "const b = { credentials: true };",
   ];
   assert.deepEqual(corsFindings("server/app.js", distant), []);
+});
+
+test("nearby settings in different policy blocks are not paired", () => {
+  assert.deepEqual(corsFindings("server/app.js", [
+    "app.use(cors({",
+    "  origin: true,",
+    "  credentials: false,",
+    "}));",
+    "app.use(cors({",
+    "  origin: 'https://app.example.com',",
+    "  credentials: true,",
+    "}));",
+  ]), []);
+  assert.deepEqual(corsFindings("config/cors.yaml", [
+    "first:",
+    "  origin: true",
+    "second:",
+    "  credentials: true",
+  ]), []);
+  assert.equal(corsFindings("server/api.js", [
+    "first.setHeader('Access-Control-Allow-Origin', '*');",
+    "second.setHeader('Access-Control-Allow-Credentials', 'true');",
+  ])[0].severity, "medium");
+});
+
+test("closed comments resume scanning and open block comments remain ignored", () => {
+  assert.deepEqual(corsFindings("server/app.js", [
+    "/* example policy",
+    "  origin: true,",
+    "  credentials: true,",
+    "*/",
+  ]), []);
+  assert.equal(corsFindings("server/app.js", [
+    "/* policy note */ app.use(cors({ origin: '*', credentials: true }));",
+  ])[0].severity, "high");
+  assert.deepEqual(corsFindings("nginx/default.conf", [
+    "add_header Access-Control-Allow-Origin           https://trusted.example;",
+    "add_header Access-Control-Allow-Credentials     false;",
+  ]), []);
 });
 
 test("tests, markdown docs, fixtures, and removed lines are skipped", () => {

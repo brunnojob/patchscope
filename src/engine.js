@@ -376,84 +376,107 @@ const documentationOrFixturePath = (path) =>
   /\.(?:md|mdx|markdown|rst|adoc)$/i.test(path) ||
   /(^|\/)(?:__fixtures__|fixtures?|testdata|test-data|test_data)(\/|$)/i.test(path);
 
-const corsWildcardHeader = /\bAccess-Control-Allow-Origin\b["']?\s*(?:[:=,]|\s+)\s*["']?\*(?=["']?(?:\s|;|$|\)|\}|,|\]))/i;
-const corsWildcardOption = /(?:^|[\s{,(])(?:["']?(?:allow(?:ed)?_?)?origins?["']?|CORS_ALLOW(?:ED)?_ORIGINS?)\s*[:=]\s*(?:\[\s*|\[\]string\{\s*)?["']\*["'](?:\s*[\]}])?/i;
-const corsReflectiveOrigin = /(?:^|[\s{,(])["']?origin["']?\s*[:=]\s*true\b/i;
-const corsCredentials = /(?:^|[\s{,(])(?:["']?(?:allow(?:ed)?_?)?credentials["']?|Access-Control-Allow-Credentials)\s*(?:[:=,]|\s+)\s*["']?true\b/i;
+const corsHeaderSeparator = String.raw`(?:\s*[:=,]\s*|\s+)`;
+const corsWildcardHeader = new RegExp(String.raw`\bAccess-Control-Allow-Origin\b["']?${corsHeaderSeparator}["']?\*(?=["']?(?:\s|;|$|\)|\}|,|\]))`, "gi");
+const corsCredentialsHeader = new RegExp(String.raw`\bAccess-Control-Allow-Credentials\b["']?${corsHeaderSeparator}["']?true\b`, "gi");
+const corsWildcardOption = /(?<![\w$.-])["']?(?:(?:allow(?:ed)?_?)?origins?|CORS_ALLOW(?:ED)?_ORIGINS?)["']?\s*[:=]\s*(?:\[\s*|\[\]string\{\s*)?["']\*["']/gi;
+const corsReflectiveOrigin = /(?<![\w$.-])["']?origin["']?\s*[:=]\s*true\b/gi;
+const corsCredentialsOption = /(?<![\w$.-])["']?(?:allow(?:ed)?_?)?credentials["']?\s*[:=]\s*true\b/gi;
+const corsTokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\*|<!--|\/\/|(?:^|\s)#|[{}()]/g;
+const corsSyntax = [
+  [corsWildcardHeader, "header", "wildcard"],
+  [corsCredentialsHeader, "header", "credentials"],
+  [corsWildcardOption, "option", "wildcard"],
+  [corsReflectiveOrigin, "option", "reflection"],
+  [corsCredentialsOption, "option", "credentials"],
+];
 
-function stripInlineComment(text) {
-  let quote = "";
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (quote) {
-      if (char === "\\") i++;
-      else if (char === quote) quote = "";
-    } else if (char === "'" || char === '"' || char === "`") {
-      quote = char;
-    } else if (text.startsWith("//", i) || text.startsWith("/*", i) || text.startsWith("<!--", i) ||
-               (char === "#" && (i === 0 || /\s/.test(text[i - 1])))) {
-      return text.slice(0, i);
+function corsCode(raw, comment) {
+  const tokens = new RegExp(corsTokens);
+  let start = 0, code = "";
+  while (true) {
+    if (comment.end) {
+      const close = raw.indexOf(comment.end, start);
+      if (close === -1) return code;
+      start = close + comment.end.length;
+      tokens.lastIndex = start;
+      comment.end = "";
+    }
+    const token = tokens.exec(raw);
+    if (!token) return code + raw.slice(start);
+    if (token[0] === "/*" || token[0] === "<!--") {
+      code += raw.slice(start, token.index) + " ";
+      comment.end = token[0] === "/*" ? "*/" : "-->";
+      start = tokens.lastIndex;
+    } else if (token[0] === "//" || token[0].endsWith("#")) {
+      return code + raw.slice(start, token.index);
     }
   }
-  return text;
 }
 
-function isSelfContainedBlock(code) {
-  let parens = 0, braces = 0, sawDelimiter = false;
-  let quote = "";
-  for (let i = 0; i < code.length; i++) {
-    const char = code[i];
-    if (quote) {
-      if (char === "\\") i++;
-      else if (char === quote) quote = "";
-    } else if (char === "'" || char === '"' || char === "`") {
-      quote = char;
-    } else if (char === "(") { parens++; sawDelimiter = true; }
-    else if (char === ")") parens--;
-    else if (char === "{") { braces++; sawDelimiter = true; }
-    else if (char === "}") braces--;
-  }
-  return sawDelimiter && parens === 0 && braces === 0;
-}
-
-// Inspect added CORS lines and nearby hunk lines so multi-line blocks that pair
-// a wildcard or reflected origin with credentials are elevated to high severity.
+// Pair settings in the same block and hunk. Keep the last context line and
+// the last added line for each setting so an unchanged pair stays quiet.
 function permissiveCors(file) {
   let wildcardLine = null;
   let credentialLine = null;
-  const near = (entries, line) => entries.find((entry) => Math.abs(entry.line - line) <= 8);
-  let wildcards = [], reflectives = [], credentials = [];
+  let root = new Map();
+  const scopes = [];
+  const yamlScopes = [];
+  const yaml = /\.ya?ml$/i.test(file.path);
+  const comment = { end: "" };
   for (const entry of file.lines) {
     if (entry.kind === "hunk") {
-      wildcards = []; reflectives = []; credentials = [];
+      scopes.length = yamlScopes.length = 0;
+      root = new Map();
+      comment.end = "";
       continue;
     }
     if (entry.kind === "remove") continue;
-    const raw = entry.text;
-    if (/^\s*(?:#|\/\/|\*|<!--)/.test(raw)) continue;
-    const code = stripInlineComment(raw);
-    const isWildcard = corsWildcardHeader.test(code) || corsWildcardOption.test(code);
-    const isReflective = corsReflectiveOrigin.test(code);
-    const isCredentials = corsCredentials.test(code);
+    const code = corsCode(entry.text, comment);
     const added = entry.kind === "add";
-    if (isWildcard && added) wildcardLine ??= entry.new;
-    if (isSelfContainedBlock(code)) {
-      if (added && isCredentials && (isWildcard || isReflective) && credentialLine === null)
-        credentialLine = entry.new;
-      continue;
+    const indent = code.search(/\S/);
+    if (indent === -1) continue;
+    if (yaml) {
+      while (yamlScopes.length && yamlScopes.at(-1).indent >= indent) yamlScopes.pop();
     }
-    if (isWildcard) wildcards.push({ line: entry.new, added });
-    if (isReflective) reflectives.push({ line: entry.new, added });
-    if (isCredentials) credentials.push({ line: entry.new, added });
-    if (credentialLine === null) {
-      if (isCredentials) {
-        const match = near(wildcards, entry.new) ?? near(reflectives, entry.new);
-        if (match && (added || match.added)) credentialLine = added ? entry.new : match.line;
-      } else if (isWildcard || isReflective) {
-        const match = near(credentials, entry.new);
-        if (match && (added || match.added)) credentialLine = added ? entry.new : match.line;
+    const rootScope = yamlScopes.at(-1)?.scope ?? root;
+    const tokens = [...code.matchAll(corsTokens)];
+    const settings = corsSyntax.flatMap(([pattern, family, kind]) =>
+      [...code.matchAll(pattern)].map((match) => ({ index: match.index, family, kind })));
+    settings.sort((a, b) => a.index - b.index);
+
+    let next = 0;
+    let quoted = null;
+    const advance = (index) => {
+      while (next < tokens.length && tokens[next].index < index) {
+        const token = tokens[next++];
+        if (token[0] === "(" || token[0] === "{") scopes.push(new Map());
+        else if (token[0] === ")" || token[0] === "}") scopes.pop();
+        else if (/^["'`]/.test(token[0])) quoted = token;
       }
+    };
+    for (const setting of settings) {
+      advance(setting.index);
+      if (quoted && setting.index < quoted.index + quoted[0].length &&
+          (setting.family !== "header" || !/^["']access-control-allow-(?:origin|credentials)["']$/i.test(quoted[0]))) continue;
+      if (added && setting.kind === "wildcard") wildcardLine ??= entry.new;
+      const setter = setting.family === "header"
+        ? /\b([\w$.]+)\.(?:setHeader|set|header|append)\s*\(\s*["']?$/i.exec(code.slice(0, setting.index))
+        : null;
+      const scope = scopes.at(setter ? -2 : -1) ?? rootScope;
+      const prefix = setter ? `header:${setter[1]}` : setting.family;
+      const isCredentials = setting.kind === "credentials";
+      const key = `${prefix}:${isCredentials ? "credentials" : "origin"}`;
+      const opposite = scope.get(`${prefix}:${isCredentials ? "origin" : "credentials"}`);
+      const nearby = [opposite?.added, added ? opposite?.context : null]
+        .find((line) => line != null && entry.new - line <= 8);
+      if (nearby != null) credentialLine ??= added ? entry.new : nearby;
+      const previous = scope.get(key) ?? {};
+      previous[added ? "added" : "context"] = entry.new;
+      scope.set(key, previous);
     }
+    advance(Infinity);
+    if (yaml && /^\s*[\w.-]+:\s*$/.test(code)) yamlScopes.push({ indent, scope: new Map() });
   }
   if (credentialLine !== null)
     return {
@@ -569,7 +592,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const productionConfig = productionConfigPath(file.path);
     const debugLeftoverRelevant = debugLeftoverPath(file.path);
     const sourceFile = !documentationOrFixturePath(file.path);
-    if (sourceFile && !isTest(file.path)) {
+    if (file.additions && sourceFile && config.rules["permissive-cors"] !== "off" && !isTest(file.path)) {
       const corsFinding = permissiveCors(file);
       if (corsFinding)
         emit("permissive-cors", corsFinding.severity, file, corsFinding.line, corsFinding.title, corsFinding.reason, corsFinding.action);
