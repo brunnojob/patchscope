@@ -68,3 +68,13 @@ test("CLI --summary-only respects NO_COLOR and rejects conflicting flags", () =>
   assert.equal(conflict.status, 1);
   assert.match(conflict.stderr, /--summary-only/);
 });
+
+test("summary uses the engine's file severity and preserves incomplete patch warnings", () => {
+  const patch = "diff --git a/src/auth.js b/src/auth.js\n--- a/src/auth.js\n+++ b/src/auth.js\n@@ -1,3 +1,4 @@\n+const enabled = true;";
+  const report = analyzeDiff(patch, { criticalPaths: ["src/auth.js"] });
+  assert.equal(report.files[0].level, "medium");
+  assert.equal(report.incomplete, true);
+  const summary = renderSummary(report, { color: false });
+  assert.match(summary, /1\. \[MEDIUM\] src\/auth\.js/);
+  assert.ok(summary.includes(report.warnings[0]));
+});
