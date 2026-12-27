@@ -5,7 +5,7 @@ export const ruleIds = Object.freeze([
   "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema",
   "workflow-secret", "ci-check-removed", "critical-route", "unpinned-action",
   "dockerfile-root-user", "dockerfile-latest-tag", "localhost-config", "world-writable", "debug-leftover", "untracked-todo",
-  "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html",
+  "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html", "mobile-config",
 ]);
 export const configLimit = 256_000;
 
