@@ -253,3 +253,17 @@ test("a Python noqa with a rule list is accepted and a bare one is reported", ()
   const bare = analyzeDiff(patch("app.py", "@@ -1,1 +1,2 @@\n x = 1\n+y = 2  # noqa"));
   assert.ok(bare.findings.some((f) => f.rule === "linter-suppression"));
 });
+
+test("suppression directives use the affected language and comment syntax", () => {
+  for (const [path, line, expected] of [
+    ["scripts/build.sh", "# noqa", false],
+    ["src/app.ts", "// noqa", false],
+    ["app.py", "# @ts-ignore", false],
+    ["app.pyi", "x: int  # NOQA", true],
+    ["src/app.js", "/* eslint-disable */", true],
+    ["src/app.ts", "// eslint-disable-next-line no-console", false],
+  ]) {
+    const result = analyzeDiff(patch(path, "@@ -0,0 +1 @@\n+" + line));
+    assert.equal(result.findings.some(f => f.rule === "linter-suppression"), expected, path + ": " + line);
+  }
+});
