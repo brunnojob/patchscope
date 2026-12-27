@@ -267,3 +267,15 @@ test("suppression directives use the affected language and comment syntax", () =
     assert.equal(result.findings.some(f => f.rule === "linter-suppression"), expected, path + ": " + line);
   }
 });
+
+test("fixtures from real linter output keep a justified suppression quiet", () => {
+  for (const [path, line, expected] of [
+    ["pkg/__init__.py", "from .client import Client  # noqa: F401", false],
+    ["src/types.py", "payload: Any = load()  # type: ignore[assignment]", false],
+    ["src/client.py", "import requests  # type: ignore", true],
+    ["web/src/api.ts", "// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SDK types are wrong", false],
+  ]) {
+    const result = analyzeDiff(patch(path, "@@ -0,0 +1 @@\n+" + line));
+    assert.equal(result.findings.some((f) => f.rule === "linter-suppression"), expected, path + ": " + line);
+  }
+});
