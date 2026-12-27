@@ -30,6 +30,7 @@
     "src/review-context.js",
     "src/change-risk.js",
     "src/dependencies.js",
+    "src/cloud-exposure.js",
     "src/markdown.js",
     "src/sarif.js",
     "src/github.js",

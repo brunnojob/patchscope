@@ -206,6 +206,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `world-writable` | Medium | Added `chmod 777`, `chmod 0777`, `chmod a+rwx`, or `chmod ugo+rwx` in a `*.sh` or `*.bash` script, `Dockerfile*`, or workflow, including through `find -exec` or `xargs` |
 | `localhost-config` | Medium | Added `localhost`, `127.0.0.1`, or `0.0.0.0` URL or service host in production or deployment config (development files, bind addresses, and Docker health checks are excluded) |
 | `kubernetes-privileged` | Medium or high | Added `privileged: true`, `hostNetwork: true`, or `hostPID: true` (high), or `allowPrivilegeEscalation: true` or `runAsUser: 0` (medium), in a Kubernetes manifest or Helm template. See the `kubernetes-privileged` note below. |
+| `cloud-exposure` | High or critical | Added security group ingress from `0.0.0.0/0` or `::/0` on SSH, RDP, PostgreSQL, MySQL, MongoDB or Redis ports, or an IAM `Allow` with `Action: "*"` or `Resource: "*"` (critical for all ports, or for every action on every resource). See the `cloud-exposure` note below. |
 | `deleted-tests`, `test-scope` | Medium | Removed test file, added skip or focus marker, or removed assertions without a replacement in the same hunk |
 | `lockfile` | Medium | Same-directory dependency manifest and lockfile changes diverge in either direction |
 | `critical-file`, `critical-route` | Medium, high | Dockerfiles, CODEOWNERS, built-in or configured paths, and configured HTTP route declarations |
@@ -240,6 +241,8 @@ The `tls` rule skips documentation and test fixtures. Executable tests and examp
 The `world-writable` rule reads simple command lines outside documentation and fixtures. It skips sticky modes such as `1777`. Modes held in variables and commands nested in `sh -c` can require manual review.
 
 The `kubernetes-privileged` rule reads added lines outside tests, documentation and fixtures in `.yaml` and `.yml` files under Kubernetes, Helm, manifest, kustomize, overlay, template, deployment or infrastructure paths, files named after workload kinds, and YAML files whose visible lines show a workload `apiVersion` and `kind`. Docker Compose files and Helm `values` files are skipped. It reads one line at a time: Helm expressions, anchors, aliases and keys inside block scalars can require manual review.
+
+The `cloud-exposure` rule reads `.tf`, `.json`, `.yaml`, `.yml` and `.template` files outside tests, docs and fixtures, without cloud SDKs or API calls. It reads Terraform blocks, `jsonencode` and heredoc policies, CloudFormation resources and IAM policy documents, and reports at most one security group rule and one policy statement per file. `Resource: "*"` alone is accepted in a statement with a `Principal`, where it means the attached resource, and next to `Describe` and `List` actions. Only values in the visible diff are compared: variables, functions, flow-style YAML mappings and other providers' firewall resources can require manual review. When the start of a rule is outside the diff, its direction is unknown and an outbound rule can be reported.
 
 For a newly added binary file, the `binary` rule suggests `.gitignore` or Git LFS. The size is only known from a binary patch (`git diff --binary`); the usual `Binary files … differ` line has none. A newly added text file larger than 1 MB is reported by `large-file` with the same advice.
 

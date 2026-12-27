@@ -72,7 +72,8 @@
         "sql-injection": { "$ref": "#/$defs/severity" },
         "unsafe-html": { "$ref": "#/$defs/severity" },
         "mobile-config": { "$ref": "#/$defs/severity" },
-        "kubernetes-privileged": { "$ref": "#/$defs/severity" }
+        "kubernetes-privileged": { "$ref": "#/$defs/severity" },
+        "cloud-exposure": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -150,7 +151,8 @@
         "sql-injection",
         "unsafe-html",
         "mobile-config",
-        "kubernetes-privileged"
+        "kubernetes-privileged",
+        "cloud-exposure"
       ]
     },
     "relativePath": {

@@ -2,6 +2,7 @@ import { isTest, isWorkflow, movedTestFiles, workflowReview } from "./review-con
 import { validateConfig, configureFindings, matchesPath } from "./config.js";
 import { branchPoints, breakingChanges, criticalPath, moduleFor, secretRule, severityRank } from "./change-risk.js";
 import { dependencyMismatches } from "./dependencies.js";
+import { cloudExposure } from "./cloud-exposure.js";
 import { markdownLiteral, markdownText } from "./markdown.js";
 
 export const limits = Object.freeze({
@@ -1094,6 +1095,10 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       const escalation = kubernetesEscalation(file);
       if (escalation)
         emit("kubernetes-privileged", escalation.severity, file, escalation.line, escalation.title, escalation.reason, escalation.action);
+    }
+    if (nonTestSource) {
+      for (const { severity, line, title, reason, action } of cloudExposure(file))
+        emit("cloud-exposure", severity, file, line, title, reason, action);
     }
     for (const line of additions) {
       const text = line.text;
