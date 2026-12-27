@@ -3,7 +3,9 @@ import { matchesPath } from "./config.js";
 
 const codeFile = /\.(?:[cm]?[jt]sx?|py|go|rs|java|rb|cs|php)$/i;
 const comment = /^\s*(?:#|\/\/|\/?\*)/;
-const literal = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|(?:\/\/|#).*$/g;
+const quotedLiteral = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/.source;
+const literal = new RegExp(`${quotedLiteral}|(?://|#).*$`, "g");
+const jwtLiteral = new RegExp(`${quotedLiteral}|/\\*.*?(?:\\*/|$)|//.*$`, "g");
 const branch = /\b(?:if|elif|else\s+if|for|while|case|catch|except)\b|&&|\|\||\?\?/g;
 
 export const severityRank = Object.freeze({ clear: 0, low: 1, info: 1, medium: 2, high: 3, critical: 4 });
@@ -36,13 +38,13 @@ function shannonEntropy(value) {
 }
 
 function hasLiteralJwtKey(text) {
-  if (!text.includes("jwt") || /^\s*\*/.test(text)) return false;
+  if (!text.includes("jwt") || /^\s*[#*]/.test(text)) return false;
   // Mask strings before counting delimiters. Only nonempty static strings become "".
-  const code = text.replace(literal, (value) => {
-    if (value.startsWith("//") || value.startsWith("#")) return "";
-    if (value.length === 2 || (value.startsWith("`") && value.includes("${"))) return "0";
+  const code = text.replace(jwtLiteral, (value) => {
+    if (value.startsWith("/")) return " ";
+    if (value.length === 2 || (value.startsWith("`") && value.replace(/\\./g, "").includes("${"))) return "0";
     return '""';
-  }).replace(/\/\*.*?(?:\*\/|$)/g, " ");
+  });
   // A true entry marks a jwt.sign call still parsing its payload.
   const stack = [];
   for (const { 0: token, index } of code.matchAll(/(?<![\w$])jwt\s*\.\s*sign\s*\(|[()\[\]{},]/g)) {

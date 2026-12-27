@@ -64,7 +64,9 @@ test("flags literal JWT signing keys without including source or key values in r
   for (const line of [
     `jwt.sign(payload, '${key}');`,
     `jwt.sign({ sub: user.id, roles: ["a", "b"] }, "${key}", { expiresIn: "1h" });`,
+    `jwt.sign(this.#payload, /* signing key */ '${key}');`,
     "jwt.sign(makePayload(user, 'a,b'), `" + key + "`);",
+    "jwt.sign(payload, `" + key + "\\${label}`);",
   ]) {
     const report = analyzeDiff(diff("src/session.js", [], [line]));
     const match = report.findings.find((item) => item.rule === "credential");

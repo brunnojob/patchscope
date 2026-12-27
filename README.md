@@ -186,7 +186,7 @@ On the first visit, the service worker caches the static app for later offline r
 | Rule ID | Default severity | Signal |
 | --- | --- | --- |
 | `private-key` | Critical | Added PEM, OpenSSH, or PGP private-key header |
-| `credential` | High | Known token formats, credential-bearing URLs, or suspicious literals |
+| `credential` | High | Known token formats, credential-bearing URLs, suspicious literals, or a hardcoded signing key in a same-line `jwt.sign(...)` call |
 | `workflow-privilege` | Medium or high | Added privileged PR trigger, `write-all`, untrusted head checkout, or visible execution under `pull_request_target` |
 | `workflow-secret` | High | GitHub secret expression interpolated directly into a workflow `run` script |
 | `ci-check-removed` | Medium | Recognized lint or typecheck commands removed from a workflow without visible replacement |
