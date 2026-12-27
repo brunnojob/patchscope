@@ -39,6 +39,9 @@ function gitPath(header) {
   const names = header.match(/"(?:\\.|[^"\\])*"|\S+/g) || [];
   return pathName(names[1] || names[0] || "untitled");
 }
+const binarySizes = new WeakMap();
+const withoutNewline = new WeakSet();
+
 export function parseDiff(input) {
   if (typeof input !== "string")
     throw new Error("Paste a unified Git diff or open a .diff / .patch file.");
@@ -100,6 +103,11 @@ export function parseDiff(input) {
       continue;
     }
     if (!current) continue;
+    if (line.startsWith("\\ No newline")) {
+      const preceding = current.lines.at(-1);
+      if (preceding?.kind === "add") withoutNewline.add(preceding);
+      continue;
+    }
     const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (header) {
       if (hunk) incomplete = true;
@@ -147,8 +155,7 @@ export function parseDiff(input) {
           old: oldLine++,
           new: newLine++,
         });
-      } else if (line.startsWith("\\ No newline")) continue;
-      else {
+      } else {
         incomplete = true;
         hunk = false;
       }
@@ -170,6 +177,11 @@ export function parseDiff(input) {
     }
     if (line.startsWith("copy to ")) current.path = pathName(line.slice(8), false) || current.path;
     if (/^(Binary files |GIT binary patch)/.test(line)) current.binary = true;
+    // The first block of a binary patch gives the size of the new content.
+    if (line === "GIT binary patch") {
+      const size = /^literal (\d+)$/.exec(lines[index + 1] ?? "");
+      if (size && Number.isSafeInteger(Number(size[1]))) binarySizes.set(current, Number(size[1]));
+    }
   }
   if (!files.length)
     throw new Error(
@@ -189,6 +201,8 @@ export function parseDiff(input) {
     ],
   };
 }
+const encoder = new TextEncoder();
+const assetLimit = 1_000_000;
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const breakingRules = {
   signature: ["A public callable may break callers", "A visible public declaration was removed or its signature changed.", "Check existing callers and preserve compatibility or document the migration."],
@@ -381,6 +395,65 @@ function runsDynamicJavaScript(text) {
   return interpolatedExecSync || legacyDynamicCode.test(code) || dynamicCodeJs.test(code);
 }
 
+// Languages that join strings with +. Template literals are read in JS and TS only.
+const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
+const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
+// An unclosed string runs to the end of the line, which also keeps matching linear.
+const sqlTokens = {
+  c: /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
+  hash: /#.*|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
+};
+// Uppercase keywords read as SQL. Other casing needs more structure, or a query
+// call around it, because prose such as "Select a file from" looks similar.
+const uppercaseSql = /^\s*(?:SELECT\b.*\bFROM\b|INSERT\s+INTO\b|UPDATE\s.*\sSET\b|DELETE\s+FROM\b)/;
+const structuredSql = /^\s*(?:select\s+\*\s+from\b|select\s.*\sfrom\s+\S+\s+(?:where|(?:inner |left |right )?join|order by|group by|limit)\b|insert\s+into\s+\S+\s*(?:\(|values\b|select\b)|update\s+\S+\s+set\s+\S+\s*=|delete\s+from\s+\S+\s+where\b)/i;
+const queryCall = /\b(?:query|execute|executemany|raw|prepare|\$(?:query|execute)RawUnsafe)\s*\(\s*$/i;
+const templateTag = /(?:[\w$)\]]|[^=]>)\s*$/;
+const templateKeyword = /(?<![\w$.])(?:return|await|yield|case|default|throw)\s*$/;
+// Numbers, CONSTANT_CASE names and generated placeholder lists carry no input.
+const fixedSqlPart = /^[\s()]*$|^[\s()]*(?:[\d.]+|(?:[\w$]+\.)*[A-Z][A-Z\d_]+|placeholders?)[\s()]*$|^\s*\w+\.map\(\(\)\s*=>\s*(["'])\?\1\)\.join\((["']),\2\)\s*$/;
+
+// Follow each string and the values joined to it on one line. Tagged templates
+// are skipped because tags such as sql`...` normally bind values as parameters.
+function buildsSqlFromValues(text, path) {
+  if (!sqlKeyword.test(text)) return false;
+  const hash = todoSyntax(path) === "hash";
+  const tokens = [...text.matchAll(sqlTokens[hash ? "hash" : "c"])];
+  const isString = (token) => token && /^["'`]/.test(token[0]);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!isString(tokens[i])) continue;
+    const before = text.slice(i ? tokens[i - 1].index + tokens[i - 1][0].length : 0, tokens[i].index);
+    let sql = "";
+    let dynamic = false;
+    for (let token = tokens[i]; ; token = tokens[++i]) {
+      let body = token[0].slice(1);
+      if (body.endsWith(token[0][0])) body = body.slice(0, -1);
+      if (token[0][0] === "`" && dynamicCodePath(path)) {
+        const code = text.slice(Math.max(0, token.index - 80), token.index);
+        const tagged = templateTag.test(code) && !templateKeyword.test(code);
+        body = body.replace(/\\.|(\$?)\$\{([^}]*)\}?/g, (match, dollar, value) => {
+          if (value === undefined) return " ";
+          // $${index} writes a numbered placeholder such as $1.
+          if (!tagged && !dollar && !fixedSqlPart.test(value)) dynamic = true;
+          return "?";
+        });
+      }
+      sql += body;
+      const next = tokens[i + 1];
+      const gap = text.slice(token.index + token[0].length, next?.index);
+      if (!/^\s*\+/.test(gap)) break;
+      const joined = isString(next) && /\+\s*$/.test(gap);
+      const values = (joined ? gap : gap.split(/[,;]/)[0]).split("+");
+      if (!sql.endsWith("$") && values.some((value) => !fixedSqlPart.test(value))) dynamic = true;
+      if (!joined) break;
+      if (values.some((value) => value.trim())) sql += "?";
+    }
+    if (dynamic && (uppercaseSql.test(sql) || structuredSql.test(sql) ||
+        (queryCall.test(before) && uppercaseSql.test(sql.toUpperCase())))) return true;
+  }
+  return false;
+}
+
 function bareSuppression(text, path) {
   if (/\.(?:py|pyi)$/i.test(path))
     return /#\s*(?:noqa|type:\s*ignore)\s*$/i.test(text);
@@ -564,7 +637,21 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       emit("critical-route", "high", file, breaking.criticalRoute.line,
         "A configured critical HTTP route changed", "An added or removed route declaration matches criticalRoutes.",
         "Verify behavior with the route owner and exercise affected clients before merging.");
-    if (file.binary)
+    const addedBytes = file.status !== "added" ? 0
+      : binarySizes.get(file) ?? additions.reduce((size, line) =>
+        size + encoder.encode(line.text).length + Number(!withoutNewline.has(line)), 0);
+    const oversized = addedBytes > assetLimit;
+    if (file.binary && file.status === "added")
+      emit(
+        "binary",
+        oversized ? "medium" : "low",
+        file,
+        null,
+        oversized ? "A binary file larger than 1 MB was added" : "A binary file was added",
+        "Git keeps every version of a binary file in the history, and the patch does not contain readable content for it.",
+        "Check its source, size and intended use. Add build output to .gitignore, or track an asset that must be versioned with Git LFS.",
+      );
+    else if (file.binary)
       emit(
         "binary",
         "low",
@@ -595,7 +682,17 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         "Environment files can contain deployment-specific or private values.",
         "Verify the version-control policy and inspect the affected configuration.",
       );
-    if (file.additions + file.deletions >= 400)
+    if (oversized && !file.binary)
+      emit(
+        "large-file",
+        "medium",
+        file,
+        null,
+        "A file larger than 1 MB was added",
+        "The added file increases the size of Git history.",
+        "Confirm that it belongs in the repository. Add generated files to .gitignore, or track a large asset with Git LFS.",
+      );
+    else if (file.additions + file.deletions >= 400)
       emit(
         "large-file",
         "medium",
@@ -619,6 +716,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         emit("permissive-cors", corsFinding.severity, file, corsFinding.line, corsFinding.title, corsFinding.reason, corsFinding.action);
     }
     const jsDynamicCode = dynamicCodePath(file.path);
+    const sqlSource = nonTestSource && config.rules["sql-injection"] !== "off" && sqlConcatPath(file.path);
     const chmodRelevant = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
@@ -735,6 +833,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Dynamic code execution was added",
           "The added line may run dynamic code or a shell command; context determines whether it is unsafe.",
           "Trace input provenance and prefer a parser or structured operation where possible.",
+        );
+      if (sqlSource && buildsSqlFromValues(text, file.path))
+        addOnce(
+          "sql-injection",
+          "medium",
+          "A SQL query is built from values",
+          "An added line interpolates or concatenates a value into a SQL statement; context determines whether it is unsafe.",
+          "Pass values as bound parameters, and check dynamic table or column names against an allowlist.",
         );
       if (debugLeftoverRelevant && debugLeftover.test(text))
         addOnce(
@@ -862,8 +968,16 @@ export function toMarkdown(report, { maxLength = Infinity } = {}) {
     ...report.warnings.map((w) => `> ${markdownText(w)}`),
     "",
   ];
-  const details = report.findings.map((f) => [
-      `## ${f.severity.toUpperCase()} · ${markdownText(f.title)}`,
+  // Each severity starts with its own heading, in the section of its first finding.
+  const groups = new Map();
+  for (const finding of report.findings) {
+    if (!groups.has(finding.severity)) groups.set(finding.severity, []);
+    groups.get(finding.severity).push(finding);
+  }
+  const details = [...groups].flatMap(([severity, group]) =>
+    group.map((f, index) => [
+      ...(index ? [] : [`## ${severity.toUpperCase()} (${group.length})`, ""]),
+      `### ${markdownText(f.title)}`,
       "",
       `File: ${markdownLiteral(f.path)}${f.line ? ` · new line ${f.line}` : ""}`,
       "",
@@ -871,7 +985,7 @@ export function toMarkdown(report, { maxLength = Infinity } = {}) {
       "",
       `- [ ] ${markdownText(f.action)}`,
       "",
-  ]);
+    ]));
   if (!report.findings.length)
     details.push(["No active heuristic flags. Review and test the patch normally.", ""]);
   if (report.suppressed?.length) {

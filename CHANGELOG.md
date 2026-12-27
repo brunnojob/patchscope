@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Point out newly added binary files and added files larger than 1 MB, and suggest `.gitignore` or Git LFS (#87).
+- Group the findings of the Markdown report by severity, with a count for each (#89).
+- Added a configurable `sql-injection` review prompt for same-line SQL interpolation and concatenation (#85).
+
 ## 2.4.0
 
 - Added the configurable low-severity `linter-suppression` rule for bare lint and type-check directives on added lines. Thanks to @aka-khannaji for the implementation and real-world fixtures (#94).
