@@ -45,10 +45,13 @@ function validateAgainstSchema(value, node, path = "$") {
   }
 }
 
-test("patchscoperc schema stays aligned with all ruleIds", () => {
+test("the policy schema and TypeScript declarations stay aligned with ruleIds", () => {
   assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
   assert.deepEqual(Object.keys(schema.properties.rules.properties), [...ruleIds]);
   assert.deepEqual(schema.$defs.ruleId.enum, [...ruleIds]);
+  const declarations = readFileSync(new URL("../src/index.d.ts", import.meta.url), "utf8");
+  const [, declaredRules] = /export const ruleIds: readonly \[([^\]]+)\]/.exec(declarations);
+  assert.deepEqual([...declaredRules.matchAll(/"([^"]+)"/g)].map(([, rule]) => rule), [...ruleIds]);
 });
 
 test("patchscoperc schema validates documented README examples and $schema", () => {

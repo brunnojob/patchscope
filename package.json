@@ -1,6 +1,6 @@
 {
   "name": "patchscope",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Review Git diffs for breaking changes, secrets, and regression risks.",
   "license": "MIT",
   "type": "module",

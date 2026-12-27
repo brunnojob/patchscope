@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.0
+
+- Added the configurable low-severity `linter-suppression` rule for bare lint and type-check directives on added lines. Thanks to @aka-khannaji for the implementation and real-world fixtures (#94).
+
 ## 2.3.0
 
 ### CLI and CI
