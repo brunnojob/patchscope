@@ -612,7 +612,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const debugLeftoverRelevant = debugLeftoverPath(file.path);
     const sourceFile = !documentationOrFixturePath(file.path);
     const nonTestSource = sourceFile && !isTest(file.path);
-    if (file.additions && nonTestSource && config.rules["permissive-cors"] !== "off") {
+    if (nonTestSource && config.rules["permissive-cors"] !== "off" &&
+        additions.some(({ text }) => /origin|credentials/i.test(text))) {
       const corsFinding = permissiveCors(file);
       if (corsFinding)
         emit("permissive-cors", corsFinding.severity, file, corsFinding.line, corsFinding.title, corsFinding.reason, corsFinding.action);
