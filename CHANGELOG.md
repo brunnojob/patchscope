@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a configurable `cloud-exposure` review prompt for IAM wildcards and security group rules open to the internet in Terraform, CloudFormation and IAM policy files (#108).
 - Documented GitHub code scanning alerts with a copy-paste `upload-sarif` workflow, and added a structural SARIF 2.1.0 test (#113).
 - `destructive-sql` now reports `DROP COLUMN` and `DELETE` or `UPDATE` statements without a `WHERE` clause, and ignores comments in `.sql` files (#107).
 - Point out newly added binary files and added files larger than 1 MB, and suggest `.gitignore` or Git LFS (#87).
@@ -11,6 +12,7 @@
 - Added a configurable `mobile-config` review prompt for debuggable Android builds, cleartext traffic and `NSAllowsArbitraryLoads` (#111).
 - Added a configurable `kubernetes-privileged` review prompt for privileged containers, host namespaces and root users in Kubernetes manifests and Helm templates (#109).
 - Added opt-in, rule-scoped inline suppression directives with a required reason and a suppressed count (#116).
+- Added **Copy share link** to the Workbench. The link holds the review findings in the URL fragment and restores them without a server (#114).
 
 ## 2.4.0
 
