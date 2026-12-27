@@ -182,7 +182,7 @@ view requires terminal table output and supports `NO_COLOR` and `--ci`.
 
 Run `patchscope init` from the target repository and commit the generated files. Init preserves any existing workflow or configuration. For an immutable setup, run `patchscope init --action-ref <40-character-reviewed-commit-sha>`. The generated workflow pins a reviewed Action commit by default. Review the pin before enabling write permissions.
 
-The generated workflow reads the pull request diff from GitHub and loads configuration from the PR’s base commit. It uses the built-in workflow token with `contents: read` and `pull-requests: write`. Fork PRs use the same workflow without checking out or running their code. PatchScope updates its own comment, writes a job summary, and fails at `high` or above by default. [Action inputs, outputs, and security details](docs/github-action.md)
+The generated workflow reads the pull request diff from GitHub and loads configuration from the PR’s base commit. It uses the built-in workflow token with `contents: read` and `pull-requests: write`. Fork PRs use the same workflow without checking out or running their code. PatchScope updates its own comment, writes a job summary, and fails at `high` or above by default. [Action inputs, outputs, and security details](docs/github-action.md) To get findings as code scanning alerts, use the [SARIF upload workflow](examples/workflows/code-scanning.yml).
 
 For other CI providers, see the [GitLab CI and Bitbucket Pipelines examples](docs/ci-integrations.md), [Azure Pipelines](examples/workflows/azure-pipelines.yml), and [CircleCI](examples/workflows/.circleci/config.yml).
 

@@ -24,7 +24,26 @@ For an existing CI pipeline, pass a trusted path to a unified diff file. This mo
     summary: 'true'
 ~~~
 
-Use the report paths in subsequent steps, such as uploading a workflow artifact. Give the upload step an `if: always()` condition if reports should be retained when the severity gate fails. Uploading SARIF to GitHub code scanning is optional and requires its own eligible repository configuration and `security-events: write` permission.
+Use the report paths in subsequent steps, such as uploading a workflow artifact. Give the upload step an `if: always()` condition if reports should be retained when the severity gate fails.
+
+## GitHub code scanning alerts
+
+To show findings as code scanning alerts, upload the Action's SARIF 2.1.0 report with `github/codeql-action/upload-sarif`. Copy the [complete workflow](../examples/workflows/code-scanning.yml), or add this step after the one above:
+
+~~~yaml
+- name: Upload findings to code scanning
+  if: always() && steps.patchscope.outputs.report-sarif != ''
+  uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+  with:
+    sarif_file: ${{ steps.patchscope.outputs.report-sarif }}
+    category: patchscope
+~~~
+
+The job needs `security-events: write`, and code scanning must be available for the repository. Critical and high findings become errors, medium findings warnings, and low findings notes. Each alert points at the added line, or at the file when a finding has no line. The upload is a review of one diff, not of the whole repository, so run it on `pull_request` and not on the default branch.
+
+Without the Action, `patchscope scan change.diff --format sarif > patchscope.sarif` writes the same report.
+
+## Inputs and outputs
 
 | Input | Meaning |
 | --- | --- |
