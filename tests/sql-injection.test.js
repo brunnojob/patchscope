@@ -82,6 +82,7 @@ test("values that only look fixed are flagged", () => {
     // A field such as req.query.id is not a placeholder number.
     ['db.query("SELECT * FROM users WHERE id = $" + req.query.id);'],
     ["db.query(`SELECT * FROM users WHERE id = $${req.query.id}`);"],
+    ["db.query(`SELECT * FROM users WHERE id = $${this.filter.id}`);"],
     ['db.query("SELECT * FROM users WHERE id = $" + req.params["id"]);'],
     ['db.query("SELECT * FROM users LIMIT " + Number(limit) + filter);'],
     ["db.query(`SELECT * FROM users WHERE id IN (${ids.map((id) => id).join(\",\")})`);"],

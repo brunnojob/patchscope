@@ -417,7 +417,7 @@ const placeholderList = /(?<![\w$.])[\w$]+(?:\.[\w$]+)*\.map\(\(\)\s*=>\s*(["'])
 // Conversions that always give a number.
 const numericCall = /(?<![\w$.])(?:str\(\s*int\([^()]*\)\s*\)|(?:Number|parseInt|parseFloat|int|strconv\.Itoa|Integer\.parseInt)\([^()]*\))/g;
 // "$" + index writes a numbered placeholder, "$" + req.query.id does not.
-const inputField = /^[\s()]*(?!this\.)[\w$]+(?:\.[\w$]+)*(?:\[|\.(?![\w$]*(?:length|index|idx|count)\b)[\w$]+[\s()]*$)/i;
+const inputField = /^[\s()]*[\w$]+(?:\.[\w$]+)*(?:\[|\.(?![\w$]*(?:length|index|idx|count)\b)[\w$]+[\s()]*$)/i;
 
 // Follow each string and the values joined to it on one line. Tagged templates
 // are skipped because tags such as sql`...` normally bind values as parameters.
