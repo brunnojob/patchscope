@@ -119,6 +119,8 @@ The default scan compares tracked working-tree content to `HEAD`. Stage a new fi
 
 On a CLI version that supports it, `patchscope scan --format github --fail-on high` emits native workflow annotations and applies the usual exit codes. `--quiet` (`-q`) prints only findings to stdout in terminal mode and keeps report warnings on stderr. GitHub annotation output already contains only findings and warnings.
 
+`--copy` also copies the Markdown report to the clipboard, ready to paste into a pull request description. It uses `pbcopy` on macOS, `clip.exe` on Windows, and `wl-copy`, `xclip` or `xsel` on Linux. The normal output and the exit code stay the same. If no clipboard command works, a notice goes to stderr.
+
 Exit codes are **0** for a completed scan below the threshold, **1** for input or analysis errors, and **2** when an active finding meets the threshold. The CLI writes the report before exiting with code 2. Existing `--json`, `--markdown`, and `--format terminal` aliases continue to work. `info` in older policies maps to `low`. JSON report version 2 emits `low` and `critical` as severity keys.
 
 Local Git, patch-file, stdin, and `--demo` scans work without network access once PatchScope is installed. The optional `--pr` and `--repo owner/repo` inputs download public diffs from GitHub.

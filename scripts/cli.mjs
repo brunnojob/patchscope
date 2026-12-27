@@ -9,6 +9,7 @@ import { toGitHubAnnotations } from "../src/github.js";
 import { configName, loadConfig } from "./config.mjs";
 import { gitRoot, selectInput } from "./cli-input.mjs";
 import { initialize } from "./init.mjs";
+import { copyText } from "./cli-clipboard.mjs";
 import { installHook, uninstallHook } from "./cli-hook.mjs";
 import { inspectFindings, renderTerminal, terminalText } from "./cli-report.mjs";
 import { watchRepository } from "./cli-watch.mjs";
@@ -32,6 +33,7 @@ Pass - to read a unified diff from stdin.
   --json                   Emit a JSON report
   --markdown               Emit a Markdown checklist
   --format FORMAT          table, json, markdown, sarif, or github
+  --copy                   Also copy the Markdown report to the clipboard
   --interactive            Inspect finding details in a terminal
   --ci                     Disable color and prompts
   -q, --quiet              Print findings without terminal summary output
@@ -59,6 +61,7 @@ const optionTypes = {
   json: { type: "boolean" },
   markdown: { type: "boolean" },
   format: { type: "string" },
+  copy: { type: "boolean" },
   interactive: { type: "boolean" },
   ci: { type: "boolean" },
   quiet: { type: "boolean", short: "q" },
@@ -122,8 +125,8 @@ function parseOptions() {
   if (values.watch) {
     if (values.base || values.commit || values.staged || values.pr || positionals[0] === "-")
       throw new Error("--watch reviews unstaged local changes only.");
-    if (values.interactive || values["fail-on"] || (values.format && values.format !== "table"))
-      throw new Error("--watch requires terminal output without --interactive or --fail-on.");
+    if (values.interactive || values.copy || values["fail-on"] || (values.format && values.format !== "table"))
+      throw new Error("--watch requires terminal output without --interactive, --copy or --fail-on.");
     values.unstaged = true;
   }
   return { ...values, command, target: positionals[0] };
@@ -200,6 +203,8 @@ try {
       const { report, output, warning } = await scan(options, input);
       if (output) console.log(output);
       if (warning) console.error(warning);
+      if (options.copy && !copyText(toMarkdown(report)))
+        console.error("PatchScope: No clipboard command worked, so nothing was copied. Use --markdown to print the report instead.");
       const threshold = options["fail-on"];
       if (threshold && severityRank[report.summary.level] >= severityRank[threshold]) process.exitCode = 2;
       if (options.interactive) await inspectFindings(report.findings);
