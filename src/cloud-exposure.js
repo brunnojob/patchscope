@@ -170,13 +170,14 @@ export function cloudExposure(file) {
   if (!terraform && !yaml && !/\.(?:json|template)$/i.test(file.path)) return [];
   if (!file.lines.some(({ kind, text }) => kind !== "remove" && /["'\s[]\*["'\s\],]|["'\s[]\*$|\*:\*|0\.0\.0\.0\/0|::\/0/.test(text))) return [];
 
-  let previous = null;
+  let restart = false;
   const lines = [];
-  for (const line of file.lines) {
-    if (line.kind === "remove") continue;
-    // A gap in the new-file line numbers starts another hunk.
-    lines.push({ text: line.text, kind: line.kind, new: line.new, restart: previous !== null && line.new !== previous + 1 });
-    previous = line.new;
+  for (const { kind, text, new: number } of file.lines) {
+    // Separate hunks are not one block.
+    if (kind === "hunk") restart = true;
+    if (kind !== "add" && kind !== "context") continue;
+    lines.push({ text, kind, new: number, restart });
+    restart = false;
   }
   const found = {};
   const close = (frame) => {
