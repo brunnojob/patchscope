@@ -405,18 +405,25 @@ const sqlTokens = {
 };
 // Uppercase keywords read as SQL. Other casing needs more structure, or a query
 // call around it, because prose such as "Select a file from" looks similar.
-const uppercaseSql = /^\s*(?:SELECT\b.*\bFROM\b|INSERT\s+INTO\b|UPDATE\s.*\sSET\b|DELETE\s+FROM\b)/;
-const structuredSql = /^\s*(?:select\s+\*\s+from\b|select\s.*\sfrom\s+\S+\s+(?:where|(?:inner |left |right )?join|order by|group by|limit)\b|insert\s+into\s+\S+\s*(?:\(|values\b|select\b)|update\s+\S+\s+set\s+\S+\s*=|delete\s+from\s+\S+\s+where\b)/i;
+const uppercaseSql = /^\s*(?:SELECT\b.*\bFROM\b|WITH\b.*\bSELECT\b|INSERT\s+(?:OR\s+\w+\s+|IGNORE\s+)?INTO\b|UPDATE\s.*\sSET\b|DELETE\s+FROM\b)/;
+const structuredSql = /^\s*(?:select\s+\*\s+from\b|select\s.*\sfrom\s+\S+\s+(?:where|(?:inner |left |right )?join|order by|group by|limit)\b|insert\s+(?:or\s+\w+\s+|ignore\s+)?into\s+\S+\s*(?:\(|values\b|select\b)|update\s+\S+\s+set\s+\S+\s*=|delete\s+from\s+\S+\s+where\b)/i;
 const queryCall = /\b(?:query|execute|executemany|raw|prepare|\$(?:query|execute)RawUnsafe)\s*\(\s*$/i;
 const templateTag = /(?:[\w$)\]]|[^=]>)\s*$/;
 const templateKeyword = /(?<![\w$.])(?:return|await|yield|case|default|throw)\s*$/;
-// Numbers, CONSTANT_CASE names and generated placeholder lists carry no input.
-const fixedSqlPart = /^[\s()]*$|^[\s()]*(?:[\d.]+|(?:[\w$]+\.)*[A-Z][A-Z\d_]+|placeholders?)[\s()]*$|^\s*\w+\.map\(\(\)\s*=>\s*(["'])\?\1\)\.join\((["']),\2\)\s*$/;
+// Numbers, CONSTANT_CASE names and placeholder lists carry no input. In a.b.NAME
+// each owner must be capitalized: Tables.USERS is a constant, user.ID a value.
+const fixedSqlPart = /^[\s()]*$|^[\s()]*(?:[\d.]+|(?:[A-Z][\w$]*\.)*_*[A-Z][A-Z\d_]+|placeholders?)[\s()]*$/;
+const placeholderList = /(?<![\w$.])[\w$]+(?:\.[\w$]+)*\.map\(\(\)\s*=>\s*(["'])\?\1\)\.join\((["']),\s*\2\)/g;
+// Conversions that always give a number.
+const numericCall = /(?<![\w$.])(?:str\(\s*int\([^()]*\)\s*\)|(?:Number|parseInt|parseFloat|int|strconv\.Itoa|Integer\.parseInt)\([^()]*\))/g;
+// "$" + index writes a numbered placeholder, "$" + req.query.id does not.
+const inputField = /^[\s()]*[\w$]+(?:\.[\w$]+)*(?:\[|\.(?![\w$]*(?:length|index|idx|count)\b)[\w$]+[\s()]*$)/i;
 
 // Follow each string and the values joined to it on one line. Tagged templates
 // are skipped because tags such as sql`...` normally bind values as parameters.
 function buildsSqlFromValues(text, path) {
   if (!sqlKeyword.test(text)) return false;
+  text = text.replace(placeholderList, "placeholders").replace(numericCall, "0");
   const hash = todoSyntax(path) === "hash";
   const tokens = [...text.matchAll(sqlTokens[hash ? "hash" : "c"])];
   const isString = (token) => token && /^["'`]/.test(token[0]);
@@ -430,21 +437,26 @@ function buildsSqlFromValues(text, path) {
       if (body.endsWith(token[0][0])) body = body.slice(0, -1);
       if (token[0][0] === "`" && dynamicCodePath(path)) {
         const code = text.slice(Math.max(0, token.index - 80), token.index);
-        const tagged = templateTag.test(code) && !templateKeyword.test(code);
+        const tagged = templateTag.test(code) && !templateKeyword.test(code) && !/\bString\.raw\s*$/.test(code);
         body = body.replace(/\\.|(\$?)\$\{([^}]*)\}?/g, (match, dollar, value) => {
           if (value === undefined) return " ";
           // $${index} writes a numbered placeholder such as $1.
-          if (!tagged && !dollar && !fixedSqlPart.test(value)) dynamic = true;
+          if (!tagged && (dollar ? inputField.test(value) : !fixedSqlPart.test(value))) dynamic = true;
           return "?";
         });
-      }
+      } else body = body.replace(/\\[nrt]/g, " ");
       sql += body;
       const next = tokens[i + 1];
       const gap = text.slice(token.index + token[0].length, next?.index);
+      // Python joins a list with ",".join(ids).
+      const list = sql !== body && /^\.join\(\s*(\w[^)]*)/.exec(gap);
+      if (list && !fixedSqlPart.test(list[1])) dynamic = true;
       if (!/^\s*\+/.test(gap)) break;
       const joined = isString(next) && /\+\s*$/.test(gap);
-      const values = (joined ? gap : gap.split(/[,;]/)[0]).split("+");
-      if (!sql.endsWith("$") && values.some((value) => !fixedSqlPart.test(value))) dynamic = true;
+      const values = (joined ? gap : gap.split(/[,;]/)[0].replace(/^([\s+\w$.]*)\).*/, "$1")).split("+");
+      // "$" + index writes a numbered placeholder; later values are not part of it.
+      if (sql.endsWith("$") && !inputField.test(values[1])) values.splice(1, 1);
+      if (values.some((value) => !fixedSqlPart.test(value))) dynamic = true;
       if (!joined) break;
       if (values.some((value) => value.trim())) sql += "?";
     }
