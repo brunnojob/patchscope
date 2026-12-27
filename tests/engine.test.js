@@ -233,3 +233,49 @@ test("destructive SQL is told apart from the truncate CSS class and prose", () =
     ["src/reset.ts", 'db.query("drop table users")'],
   ]) assert.equal(flagged(path, text), true, text);
 });
+test("a bare linter or type-checker directive is reported and a justified one is not", () => {
+  const bare = analyzeDiff(patch("src/app.ts", "@@ -1,1 +1,2 @@\n const a = 1;\n+// @ts-ignore"));
+  assert.deepEqual(
+    bare.findings.filter((f) => f.rule === "linter-suppression").map((f) => [f.severity, f.path, f.line]),
+    [["low", "src/app.ts", 2]],
+  );
+
+  const justified = analyzeDiff(
+    patch("src/app.ts", "@@ -1,1 +1,2 @@\n const a = 1;\n+// @ts-ignore: the upstream types are wrong here"),
+  );
+  assert.equal(justified.findings.some((f) => f.rule === "linter-suppression"), false);
+});
+
+test("a Python noqa with a rule list is accepted and a bare one is reported", () => {
+  const listed = analyzeDiff(patch("app.py", "@@ -1,1 +1,2 @@\n x = 1\n+y = 2  # noqa: E501"));
+  assert.equal(listed.findings.some((f) => f.rule === "linter-suppression"), false);
+
+  const bare = analyzeDiff(patch("app.py", "@@ -1,1 +1,2 @@\n x = 1\n+y = 2  # noqa"));
+  assert.ok(bare.findings.some((f) => f.rule === "linter-suppression"));
+});
+
+test("suppression directives use the affected language and comment syntax", () => {
+  for (const [path, line, expected] of [
+    ["scripts/build.sh", "# noqa", false],
+    ["src/app.ts", "// noqa", false],
+    ["app.py", "# @ts-ignore", false],
+    ["app.pyi", "x: int  # NOQA", true],
+    ["src/app.js", "/* eslint-disable */", true],
+    ["src/app.ts", "// eslint-disable-next-line no-console", false],
+  ]) {
+    const result = analyzeDiff(patch(path, "@@ -0,0 +1 @@\n+" + line));
+    assert.equal(result.findings.some(f => f.rule === "linter-suppression"), expected, path + ": " + line);
+  }
+});
+
+test("fixtures from real linter output keep a justified suppression quiet", () => {
+  for (const [path, line, expected] of [
+    ["pkg/__init__.py", "from .client import Client  # noqa: F401", false],
+    ["src/types.py", "payload: Any = load()  # type: ignore[assignment]", false],
+    ["src/client.py", "import requests  # type: ignore", true],
+    ["web/src/api.ts", "// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SDK types are wrong", false],
+  ]) {
+    const result = analyzeDiff(patch(path, "@@ -0,0 +1 @@\n+" + line));
+    assert.equal(result.findings.some((f) => f.rule === "linter-suppression"), expected, path + ": " + line);
+  }
+});

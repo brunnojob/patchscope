@@ -362,6 +362,14 @@ const debugLeftoverPath = (path) =>
   /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
 
+function bareSuppression(text, path) {
+  if (/\.(?:py|pyi)$/i.test(path))
+    return /#\s*(?:noqa|type:\s*ignore)\s*$/i.test(text);
+  if (/\.(?:[cm]?[jt]sx?|vue|svelte)$/i.test(path))
+    return /(?:\/\/|\/\*)\s*(?:@ts-ignore|@ts-nocheck|eslint-disable(?:-next-line|-line)?)\s*(?:\*\/\s*)?$/.test(text);
+  return false;
+}
+
 const documentationOrFixturePath = (path) =>
   /(^|\/)(?:docs?|documentation)(\/|$)/i.test(path) ||
   /(^|\/)readme(?:\.[^/]*)?$/i.test(path) ||
@@ -516,6 +524,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Untracked follow-up comment",
           "An added TODO, FIXME or HACK comment has no issue reference on the same line.",
           "Link the follow-up to an issue such as #123 or PROJ-45, or resolve it in this change.",
+        );
+      if (sourceFile && bareSuppression(text, file.path))
+        addOnce(
+          "linter-suppression",
+          "low",
+          "A linter or type-checker directive was added without a reason",
+          "An added line disables lint or type checking and says nothing after the directive, so the exception cannot be reviewed.",
+          "Name the rule being silenced and why on the same line, or fix the underlying problem.",
         );
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
       if (productionConfig && !devLines.has(line.new) &&
