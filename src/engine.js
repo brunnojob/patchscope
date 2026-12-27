@@ -360,7 +360,26 @@ function hasUntrackedTodo(text, syntax) {
 
 const debugLeftoverPath = (path) =>
   /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
+const dynamicCodePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
+const legacyDynamicCode = /\b(?:eval|exec)\s*\(/;
+const dynamicCodeJs = /\bnew\s+Function\s*\(|(?:\bshell|["']shell["'])\s*:\s*true\b/;
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
+
+function runsDynamicJavaScript(text) {
+  if (!/\b(?:eval|exec|execSync|Function|shell)\b/.test(text)) return false;
+  let interpolatedExecSync = false;
+  let previousTokenEnd = 0;
+  const code = text.replace(/\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
+    (token, offset) => {
+      const precedingCode = text.slice(previousTokenEnd, offset);
+      previousTokenEnd = offset + token.length;
+      if (token.startsWith("/")) return " ";
+      if (token.startsWith("`") && /(?<!\\)(?:\\\\)*\$\{/.test(token) &&
+          /\bexecSync\s*\(\s*$/.test(precedingCode)) interpolatedExecSync = true;
+      return /^["']shell["']$/.test(token) ? token : "''";
+    });
+  return interpolatedExecSync || legacyDynamicCode.test(code) || dynamicCodeJs.test(code);
+}
 
 function bareSuppression(text, path) {
   if (/\.(?:py|pyi)$/i.test(path))
@@ -375,6 +394,127 @@ const documentationOrFixturePath = (path) =>
   /(^|\/)readme(?:\.[^/]*)?$/i.test(path) ||
   /\.(?:md|mdx|markdown|rst|adoc)$/i.test(path) ||
   /(^|\/)(?:__fixtures__|fixtures?|testdata|test-data|test_data)(\/|$)/i.test(path);
+
+const corsHeaderSeparator = String.raw`(?:\s*[:=,]\s*|\s+)`;
+const corsWildcardHeader = new RegExp(String.raw`\bAccess-Control-Allow-Origin\b["']?${corsHeaderSeparator}["']?\*(?=["']?(?:\s|;|$|\)|\}|,|\]))`, "gi");
+const corsCredentialsHeader = new RegExp(String.raw`\bAccess-Control-Allow-Credentials\b["']?${corsHeaderSeparator}["']?true\b`, "gi");
+const corsWildcardOption = /(?<![\w$.-])["']?(?:(?:allow(?:ed)?_?)?origins?|CORS_ALLOW(?:ED)?_ORIGINS?)["']?\s*[:=]\s*(?:\[\s*|\[\]string\{\s*)?["']\*["']/gi;
+const corsReflectiveOrigin = /(?<![\w$.-])["']?origin["']?\s*[:=]\s*true\b/gi;
+const corsCredentialsOption = /(?<![\w$.-])["']?(?:allow(?:ed)?_?)?credentials["']?\s*[:=]\s*true\b/gi;
+const corsTokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\*|<!--|\/\/|(?:^|\s)#|[{}()]/g;
+const corsSyntax = [
+  [corsWildcardHeader, "header", "wildcard"],
+  [corsCredentialsHeader, "header", "credentials"],
+  [corsWildcardOption, "option", "wildcard"],
+  [corsReflectiveOrigin, "option", "reflection"],
+  [corsCredentialsOption, "option", "credentials"],
+];
+
+function corsCode(raw, comment) {
+  const tokens = new RegExp(corsTokens);
+  let start = 0, code = "";
+  while (true) {
+    if (comment.end) {
+      const close = raw.indexOf(comment.end, start);
+      if (close === -1) return code;
+      start = close + comment.end.length;
+      tokens.lastIndex = start;
+      comment.end = "";
+    }
+    const token = tokens.exec(raw);
+    if (!token) return code + raw.slice(start);
+    if (token[0] === "/*" || token[0] === "<!--") {
+      code += raw.slice(start, token.index) + " ";
+      comment.end = token[0] === "/*" ? "*/" : "-->";
+      start = tokens.lastIndex;
+    } else if (token[0] === "//" || token[0].endsWith("#")) {
+      return code + raw.slice(start, token.index);
+    }
+  }
+}
+
+// Pair settings in the same block and hunk. Keep the last context line and
+// the last added line for each setting so an unchanged pair stays quiet.
+function permissiveCors(file) {
+  let wildcardLine = null;
+  let credentialLine = null;
+  let root = new Map();
+  const scopes = [];
+  const yamlScopes = [];
+  const yaml = /\.ya?ml$/i.test(file.path);
+  const comment = { end: "" };
+  for (const entry of file.lines) {
+    if (entry.kind === "hunk") {
+      scopes.length = yamlScopes.length = 0;
+      root = new Map();
+      comment.end = "";
+      continue;
+    }
+    if (entry.kind === "remove") continue;
+    const code = corsCode(entry.text, comment);
+    const added = entry.kind === "add";
+    const indent = code.search(/\S/);
+    if (indent === -1) continue;
+    if (yaml) {
+      while (yamlScopes.length && yamlScopes.at(-1).indent >= indent) yamlScopes.pop();
+    }
+    const rootScope = yamlScopes.at(-1)?.scope ?? root;
+    const tokens = [...code.matchAll(corsTokens)];
+    const settings = corsSyntax.flatMap(([pattern, family, kind]) =>
+      [...code.matchAll(pattern)].map((match) => ({ index: match.index, family, kind })));
+    settings.sort((a, b) => a.index - b.index);
+
+    let next = 0;
+    let quoted = null;
+    const advance = (index) => {
+      while (next < tokens.length && tokens[next].index < index) {
+        const token = tokens[next++];
+        if (token[0] === "(" || token[0] === "{") scopes.push(new Map());
+        else if (token[0] === ")" || token[0] === "}") scopes.pop();
+        else if (/^["'`]/.test(token[0])) quoted = token;
+      }
+    };
+    for (const setting of settings) {
+      advance(setting.index);
+      if (quoted && setting.index < quoted.index + quoted[0].length &&
+          (setting.family !== "header" || !/^["']access-control-allow-(?:origin|credentials)["']$/i.test(quoted[0]))) continue;
+      if (added && setting.kind === "wildcard") wildcardLine ??= entry.new;
+      const setter = setting.family === "header"
+        ? /\b([\w$.]+)\.(?:setHeader|set|header|append)\s*\(\s*["']?$/i.exec(code.slice(0, setting.index))
+        : null;
+      const scope = scopes.at(setter ? -2 : -1) ?? rootScope;
+      const prefix = setter ? `header:${setter[1]}` : setting.family;
+      const isCredentials = setting.kind === "credentials";
+      const key = `${prefix}:${isCredentials ? "credentials" : "origin"}`;
+      const opposite = scope.get(`${prefix}:${isCredentials ? "origin" : "credentials"}`);
+      const nearby = [opposite?.added, added ? opposite?.context : null]
+        .find((line) => line != null && entry.new - line <= 8);
+      if (nearby != null) credentialLine ??= added ? entry.new : nearby;
+      const previous = scope.get(key) ?? {};
+      previous[added ? "added" : "context"] = entry.new;
+      scope.set(key, previous);
+    }
+    advance(Infinity);
+    if (yaml && /^\s*[\w.-]+:\s*$/.test(code)) yamlScopes.push({ indent, scope: new Map() });
+  }
+  if (credentialLine !== null)
+    return {
+      severity: "high",
+      line: credentialLine,
+      title: "Permissive CORS configuration allows credentials",
+      reason: "An added CORS setting pairs a wildcard or reflected origin with credentials.",
+      action: "Restrict allowed origins to an explicit allowlist before enabling credentials.",
+    };
+  if (wildcardLine !== null)
+    return {
+      severity: "medium",
+      line: wildcardLine,
+      title: "Permissive CORS wildcard was added",
+      reason: "An added line sets Access-Control-Allow-Origin or a CORS origin option to a wildcard.",
+      action: "Restrict CORS to explicit trusted origins unless this endpoint is intentionally public without credentials.",
+    };
+  return null;
+}
 
 export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude = [], matchesGlob } = {}) {
   const config = validateConfig(options);
@@ -471,6 +611,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const productionConfig = productionConfigPath(file.path);
     const debugLeftoverRelevant = debugLeftoverPath(file.path);
     const sourceFile = !documentationOrFixturePath(file.path);
+    const nonTestSource = sourceFile && !isTest(file.path);
+    if (nonTestSource && config.rules["permissive-cors"] !== "off" &&
+        additions.some(({ text }) => /origin|credentials/i.test(text))) {
+      const corsFinding = permissiveCors(file);
+      if (corsFinding)
+        emit("permissive-cors", corsFinding.severity, file, corsFinding.line, corsFinding.title, corsFinding.reason, corsFinding.action);
+    }
+    const jsDynamicCode = dynamicCodePath(file.path);
     const chmodRelevant = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
@@ -580,12 +728,12 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added chmod command lets every user on the system change the files.",
           "Grant the least access that works, such as 755 for directories and executables or 644 for other files.",
         );
-      if (/\b(?:eval|exec)\s*\(/.test(text) && !isTest(file.path))
+      if (nonTestSource && (jsDynamicCode ? runsDynamicJavaScript(text) : legacyDynamicCode.test(text)))
         addOnce(
           "dynamic-code",
           "medium",
           "Dynamic code execution was added",
-          "The added line calls eval or exec; context determines whether it is unsafe.",
+          "The added line may run dynamic code or a shell command; context determines whether it is unsafe.",
           "Trace input provenance and prefer a parser or structured operation where possible.",
         );
       if (debugLeftoverRelevant && debugLeftover.test(text))
