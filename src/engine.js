@@ -215,9 +215,100 @@ const explicitDestructiveSql = /\b(?:drop\s+(?:table|database|schema)\b|truncate
 const uppercaseTruncate = /\bTRUNCATE\s+(?:[A-Za-z_]|["`\[])/;
 const sqlFileTruncate = /\btruncate\s+(?:[a-z_]|["`\[])/i;
 const inlineSqlTruncate = /\b(?:(?:query|execute|executemany|executescript)\s*\(\s*['"`]|sql(?:\s*\(\s*['"`]|\s*`))\s*truncate\s+(?:[a-z_]|["`\[])/i;
+const sqlFile = (path) => /\.sql$/i.test(path);
+// "Drop column" is also a UI label, so outside .sql files it needs SQL casing or context.
+const dropColumn = /\bDROP\s+COLUMN\b|\balter\s+table\b.*\b[Dd][Rr][Oo][Pp]\s+[Cc][Oo][Ll][Uu][Mm][Nn]\b/;
+const sqlFileDropColumn = /\bdrop\s+column\b/i;
 const destructiveSql = (text, path) =>
   explicitDestructiveSql.test(text) || uppercaseTruncate.test(text) ||
-  inlineSqlTruncate.test(text) || (/\.sql$/i.test(path) && sqlFileTruncate.test(text));
+  inlineSqlTruncate.test(text) || dropColumn.test(text) ||
+  (sqlFile(path) && (sqlFileTruncate.test(text) || sqlFileDropColumn.test(text)));
+
+const sqlFileTokens = /--.*|\/\*|'(?:[^']|'')*(?:'|$)|"[^"]*(?:"|$)|`[^`]*(?:`|$)|\[[^\]]*\]|[();]|(?:[^\s();'"`[/\-]|\/(?!\*)|-(?!-))+/g;
+
+// Read the statements of a .sql file from the visible lines. Returns the added
+// lines without comments, and the first added line of each DELETE or UPDATE
+// that ends inside its hunk without a WHERE clause.
+function readSqlFile(file) {
+  const code = new Map();
+  const unfiltered = new Set();
+  let statement = [];
+  let comment = false;
+  let line = null;
+  const end = () => {
+    const words = statement.filter((token) => token.depth === 0).map((token) => token.text.toUpperCase());
+    if (words[0] === "BEGIN") words.shift();
+    const rewritesRows = (words[0] === "DELETE" && words[1] === "FROM") ||
+      (words[0] === "UPDATE" && words.includes("SET"));
+    // A join can limit the rows too.
+    if (rewritesRows && !words.includes("WHERE") && !words.includes("JOIN")) {
+      const added = statement.find((token) => token.line != null);
+      if (added) unfiltered.add(added.line);
+    }
+    statement = [];
+  };
+  let depth = 0;
+  for (const { kind, text, new: number } of file.lines) {
+    if (kind === "remove") continue;
+    if (kind === "hunk") {
+      statement = [];
+      depth = 0;
+      comment = false;
+      continue;
+    }
+    line = kind === "add" ? number : null;
+    let visible = "";
+    let start = 0;
+    if (comment) {
+      const close = text.indexOf("*/");
+      if (close >= 0) start = close + 2;
+      comment = close < 0;
+    }
+    const tokens = new RegExp(sqlFileTokens);
+    tokens.lastIndex = start;
+    for (let match; !comment && (match = tokens.exec(text));) {
+      const [token] = match;
+      if (token.startsWith("--")) break;
+      if (token === "/*") {
+        const close = text.indexOf("*/", tokens.lastIndex);
+        comment = close < 0;
+        tokens.lastIndex = close + 2;
+        continue;
+      }
+      visible += (visible ? " " : "") + (token[0] === "'" ? "''" : token);
+      if (token === ";") {
+        end();
+        depth = 0;
+      } else {
+        if (token === ")") depth = Math.max(0, depth - 1);
+        statement.push({ text: token, depth, line });
+        if (token === "(") depth++;
+      }
+    }
+    if (line != null) code.set(line, visible);
+  }
+  // Nothing follows the only hunk of an added file.
+  if (file.status === "added") end();
+  return { code, unfiltered };
+}
+
+// A whole DELETE or UPDATE in one string literal, passed to a query call or
+// written with SQL casing.
+const unfilteredStatement = /^\s*(?:DELETE\s+FROM\s+[^\s;]+|UPDATE\s+[^\s;]+\s+SET\s(?:(?!\b(?:WHERE|JOIN)\b).)*)\s*;?\s*$/i;
+const sqlCasing = /^\s*(?:DELETE\s+FROM|UPDATE\s.*\sSET)\s/;
+function writesEveryRow(text, path) {
+  if (!/\b(?:delete|update)\b/i.test(text)) return false;
+  const tokens = [...text.matchAll(sqlTokens[todoSyntax(path) === "hash" ? "hash" : "c"])];
+  return tokens.some((token) => {
+    const [literal] = token;
+    if (!/^["'`]/.test(literal) || literal.length < 2 || literal.at(-1) !== literal[0]) return false;
+    const before = text.slice(0, token.index);
+    // More SQL may be joined to the string, or chained as in knex.raw(...).where().
+    if (/\+\s*$/.test(before) || /^\s*(?:\+|\\|$|["'`])/.test(text.slice(token.index + literal.length))) return false;
+    const sql = literal.slice(1, -1);
+    return unfilteredStatement.test(sql) && (sqlCasing.test(sql) || queryCall.test(before));
+  });
+}
 
 const localUrl = /\b[a-z][a-z\d+.-]*:\/\/(?:[^\s/@]+@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])/i;
 const localServiceHost = /(?:^|[\s"'`{,])[\w-]+_(?:HOST|HOSTNAME|ENDPOINT)["']?\s*[:=]\s*["']?(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])/i;
@@ -462,6 +553,62 @@ function buildsSqlFromValues(text, path) {
     }
     if (dynamic && (uppercaseSql.test(sql) || structuredSql.test(sql) ||
         (queryCall.test(before) && uppercaseSql.test(sql.toUpperCase())))) return true;
+  }
+  return false;
+}
+
+const markupPath = (path) => /\.(?:vue|svelte|html?)$/i.test(path);
+const htmlSinkWord = /innerHTML|outerHTML|document\s*\.\s*write|__html|v-html|\{\s*@html/i;
+const htmlSinks = /\.\s*(?:innerHTML|outerHTML)\s*\+?=(?!=)|\bdocument\s*\.\s*write(?:ln)?\s*\(|(?<![\w$])["']?__html["']?\s*:|\bdangerouslySetInnerHTML\s*(?:=\s*\{(?!\s*\{)|:(?!\s*\{))/g;
+const templateSinks = /(?<![\w:-])v-html\s*=\s*(["'])(.*?)\1|\{\s*@html\s+([^}]*)\}?/g;
+const sanitizerCall = /^(?:await\s+)?(?:(?:window\.)?DOMPurify\s*\.\s*sanitize|purify\.sanitize|sanitizeHtml|sanitizeHTML|xss|filterXSS)\s*\(/i;
+
+// The value is quiet when it is one fixed string or one sanitizer call.
+function safeHtmlValue(value) {
+  const fixed = /^\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|\$(?!\{)|[^`\\$])*`|null)\s*(.*)$/.exec(value);
+  if (fixed) return !fixed[1] || /^(?:[;,)}\]]|\/\/|\/\*)/.test(fixed[1]);
+  const call = sanitizerCall.exec(value.trimStart());
+  if (!call) return false;
+  let depth = 0;
+  const rest = value.trimStart().replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g, (string) => " ".repeat(string.length));
+  for (let i = call[0].length - 1; i < rest.length; i++) {
+    if (rest[i] === "(") depth++;
+    else if (rest[i] === ")" && --depth === 0) return !/^\s*(?:[+?|&.[]|as\b.*\+)/.test(rest.slice(i + 1));
+  }
+  // The call goes on in the next lines.
+  return true;
+}
+
+// document.write accepts multiple independent HTML arguments.
+function safeWriteArguments(text) {
+  let start = 0, depth = 0;
+  for (const match of text.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[()[\]{},]/g)) {
+    const token = match[0];
+    if (token === ")" && depth === 0) return safeHtmlValue(text.slice(start, match.index));
+    if (token === "," && depth === 0) {
+      if (!safeHtmlValue(text.slice(start, match.index))) return false;
+      start = match.index + 1;
+    } else if ("([{".includes(token)) depth++;
+    else if (")]}".includes(token)) depth--;
+  }
+  return safeHtmlValue(text.slice(start));
+}
+
+function writesUnsafeHtml(text, path) {
+  if (!htmlSinkWord.test(text)) return false;
+  const markup = markupPath(path);
+  if (markup) {
+    const visible = text.replace(/<!--.*?(?:-->|$)/g, " ");
+    for (const [, , directive, expression] of visible.matchAll(templateSinks))
+      if (!safeHtmlValue(directive ?? expression)) return true;
+  }
+  // Blank strings and comments, so that only code can name a sink.
+  const code = text.replace(/<!--.*?(?:-->|$)|\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
+    (token) => /^["']__html["']$/.test(token) ? token : " ".repeat(token.length));
+  for (const sink of code.matchAll(htmlSinks)) {
+    const value = text.slice(sink.index + sink[0].length);
+    // A value on the next line cannot be judged here, so it is reported.
+    if (!(sink[0].startsWith("document") ? safeWriteArguments(value) : safeHtmlValue(value))) return true;
   }
   return false;
 }
@@ -729,6 +876,9 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     }
     const jsDynamicCode = dynamicCodePath(file.path);
     const sqlSource = nonTestSource && config.rules["sql-injection"] !== "off" && sqlConcatPath(file.path);
+    const sqlStatements = sqlFile(file.path) ? readSqlFile(file) : null;
+    const sqlLiterals = nonTestSource && sqlConcatPath(file.path);
+    const htmlSource = nonTestSource && (dynamicCodePath(file.path) || markupPath(file.path));
     const chmodRelevant = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
@@ -802,13 +952,21 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line in a deployment or production configuration points to localhost, 127.0.0.1, or 0.0.0.0.",
           "Use the production service hostname or an environment variable, and keep local defaults in development-only configuration.",
         );
-      if (destructiveSql(text, file.path))
+      if (destructiveSql(sqlStatements?.code.get(line.new) ?? text, file.path))
         addOnce(
           "destructive-sql",
           "high",
           "Potentially destructive SQL",
           "An added line contains a DROP or TRUNCATE operation.",
           "Confirm target environment, backups, migration sequencing and a recovery plan.",
+        );
+      if (nonTestSource && (sqlStatements?.unfiltered.has(line.new) || (sqlLiterals && writesEveryRow(text, file.path))))
+        addOnce(
+          "destructive-sql",
+          "high",
+          "Potentially destructive SQL",
+          "An added DELETE or UPDATE statement has no WHERE clause, so it applies to every row.",
+          "Add a WHERE clause, or confirm that every row is meant and that a backup and a recovery plan exist.",
         );
       if (
         isTest(file.path) && /\b(?:it|test|describe|suite|specify|context)\s*\.\s*(?:skip|only|skipIf|skipUnless)\b|@pytest\.mark\.skip(?:if)?\b|\b(?:pytest\.skip|t\.Skip(?:f|Now)?|(?:xit|xtest|xdescribe))\s*\(/.test(
@@ -853,6 +1011,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A SQL query is built from values",
           "An added line interpolates or concatenates a value into a SQL statement; context determines whether it is unsafe.",
           "Pass values as bound parameters, and check dynamic table or column names against an allowlist.",
+        );
+      if (htmlSource && writesUnsafeHtml(text, file.path))
+        addOnce(
+          "unsafe-html",
+          "medium",
+          "Raw HTML is written to the page",
+          "An added line passes a value to an HTML sink that does not escape it; context determines whether it is unsafe.",
+          "Trace where the value comes from. Render it as text, or sanitize it with a maintained library first.",
         );
       if (debugLeftoverRelevant && debugLeftover.test(text))
         addOnce(

@@ -64,7 +64,8 @@
         "untracked-todo": { "$ref": "#/$defs/severity" },
         "linter-suppression": { "$ref": "#/$defs/severity" },
         "permissive-cors": { "$ref": "#/$defs/severity" },
-        "sql-injection": { "$ref": "#/$defs/severity" }
+        "sql-injection": { "$ref": "#/$defs/severity" },
+        "unsafe-html": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -139,7 +140,8 @@
         "untracked-todo",
         "linter-suppression",
         "permissive-cors",
-        "sql-injection"
+        "sql-injection",
+        "unsafe-html"
       ]
     },
     "relativePath": {
