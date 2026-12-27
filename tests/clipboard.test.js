@@ -55,15 +55,27 @@ test("--copy cannot be combined with --watch", () => {
 test("clipboard commands follow the platform and stop at the first that works", () => {
   const attempts = (options, works) => {
     const names = [];
-    const copied = copyText("é ✓", { ...options, run: (name, args, { input }) => {
+    const copied = copyText("é ✓", { env: { PATH: "/usr/bin", SystemRoot: "C:\\Windows" }, ...options, run: (name, args, { input }) => {
       names.push(name);
-      assert.equal(input.toString(name === "clip.exe" ? "utf16le" : "utf8"), name === "clip.exe" ? "\uFEFFé ✓" : "é ✓");
+      const windows = options.platform === "win32";
+      assert.equal(input.toString(windows ? "utf16le" : "utf8"), windows ? "\uFEFFé ✓" : "é ✓");
       return name === works ? { status: 0 } : { status: null, error: new Error("ENOENT") };
     } });
     return [copied, names];
   };
-  assert.deepEqual(attempts({ platform: "darwin" }, "pbcopy"), [true, ["pbcopy"]]);
-  assert.deepEqual(attempts({ platform: "win32" }, "clip.exe"), [true, ["clip.exe"]]);
+  assert.deepEqual(attempts({ platform: "darwin" }, "/usr/bin/pbcopy"), [true, ["/usr/bin/pbcopy"]]);
+  const clip = "C:\\Windows\\System32\\clip.exe";
+  assert.deepEqual(attempts({ platform: "win32" }, clip), [true, [clip]]);
   assert.deepEqual(attempts({ platform: "linux", wayland: true }, "xclip"), [true, ["wl-copy", "xclip"]]);
   assert.deepEqual(attempts({ platform: "linux", wayland: false }), [false, ["xclip", "xsel", "wl-copy"]]);
+});
+
+test("clipboard helpers are resolved without repository-relative search paths", () => {
+  assert.equal(copyText("report", { platform: "linux", env: { PATH: ".:bin::/usr/bin:/bin" }, run: (_, __, { env }) => {
+    assert.equal(env.PATH, "/usr/bin:/bin");
+    return { status: 0 };
+  } }), true);
+  const unexpected = () => assert.fail("expected no clipboard helper to run");
+  assert.equal(copyText("report", { platform: "linux", env: { PATH: ".:bin:" }, run: unexpected }), false);
+  assert.equal(copyText("report", { platform: "win32", env: {}, run: unexpected }), false);
 });
