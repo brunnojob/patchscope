@@ -66,7 +66,8 @@
         "permissive-cors": { "$ref": "#/$defs/severity" },
         "sql-injection": { "$ref": "#/$defs/severity" },
         "unsafe-html": { "$ref": "#/$defs/severity" },
-        "mobile-config": { "$ref": "#/$defs/severity" }
+        "mobile-config": { "$ref": "#/$defs/severity" },
+        "kubernetes-privileged": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -143,7 +144,8 @@
         "permissive-cors",
         "sql-injection",
         "unsafe-html",
-        "mobile-config"
+        "mobile-config",
+        "kubernetes-privileged"
       ]
     },
     "relativePath": {

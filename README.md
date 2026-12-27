@@ -194,6 +194,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `dockerfile-root-user`, `dockerfile-latest-tag` | Medium | Added `USER root` or `FROM <image>:latest` in a `Dockerfile*` |
 | `world-writable` | Medium | Added `chmod 777`, `chmod 0777`, `chmod a+rwx`, or `chmod ugo+rwx` in a `*.sh` or `*.bash` script, `Dockerfile*`, or workflow, including through `find -exec` or `xargs` |
 | `localhost-config` | Medium | Added `localhost`, `127.0.0.1`, or `0.0.0.0` URL or service host in production or deployment config (development files, bind addresses, and Docker health checks are excluded) |
+| `kubernetes-privileged` | Medium or high | Added `privileged: true`, `hostNetwork: true`, or `hostPID: true` (high), or `allowPrivilegeEscalation: true` or `runAsUser: 0` (medium), in a Kubernetes manifest or Helm template. See the `kubernetes-privileged` note below. |
 | `deleted-tests`, `test-scope` | Medium | Removed test file or added skip or focus marker |
 | `lockfile` | Medium | Same-directory dependency manifest and lockfile changes diverge in either direction |
 | `critical-file`, `critical-route` | Medium, high | Dockerfiles, CODEOWNERS, built-in or configured paths, and configured HTTP route declarations |
@@ -226,6 +227,8 @@ The `mobile-config` rule reads `AndroidManifest.xml`, `*.gradle`, `*.gradle.kts`
 The `tls` rule skips documentation and test fixtures. Executable tests and examples are checked. The curl check recognizes flags on simple command lines, including clustered short flags. Shell expansions, multiline commands, and unfamiliar option syntax can require manual review.
 
 The `world-writable` rule reads simple command lines outside documentation and fixtures. It skips sticky modes such as `1777`. Modes held in variables and commands nested in `sh -c` can require manual review.
+
+The `kubernetes-privileged` rule reads added lines outside tests, documentation and fixtures in `.yaml` and `.yml` files under Kubernetes, Helm, manifest, kustomize, overlay, template, deployment or infrastructure paths, files named after workload kinds, and YAML files whose visible lines show a workload `apiVersion` and `kind`. Docker Compose files and Helm `values` files are skipped. It reads one line at a time: Helm expressions, anchors, aliases and keys inside block scalars can require manual review.
 
 For a newly added binary file, the `binary` rule suggests `.gitignore` or Git LFS. The size is only known from a binary patch (`git diff --binary`); the usual `Binary files … differ` line has none. A newly added text file larger than 1 MB is reported by `large-file` with the same advice.
 

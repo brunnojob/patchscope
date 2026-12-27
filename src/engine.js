@@ -416,6 +416,85 @@ function makesWorldWritable(text) {
   return false;
 }
 
+// Pod and container settings that grant more access than a workload needs.
+// Kept to literal YAML lines; Helm expressions, anchors and aliases are not resolved.
+const kubernetesEscalations = [
+  [
+    "high",
+    /^\s*(?:-\s+)?privileged\s*:\s*(?:true|True|TRUE)(?:\s+#.*)?\s*$/,
+    "A container runs in privileged mode",
+    "An added line sets privileged: true, which gives the container access to all host devices and kernel capabilities.",
+    "Remove privileged mode, or grant only the specific capabilities the workload needs.",
+  ],
+  [
+    "high",
+    /^\s*(?:-\s+)?hostNetwork\s*:\s*(?:true|True|TRUE)(?:\s+#.*)?\s*$/,
+    "A pod shares the host network namespace",
+    "An added line sets hostNetwork: true, so the pod uses the node's network interfaces and ports.",
+    "Remove hostNetwork and expose the workload through a Service or ingress instead.",
+  ],
+  [
+    "high",
+    /^\s*(?:-\s+)?hostPID\s*:\s*(?:true|True|TRUE)(?:\s+#.*)?\s*$/,
+    "A pod shares the host process namespace",
+    "An added line sets hostPID: true, so the pod can see and signal processes on the node.",
+    "Remove hostPID unless the workload has a reviewed reason to inspect node processes.",
+  ],
+  [
+    "medium",
+    /^\s*(?:-\s+)?allowPrivilegeEscalation\s*:\s*(?:true|True|TRUE)(?:\s+#.*)?\s*$/,
+    "A container allows privilege escalation",
+    "An added line sets allowPrivilegeEscalation: true, so a process can gain more privileges than its parent.",
+    "Set allowPrivilegeEscalation: false unless the container is reviewed and needs setuid or setgid binaries.",
+  ],
+  [
+    "medium",
+    /^\s*(?:-\s+)?runAsUser\s*:\s*0(?:\s+#.*)?\s*$/,
+    "A container runs as the root user",
+    "An added line sets runAsUser: 0, which runs the container process as root.",
+    "Run as a non-root numeric user, for example with runAsNonRoot: true and a non-zero runAsUser.",
+  ],
+];
+
+const kubernetesPath =
+  /(?:^|\/)(?:\.?k8s|\.?kube|kubernetes|manifests?|kustomize|helm|overlays?|templates?|deploy(?:ments?)?|infra)\//i;
+const kubernetesName =
+  /(?:^|\/)(?:[\w.-]*[-_.])?(?:deployment|statefulset|daemonset|replicaset|replicationcontroller|cronjob|deploymentconfig|rollout|pod)(?:[-_.][\w.-]*)?\.ya?ml$/i;
+const kubernetesExcluded = (path) =>
+  /^(?:docker-)?compose[^/]*\.ya?ml$/i.test(path.split("/").pop()) ||
+  /^values(?:[-_.][\w.-]*)?\.ya?ml$/i.test(path.split("/").pop());
+const kubernetesKind = /^kind\s*:\s*(?:Pod|Deployment|StatefulSet|DaemonSet|ReplicaSet|ReplicationController|CronJob|Job|DeploymentConfig|Rollout|PodTemplate)(?:\s+#.*)?\s*$/;
+
+// YAML manifests under the usual Kubernetes or Helm paths, files named after a
+// workload kind, and YAML files whose visible lines show a Kubernetes resource header.
+function kubernetesManifest(file) {
+  if (!/\.ya?ml$/i.test(file.path) || kubernetesExcluded(file.path)) return false;
+  if (kubernetesPath.test(file.path) || kubernetesName.test(file.path)) return true;
+  let apiVersion = false;
+  let kind = false;
+  for (const line of file.lines) {
+    if (line.kind === "remove") continue;
+    if (/^apiVersion\s*:/.test(line.text)) apiVersion = true;
+    else if (kubernetesKind.test(line.text)) kind = true;
+  }
+  return apiVersion && kind;
+}
+
+// Report one finding per file for the most severe added escalation.
+function kubernetesEscalation(file) {
+  let found = null;
+  for (const { kind, text, new: line } of file.lines) {
+    if (kind !== "add") continue;
+    for (const [severity, pattern, title, reason, action] of kubernetesEscalations) {
+      if (!pattern.test(text)) continue;
+      if (!found || severityRank[severity] > severityRank[found.severity])
+        found = { severity, line, title, reason, action };
+      break;
+    }
+  }
+  return found;
+}
+
 const taskMarker = /\b(?:TODO|FIXME|HACK)\b/i;
 const taskReference = /#\d+\b|\b[A-Z][A-Z0-9_]*-\d+\b/;
 
@@ -985,6 +1064,11 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
     const seen = new Set();
+    if (nonTestSource && kubernetesManifest(file)) {
+      const escalation = kubernetesEscalation(file);
+      if (escalation)
+        emit("kubernetes-privileged", escalation.severity, file, escalation.line, escalation.title, escalation.reason, escalation.action);
+    }
     for (const line of additions) {
       const text = line.text;
       const addOnce = (rule, severity, title, reason, action) => {
