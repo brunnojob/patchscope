@@ -69,3 +69,9 @@ test("new patterns are limited to JavaScript and TypeScript files", () => {
   assert.equal(flagged("spawn(cmd, { shell: true })", "src/app.py").length, 0);
   assert.equal(flagged("exec(`ls ${dir}`)", "src/app.rb").length, 1, "eval/exec base rule still applies to any file");
 });
+
+test("new patterns are ignored in docs and fixtures", () => {
+  for (const path of ["fixtures/a.js", "docs/x.js"])
+    for (const line of ["new Function(x)", "spawn(c, { shell: true })"])
+      assert.equal(flagged(line, path).length, 0, `${path}: ${line}`);
+});

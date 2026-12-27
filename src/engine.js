@@ -586,7 +586,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       if (
         !isTest(file.path) &&
         (/\b(?:eval|exec)\s*\(/.test(text) ||
-          (dynamicCodePath(file.path) && !commentLine.test(text) && dynamicCodeJs.test(text)))
+          (dynamicCodePath(file.path) && sourceFile && !commentLine.test(text) && dynamicCodeJs.test(text)))
       )
         addOnce(
           "dynamic-code",
