@@ -88,3 +88,7 @@ test("long lines are read in linear time", () => {
     unsafe("src/a.vue", text);
   assert.ok(performance.now() - started < 2_000);
 });
+
+test("document.write checks more than the first argument", () => {
+  assert.equal(unsafe("src/view.js", 'document.write("Hello ", displayName);').length, 1);
+});
