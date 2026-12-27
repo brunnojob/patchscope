@@ -360,6 +360,9 @@ function hasUntrackedTodo(text, syntax) {
 
 const debugLeftoverPath = (path) =>
   /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
+const dynamicCodePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
+const commentLine = /^\s*(?:\/\/|\/\*|\*)/;
+const dynamicCodeJs = /\bnew\s+Function\s*\(|\bshell\s*:\s*true\b|\bexec(?:Sync)?\s*\(\s*`[^`]*\$\{/;
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
 
 function bareSuppression(text, path) {
@@ -580,12 +583,16 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added chmod command lets every user on the system change the files.",
           "Grant the least access that works, such as 755 for directories and executables or 644 for other files.",
         );
-      if (/\b(?:eval|exec)\s*\(/.test(text) && !isTest(file.path))
+      if (
+        !isTest(file.path) &&
+        (/\b(?:eval|exec)\s*\(/.test(text) ||
+          (dynamicCodePath(file.path) && !commentLine.test(text) && dynamicCodeJs.test(text)))
+      )
         addOnce(
           "dynamic-code",
           "medium",
           "Dynamic code execution was added",
-          "The added line calls eval or exec; context determines whether it is unsafe.",
+          "The added line may run dynamic code or a shell command; context determines whether it is unsafe.",
           "Trace input provenance and prefer a parser or structured operation where possible.",
         );
       if (debugLeftoverRelevant && debugLeftover.test(text))
