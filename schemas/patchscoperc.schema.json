@@ -61,7 +61,8 @@
         "localhost-config": { "$ref": "#/$defs/severity" },
         "world-writable": { "$ref": "#/$defs/severity" },
         "debug-leftover": { "$ref": "#/$defs/severity" },
-        "untracked-todo": { "$ref": "#/$defs/severity" }
+        "untracked-todo": { "$ref": "#/$defs/severity" },
+        "linter-suppression": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -133,7 +134,8 @@
         "localhost-config",
         "world-writable",
         "debug-leftover",
-        "untracked-todo"
+        "untracked-todo",
+        "linter-suppression"
       ]
     },
     "relativePath": {

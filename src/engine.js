@@ -362,6 +362,17 @@ const debugLeftoverPath = (path) =>
   /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
 
+const suppressionDirective =
+  /(?:\/\/|\/\*|#)\s*(?:@ts-ignore|@ts-nocheck|eslint-disable-next-line|eslint-disable-line|eslint-disable|noqa|type:\s*ignore)\b(.*)$/;
+
+// A bare directive hides a finding without saying why. Anything after it - a
+// rule list, a reason or the closing comment - is a deliberate choice that a
+// reviewer can judge, so only the bare form is reported.
+const bareSuppression = (text) => {
+  const match = suppressionDirective.exec(text);
+  return Boolean(match) && match[1].replace(/\*\/\s*$/, "").trim() === "";
+};
+
 const documentationOrFixturePath = (path) =>
   /(^|\/)(?:docs?|documentation)(\/|$)/i.test(path) ||
   /(^|\/)readme(?:\.[^/]*)?$/i.test(path) ||
@@ -516,6 +527,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Untracked follow-up comment",
           "An added TODO, FIXME or HACK comment has no issue reference on the same line.",
           "Link the follow-up to an issue such as #123 or PROJ-45, or resolve it in this change.",
+        );
+      if (sourceFile && bareSuppression(text))
+        addOnce(
+          "linter-suppression",
+          "low",
+          "A linter or type-checker directive was added without a reason",
+          "An added line disables lint or type checking and says nothing after the directive, so the exception cannot be reviewed.",
+          "Name the rule being silenced and why on the same line, or fix the underlying problem.",
         );
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
       if (productionConfig && !devLines.has(line.new) &&

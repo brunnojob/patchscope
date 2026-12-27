@@ -233,3 +233,23 @@ test("destructive SQL is told apart from the truncate CSS class and prose", () =
     ["src/reset.ts", 'db.query("drop table users")'],
   ]) assert.equal(flagged(path, text), true, text);
 });
+test("a bare linter or type-checker directive is reported and a justified one is not", () => {
+  const bare = analyzeDiff(patch("src/app.ts", "@@ -1,1 +1,2 @@\n const a = 1;\n+// @ts-ignore"));
+  assert.deepEqual(
+    bare.findings.filter((f) => f.rule === "linter-suppression").map((f) => [f.severity, f.path, f.line]),
+    [["low", "src/app.ts", 2]],
+  );
+
+  const justified = analyzeDiff(
+    patch("src/app.ts", "@@ -1,1 +1,2 @@\n const a = 1;\n+// @ts-ignore: the upstream types are wrong here"),
+  );
+  assert.equal(justified.findings.some((f) => f.rule === "linter-suppression"), false);
+});
+
+test("a Python noqa with a rule list is accepted and a bare one is reported", () => {
+  const listed = analyzeDiff(patch("app.py", "@@ -1,1 +1,2 @@\n x = 1\n+y = 2  # noqa: E501"));
+  assert.equal(listed.findings.some((f) => f.rule === "linter-suppression"), false);
+
+  const bare = analyzeDiff(patch("app.py", "@@ -1,1 +1,2 @@\n x = 1\n+y = 2  # noqa"));
+  assert.ok(bare.findings.some((f) => f.rule === "linter-suppression"));
+});

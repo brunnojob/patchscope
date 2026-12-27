@@ -206,6 +206,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `dynamic-code`, `large-file`, `branch-complexity` | Medium | Dynamic execution, large file change, or increased branching |
 | `untracked-todo` | Low | Added TODO, FIXME or HACK in a comment outside docs and fixtures. Link an issue on the same line (`#123` or `PROJ-45`). Depending on the file type, this line-based check recognizes `//`, `#`, `--`, `/*`, leading `*` and `<!--` and cannot follow multi-line strings or tickets on another line. |
 | `debug-leftover` | Low | Added `debugger;` or `console.log(` in `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, or `.jsx` files outside tests and `bin/` |
+| `linter-suppression` | Low | Added `@ts-ignore`, `@ts-nocheck`, `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `# noqa` or `# type: ignore` with nothing after the directive. A rule list, a reason or a closing comment on the same line is accepted, because the exception can then be reviewed. |
 | `binary`, `workflow`, `test-coverage` | Low | Diff material or context that warrants a separate check |
 
 The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, incomplete hunks, and binary files can require manual review. Use the findings to prioritize review and testing. [Security policy](SECURITY.md)
