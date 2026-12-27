@@ -757,9 +757,11 @@ function mobileConfig(file) {
       // Each part is a statement, or the name of the block that "{" opens.
       let debug = blocks.at(-1) ?? false;
       for (const [, part, end] of code.matchAll(/([^{};]*)([{};]|$)/g)) {
-        const debugBlock = end === "{" && /^\s*(?:debug|(?:getByName|named|maybeCreate|create)\s*\(\s*["']debug["']\s*\))\s*$/i.test(part);
+        const debugBlock = end === "{" &&
+          /^\s*(?:\w*debug|(?:getByName|named|maybeCreate|create)\s*\(\s*["']\w*debug["']\s*\))\s*$/i.test(part);
         const inDebug = debug || debugBlock;
-        if (added != null && !inDebug) {
+        const debugAssignment = /^\s*buildTypes\s*\.\s*\w*debug\s*\./i.test(part);
+        if (added != null && !inDebug && !debugAssignment) {
           for (const [setting, pattern] of Object.entries(gradleSettings))
             if (pattern.test(part)) report(setting, added);
         }
