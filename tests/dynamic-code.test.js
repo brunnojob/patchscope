@@ -17,15 +17,16 @@ const dynamic = (diff) => analyzeDiff(diff).findings.filter((finding) => finding
 const flagged = (line, path = "src/app.js") => dynamic(added(path, ["const a = 1;", line]));
 
 test("new Function, shell: true and interpolated exec are flagged on added JS and TS lines", () => {
-  for (const extension of ["js", "mjs", "cjs", "ts", "tsx", "jsx"]) {
+  for (const extension of ["js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "jsx"]) {
     for (const line of [
       'const f = new Function("a", body);',
       "const f = new  Function ('a', body)",
       "spawn(cmd, { shell: true });",
       "execFile(cmd, args, {shell:true})",
       "exec(`ls ${dir}`);",
-      "execSync(`rm -rf ${dir}`);",
-      "cp.exec( `rm ${dir}`, cb)",
+      "execSync(`printf ${label}`);",
+      "cp.exec( `printf ${label}`, cb)",
+      "/* review options */ spawn(tool, { 'shell': true });",
       "const out = eval(x);",
     ]) {
       const findings = flagged(line, `src/app.${extension}`);
@@ -48,6 +49,12 @@ test("comments, shell: false, plain Function names and non-interpolated template
     "const h = Function.prototype.call;",
     "execSync(`ls -la`);",
     "const a = { shell: trueish };",
+    "const ready = true; // shell: true",
+    "const ready = true; /* eval(value) */",
+    'const description = "Uses new Function(code)";',
+    'const description = "The shell: true setting";',
+    'const description = "Use exec(value)";',
+    "execSync(`printf \\${label}`);",
   ])
     assert.equal(flagged(line).length, 0, line);
 });
@@ -70,8 +77,8 @@ test("new patterns are limited to JavaScript and TypeScript files", () => {
   assert.equal(flagged("exec(`ls ${dir}`)", "src/app.rb").length, 1, "eval/exec base rule still applies to any file");
 });
 
-test("new patterns are ignored in docs and fixtures", () => {
-  for (const path of ["fixtures/a.js", "docs/x.js"])
-    for (const line of ["new Function(x)", "spawn(c, { shell: true })"])
+test("dynamic execution examples are ignored in docs and fixtures", () => {
+  for (const path of ["fixtures/a.js", "docs/x.js", "GUIDE.md"])
+    for (const line of ["new Function(x)", "spawn(c, { shell: true })", "eval(value)", "exec(command)"])
       assert.equal(flagged(line, path).length, 0, `${path}: ${line}`);
 });

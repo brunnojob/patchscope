@@ -361,9 +361,25 @@ function hasUntrackedTodo(text, syntax) {
 const debugLeftoverPath = (path) =>
   /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
 const dynamicCodePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
-const commentLine = /^\s*(?:\/\/|\/\*|\*)/;
-const dynamicCodeJs = /\bnew\s+Function\s*\(|\bshell\s*:\s*true\b|\bexec(?:Sync)?\s*\(\s*`[^`]*\$\{/;
+const legacyDynamicCode = /\b(?:eval|exec)\s*\(/;
+const dynamicCodeJs = /\bnew\s+Function\s*\(|(?:\bshell|["']shell["'])\s*:\s*true\b/;
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
+
+function runsDynamicJavaScript(text) {
+  if (!/\b(?:eval|exec|execSync|Function|shell)\b/.test(text)) return false;
+  let interpolatedExecSync = false;
+  let previousTokenEnd = 0;
+  const code = text.replace(/\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
+    (token, offset) => {
+      const precedingCode = text.slice(previousTokenEnd, offset);
+      previousTokenEnd = offset + token.length;
+      if (token.startsWith("/")) return " ";
+      if (token.startsWith("`") && /(?<!\\)(?:\\\\)*\$\{/.test(token) &&
+          /\bexecSync\s*\(\s*$/.test(precedingCode)) interpolatedExecSync = true;
+      return /^["']shell["']$/.test(token) ? token : "''";
+    });
+  return interpolatedExecSync || legacyDynamicCode.test(code) || dynamicCodeJs.test(code);
+}
 
 function bareSuppression(text, path) {
   if (/\.(?:py|pyi)$/i.test(path))
@@ -474,6 +490,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const productionConfig = productionConfigPath(file.path);
     const debugLeftoverRelevant = debugLeftoverPath(file.path);
     const sourceFile = !documentationOrFixturePath(file.path);
+    const dynamicCodeRelevant = sourceFile && !isTest(file.path);
+    const jsDynamicCode = dynamicCodePath(file.path);
     const chmodRelevant = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
@@ -583,11 +601,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added chmod command lets every user on the system change the files.",
           "Grant the least access that works, such as 755 for directories and executables or 644 for other files.",
         );
-      if (
-        !isTest(file.path) &&
-        (/\b(?:eval|exec)\s*\(/.test(text) ||
-          (dynamicCodePath(file.path) && sourceFile && !commentLine.test(text) && dynamicCodeJs.test(text)))
-      )
+      if (dynamicCodeRelevant && (jsDynamicCode ? runsDynamicJavaScript(text) : legacyDynamicCode.test(text)))
         addOnce(
           "dynamic-code",
           "medium",
