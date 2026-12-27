@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Point out newly added binary files and added files larger than 1 MB, and suggest `.gitignore` or Git LFS (#87).
+
 ## 2.4.0
 
 - Added the configurable low-severity `linter-suppression` rule for bare lint and type-check directives on added lines. Thanks to @aka-khannaji for the implementation and real-world fixtures (#94).

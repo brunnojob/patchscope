@@ -54,6 +54,7 @@ export function parseDiff(input) {
     throw new Error("This patch exceeds the 60,000-line limit.");
   if (lines.some((line) => line.length > 65_536)) throw new Error("Patch line exceeds 65,536 characters.");
   const files = [];
+  const binarySizes = new Map();
   let current = null,
     hunk = false,
     incomplete = false,
@@ -170,6 +171,11 @@ export function parseDiff(input) {
     }
     if (line.startsWith("copy to ")) current.path = pathName(line.slice(8), false) || current.path;
     if (/^(Binary files |GIT binary patch)/.test(line)) current.binary = true;
+    // The first block of a binary patch gives the size of the new content.
+    if (line === "GIT binary patch") {
+      const size = /^literal (\d+)$/.exec(lines[index + 1] ?? "");
+      if (size) binarySizes.set(current, Number(size[1]));
+    }
   }
   if (!files.length)
     throw new Error(
@@ -182,6 +188,7 @@ export function parseDiff(input) {
   );
   return {
     files,
+    binarySizes,
     incomplete: incomplete || hunk,
     warnings: [
       ...(unsupported.length ? ["Some file sections contain no supported hunks. Their content could not be inspected."] : []),
@@ -189,6 +196,8 @@ export function parseDiff(input) {
     ],
   };
 }
+const encoder = new TextEncoder();
+const assetLimit = 1_000_000;
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const breakingRules = {
   signature: ["A public callable may break callers", "A visible public declaration was removed or its signature changed.", "Check existing callers and preserve compatibility or document the migration."],
@@ -564,7 +573,20 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       emit("critical-route", "high", file, breaking.criticalRoute.line,
         "A configured critical HTTP route changed", "An added or removed route declaration matches criticalRoutes.",
         "Verify behavior with the route owner and exercise affected clients before merging.");
-    if (file.binary)
+    const addedBytes = file.status !== "added" ? 0
+      : parsed.binarySizes.get(file) ?? additions.reduce((size, { text }) => size + encoder.encode(text).length + 1, 0);
+    const oversized = addedBytes > assetLimit;
+    if (file.binary && file.status === "added")
+      emit(
+        "binary",
+        oversized ? "medium" : "low",
+        file,
+        null,
+        oversized ? "A binary file larger than 1 MB was added" : "A binary file was added",
+        "Git keeps every version of a binary file in the history, and the patch does not contain readable content for it.",
+        "Check its source, size and intended use. Add build output to .gitignore, or track an asset that must be versioned with Git LFS.",
+      );
+    else if (file.binary)
       emit(
         "binary",
         "low",
@@ -595,7 +617,17 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         "Environment files can contain deployment-specific or private values.",
         "Verify the version-control policy and inspect the affected configuration.",
       );
-    if (file.additions + file.deletions >= 400)
+    if (oversized && !file.binary)
+      emit(
+        "large-file",
+        "medium",
+        file,
+        null,
+        "A file larger than 1 MB was added",
+        "The added file stays in the Git history, so every clone downloads it.",
+        "Confirm that it belongs in the repository. Add generated files to .gitignore, or track a large asset with Git LFS.",
+      );
+    else if (file.additions + file.deletions >= 400)
       emit(
         "large-file",
         "medium",

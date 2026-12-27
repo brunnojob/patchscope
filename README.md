@@ -205,7 +205,8 @@ On the first visit, the service worker caches the static app for later offline r
 | `untracked-todo` | Low | Added TODO, FIXME or HACK in a comment outside docs and fixtures. Link an issue on the same line (`#123` or `PROJ-45`). Depending on the file type, this line-based check recognizes `//`, `#`, `--`, `/*`, leading `*` and `<!--` and cannot follow multi-line strings or tickets on another line. |
 | `debug-leftover` | Low | Added `debugger;` or `console.log(` in `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, or `.jsx` files outside tests and `bin/` |
 | `linter-suppression` | Low | Added `@ts-ignore`, `@ts-nocheck`, `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `# noqa` or `# type: ignore` with nothing after the directive. The line-based check recognizes JavaScript/TypeScript directives in JS, TS, Vue and Svelte files, and Python directives in `.py` and `.pyi`. A rule list or a reason is accepted. A closing `*/` alone is not a reason. |
-| `binary`, `workflow`, `test-coverage` | Low | Diff material or context that warrants a separate check |
+| `binary` | Low or medium | Changed or newly added binary file (medium when a binary patch shows that the added file is larger than 1 MB) |
+| `workflow`, `test-coverage` | Low | Diff material or context that warrants a separate check |
 
 The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, incomplete hunks, and binary files can require manual review. Use the findings to prioritize review and testing. [Security policy](SECURITY.md)
 
@@ -214,6 +215,8 @@ The `dynamic-code` rule flags added `eval` and `exec` calls. In JavaScript and T
 The `tls` rule skips documentation and test fixtures. Executable tests and examples are checked. The curl check recognizes flags on simple command lines, including clustered short flags. Shell expansions, multiline commands, and unfamiliar option syntax can require manual review.
 
 The `world-writable` rule reads simple command lines outside documentation and fixtures. It skips sticky modes such as `1777`. Modes held in variables and commands nested in `sh -c` can require manual review.
+
+For a newly added binary file, the `binary` rule suggests `.gitignore` or Git LFS. The size is only known from a binary patch (`git diff --binary`); the usual `Binary files … differ` line has none. A newly added text file larger than 1 MB is reported by `large-file` with the same advice.
 
 The `permissive-cors` rule skips tests, documentation, and fixtures. It pairs origins with credentials within the same visible configuration block and eight lines of diff context. Dynamically computed origins and policies split across hunks can require manual review.
 
