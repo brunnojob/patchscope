@@ -13,7 +13,7 @@ node bin/patchscope.js --demo
 Then review your own changes:
 
 ~~~sh
-npx --yes github:brunnojob/patchscope#v2.3.0
+npx --yes github:brunnojob/patchscope#v2.4.0
 ~~~
 
 To run it before every commit, copy a [Husky, Lefthook or plain Git hook recipe](docs/git-hooks.md).
@@ -95,20 +95,20 @@ The Markdown export generates this checklist from the same findings.
 
 ## CLI
 
-Use Git and Node.js 22 or newer. These commands install the `v2.3.0` release from GitHub, which requires network access the first time.
+Use Git and Node.js 22 or newer. These commands install the `v2.4.0` release from GitHub, which requires network access the first time.
 
 | Task | Command |
 | --- | --- |
-| Review all tracked local changes | `npx --yes github:brunnojob/patchscope#v2.3.0` |
-| Review only staged changes | `npx --yes github:brunnojob/patchscope#v2.3.0 scan --staged` |
-| Review a single commit | `npx --yes github:brunnojob/patchscope#v2.3.0 scan --commit <sha>` |
-| Review the unstaged working-tree diff | `npx --yes github:brunnojob/patchscope#v2.3.0 scan --unstaged` |
-| Compare the working tree to the merge base with `main` | `npx --yes github:brunnojob/patchscope#v2.3.0 scan --base main --format table` |
-| Write a JSON report and fail on critical findings | `npx --yes github:brunnojob/patchscope#v2.3.0 scan --format json --fail-on critical > review.json` |
-| Write Markdown and fail on high or critical findings | `npx --yes github:brunnojob/patchscope#v2.3.0 scan --staged --format markdown --fail-on high > review.md` |
-| Convert a saved diff to SARIF | `npx --yes github:brunnojob/patchscope#v2.3.0 scan changes.diff --format sarif > review.sarif` |
-| Scan stdin with a specific policy | `git diff --cached \| npx --yes github:brunnojob/patchscope#v2.3.0 scan - --config team-policy.json --format json` |
-| Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope#v2.3.0 init --action-ref ef8d57555031832f54866e55326504de3251dadb` |
+| Review all tracked local changes | `npx --yes github:brunnojob/patchscope#v2.4.0` |
+| Review only staged changes | `npx --yes github:brunnojob/patchscope#v2.4.0 scan --staged` |
+| Review a single commit | `npx --yes github:brunnojob/patchscope#v2.4.0 scan --commit <sha>` |
+| Review the unstaged working-tree diff | `npx --yes github:brunnojob/patchscope#v2.4.0 scan --unstaged` |
+| Compare the working tree to the merge base with `main` | `npx --yes github:brunnojob/patchscope#v2.4.0 scan --base main --format table` |
+| Write a JSON report and fail on critical findings | `npx --yes github:brunnojob/patchscope#v2.4.0 scan --format json --fail-on critical > review.json` |
+| Write Markdown and fail on high or critical findings | `npx --yes github:brunnojob/patchscope#v2.4.0 scan --staged --format markdown --fail-on high > review.md` |
+| Convert a saved diff to SARIF | `npx --yes github:brunnojob/patchscope#v2.4.0 scan changes.diff --format sarif > review.sarif` |
+| Scan stdin with a specific policy | `git diff --cached \| npx --yes github:brunnojob/patchscope#v2.4.0 scan - --config team-policy.json --format json` |
+| Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope#v2.4.0 init --action-ref 0c9f80f5f093863999ab0e9d73522dbd0d63c757` |
 
 To skip generated files for one scan, run `patchscope scan --exclude 'vendor/**' --exclude '**/*.generated.js'`. Quote each glob so the shell passes it unchanged. Patterns use Node.js `path.posix.matchesGlob` (Node.js 22.5+) against repository-relative paths. Matching files are omitted before rules, summaries and failure thresholds are evaluated.
 

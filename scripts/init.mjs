@@ -2,7 +2,7 @@ import { lstat, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { configName } from "./config.mjs";
 
-const release = "ef8d57555031832f54866e55326504de3251dadb";
+const release = "0c9f80f5f093863999ab0e9d73522dbd0d63c757";
 
 export function setupWorkflow(ref = release) {
   return `name: PatchScope PR review
