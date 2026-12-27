@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Point out newly added binary files and added files larger than 1 MB, and suggest `.gitignore` or Git LFS (#87).
+- Group the findings of the Markdown report by severity, with a count for each (#89).
 
 ## 2.4.0
 
