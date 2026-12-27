@@ -63,7 +63,8 @@
         "debug-leftover": { "$ref": "#/$defs/severity" },
         "untracked-todo": { "$ref": "#/$defs/severity" },
         "linter-suppression": { "$ref": "#/$defs/severity" },
-        "permissive-cors": { "$ref": "#/$defs/severity" }
+        "permissive-cors": { "$ref": "#/$defs/severity" },
+        "sql-injection": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -137,7 +138,8 @@
         "debug-leftover",
         "untracked-todo",
         "linter-suppression",
-        "permissive-cors"
+        "permissive-cors",
+        "sql-injection"
       ]
     },
     "relativePath": {
