@@ -7,6 +7,7 @@
 - Group the findings of the Markdown report by severity, with a count for each (#89).
 - Added a configurable `sql-injection` review prompt for same-line SQL interpolation and concatenation (#85).
 - Added a configurable `unsafe-html` review prompt for raw HTML sinks such as `dangerouslySetInnerHTML`, `v-html`, `{@html}` and `innerHTML` (#110).
+- Added inline `patchscope-ignore <rule-id>` directives on added lines for C-style, hash-comment and HTML files; matching findings move to the suppressed list and count in the CLI summary (#116).
 
 ## 2.4.0
 

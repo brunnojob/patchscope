@@ -167,6 +167,8 @@ The current source accepts an optional `$schema` field for IDE autocomplete and 
 
 An entry ending in `/` matches descendants. Other entries match exactly. HTTP route checks inspect visible Express-style and Python route declarations and OpenAPI YAML route or method declarations. Use `criticalPaths` for changes inside an implementation or in other frameworks. Set a rule to `critical`, `high`, `medium`, `low`, or `off`. A suppression requires a rule, exact path, and reason. An optional `line` restricts it to a new-file line. Suppressed findings remain visible in exported reports and do not count toward the threshold.
 
+An added line can also silence rules on that same line with an inline comment: `// patchscope-ignore <rule-id>` in JavaScript, TypeScript and other C-style files, `# patchscope-ignore <rule-id>` in Python, YAML, shell and other hash-comment files, or `<!-- patchscope-ignore <rule-id> -->` in HTML and Markdown files. Separate several rule IDs with spaces or commas. The directive must list known rule IDs and nothing else; without one, or with an unknown word, it disables nothing. Inline directives only affect findings on that added line. They still appear as suppressed findings in JSON, Markdown and SARIF reports, and they count in the CLI summary’s suppressed total.
+
 ## GitHub Action
 
 Run `patchscope init` from the target repository and commit the generated files. Init preserves any existing workflow or configuration. For an immutable setup, run `patchscope init --action-ref <40-character-reviewed-commit-sha>`. The generated workflow pins a reviewed Action commit by default. Review the pin before enabling write permissions.

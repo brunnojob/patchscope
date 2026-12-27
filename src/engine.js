@@ -1,5 +1,5 @@
 import { isTest, isWorkflow, movedTestFiles, workflowReview } from "./review-context.js";
-import { validateConfig, configureFindings, matchesPath } from "./config.js";
+import { ruleIds, validateConfig, configureFindings, matchesPath } from "./config.js";
 import { branchPoints, breakingChanges, criticalPath, moduleFor, secretRule, severityRank } from "./change-risk.js";
 import { dependencyMismatches } from "./dependencies.js";
 import { markdownLiteral, markdownText } from "./markdown.js";
@@ -621,6 +621,32 @@ function bareSuppression(text, path) {
   return false;
 }
 
+// Read same-line `patchscope-ignore` directives from an added line. Only the
+// comment form of the file's syntax counts, and every listed token must be a
+// rule ID, so a directive without a rule or with unknown words disables nothing.
+function inlineIgnoreRules(text, path) {
+  if (!text.includes("patchscope-ignore")) return [];
+  const syntax = todoSyntax(path);
+  const values = [];
+  if (syntax === "c") {
+    const line = text.match(/\/\/\s*patchscope-ignore\b([^\n]*)$/);
+    if (line) values.push(line[1]);
+    for (const block of text.matchAll(/\/\*+\s*patchscope-ignore\b([\s\S]*?)\*\//g)) values.push(block[1]);
+  } else if (syntax === "hash") {
+    const hash = text.match(/#\s*patchscope-ignore\b([^\n]*)$/);
+    if (hash) values.push(hash[1]);
+  } else if (syntax === "mixed") {
+    for (const html of text.matchAll(/<!--\s*patchscope-ignore\b([\s\S]*?)-->/g)) values.push(html[1]);
+  }
+  const rules = new Set();
+  for (const value of values) {
+    const ids = value.trim().split(/[\s,]+/);
+    if (!ids.every((id) => ruleIds.includes(id))) continue;
+    for (const id of ids) rules.add(id);
+  }
+  return [...rules];
+}
+
 const documentationOrFixturePath = (path) =>
   /(^|\/)(?:docs?|documentation)(\/|$)/i.test(path) ||
   /(^|\/)readme(?:\.[^/]*)?$/i.test(path) ||
@@ -1064,12 +1090,28 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       "Source code changed, but this patch contains no changed test files. Existing tests may already cover it.",
       "Run the relevant suite and add a regression test when behavior changes.",
     );
+  const inlineIgnores = new Map();
+  for (const file of parsed.files) {
+    let lines = null;
+    for (const line of file.lines) {
+      if (line.kind !== "add") continue;
+      const rules = inlineIgnoreRules(line.text, file.path);
+      if (rules.length) (lines ??= new Map()).set(line.new, rules);
+    }
+    if (lines) inlineIgnores.set(file.path, lines);
+  }
   const { active: configured, suppressed } = configureFindings(findings, config);
   const active = configured.filter((finding) => {
     const destination = finding.rule === "deleted-tests" && movedTests.get(finding.path);
-    if (!destination) return true;
-    suppressed.push({ ...finding, justification: `Complete deleted test content reappears unchanged in added test file ${destination}. Verify test discovery and imports after the move.` });
-    return false;
+    if (destination) {
+      suppressed.push({ ...finding, justification: `Complete deleted test content reappears unchanged in added test file ${destination}. Verify test discovery and imports after the move.` });
+      return false;
+    }
+    if (finding.line !== null && inlineIgnores.get(finding.path)?.get(finding.line)?.includes(finding.rule)) {
+      suppressed.push({ ...finding, justification: "Suppressed by an inline patchscope-ignore directive." });
+      return false;
+    }
+    return true;
   });
   active.sort(
     (a, b) =>
