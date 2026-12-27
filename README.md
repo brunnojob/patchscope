@@ -199,7 +199,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `critical-file`, `critical-route` | Medium, high | Dockerfiles, CODEOWNERS, built-in or configured paths, and configured HTTP route declarations |
 | `environment` | High or low | Environment file changes, with low severity for example, sample, and template files |
 | `breaking-signature`, `breaking-route`, `breaking-schema` | High | Visible change to a public callable, HTTP route, or GraphQL or OpenAPI schema |
-| `destructive-sql`, `tls` | High | Destructive SQL operation or disabled certificate verification (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `curl --insecure`) |
+| `destructive-sql`, `tls` | High | Destructive SQL (`DROP`, `TRUNCATE`, or `DELETE` and `UPDATE` without `WHERE`) or disabled certificate verification (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `curl --insecure`) |
 | `permissive-cors` | Medium or high | Added wildcard CORS header or origin (`Access-Control-Allow-Origin: *`, `origin: '*'`, `allow_origins=["*"]`), or reflected `origin: true` paired with `credentials: true` (high severity when paired with credentials) |
 | `sql-injection` | Medium | Added SQL statement built with an interpolated template literal or `+` concatenation. See the `sql-injection` note below. |
 | `dynamic-code`, `large-file`, `branch-complexity` | Medium | Dynamic code or shell execution, large file change, or increased branching. See the `dynamic-code` note below. |
@@ -214,6 +214,8 @@ The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, inco
 The `dynamic-code` rule flags added `eval` and `exec` calls. In JavaScript and TypeScript it also checks `new Function`, `shell: true`, and interpolated `execSync` templates. It skips tests, docs and fixtures and ignores same-line JavaScript comments and quoted examples. Multiline syntax and aliases can require manual review.
 
 The `sql-injection` rule checks template literals in JavaScript and TypeScript, and `+` concatenation in those files and in Python, Ruby, Go, Java, Kotlin, C#, Scala and Swift. It skips tests, docs and fixtures, tagged templates such as `` sql`...` ``, generated placeholders, numbers, conversions such as `Number(id)` and `CONSTANT_CASE` names, including `Tables.USERS`. An uppercase field of a variable, such as `user.ID`, is reported. It reads one line at a time and cannot tell whether a value was validated. Statements split across lines, Python f-strings and other string formatting can require manual review.
+
+The `destructive-sql` rule looks for `DROP TABLE`, `DROP DATABASE`, `DROP SCHEMA`, `DROP COLUMN` and `TRUNCATE`, and skips comments in `.sql` files. It also reports `DELETE FROM` and `UPDATE` without a `WHERE` clause: in `.sql` files when the diff shows the whole statement, and in the languages of the `sql-injection` rule when one string on one line holds it. That second check skips tests, docs and fixtures, and statements with a `JOIN`. Statements inside function bodies, after a `WITH` clause, or written with a query builder such as Knex `dropTable()` can require manual review.
 
 The `tls` rule skips documentation and test fixtures. Executable tests and examples are checked. The curl check recognizes flags on simple command lines, including clustered short flags. Shell expansions, multiline commands, and unfamiliar option syntax can require manual review.
 
