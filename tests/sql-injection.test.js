@@ -68,6 +68,63 @@ test("parameterized and constant queries are not flagged", () => {
     assert.equal(flagged(line).length, 0, line);
 });
 
+test("values that only look fixed are flagged", () => {
+  for (const [line, path] of [
+    // An uppercase field of a variable is not a constant.
+    ["db.query(`SELECT * FROM orders WHERE owner = ${req.query.ID}`);"],
+    ['rows, err := db.Query("SELECT * FROM users WHERE id = \'" + user.ID + "\'")', "src/db.go"],
+    ['var cmd = new SqlCommand("SELECT * FROM Users WHERE Id = " + model.ID, conn);', "src/Db.cs"],
+    // String.raw joins its values like an untagged template.
+    ["db.query(String.raw`SELECT * FROM users WHERE name = '${name}'`);"],
+    // Only the number after $ belongs to the placeholder.
+    ['db.query("SELECT * FROM users WHERE id = $" + index + filter, values);'],
+    ["db.query(`SELECT * FROM users WHERE id = $${index} ORDER BY ${sort}`, values);"],
+    // A field such as req.query.id is not a placeholder number.
+    ['db.query("SELECT * FROM users WHERE id = $" + req.query.id);'],
+    ["db.query(`SELECT * FROM users WHERE id = $${req.query.id}`);"],
+    ['db.query("SELECT * FROM users WHERE id = $" + req.params["id"]);'],
+    ['db.query("SELECT * FROM users LIMIT " + Number(limit) + filter);'],
+    ["db.query(`SELECT * FROM users WHERE id IN (${ids.map((id) => id).join(\",\")})`);"],
+    ['cur.execute("SELECT * FROM users WHERE id IN (" + ",".join(ids) + ")")', "src/db.py"],
+    ['db.query("SELECT * FROM " + USERS_TABLE + " WHERE id = " + id).then(done);'],
+  ])
+    assert.equal(flagged(line, path).length, 1, line);
+});
+
+test("more statement forms are recognized", () => {
+  for (const [line, path] of [
+    ["db.prepare(`INSERT OR REPLACE INTO cache (k, v) VALUES ('${key}', 1)`).run();"],
+    ["db.query(`INSERT IGNORE INTO tags (name) VALUES ('${tag}')`);"],
+    ["const q = `WITH t AS (SELECT 1) SELECT * FROM t WHERE id = ${id}`;"],
+    ['cur.execute("SELECT id\\nFROM users WHERE id = " + user_id)', "src/db.py"],
+  ])
+    assert.equal(flagged(line, path).length, 1, line);
+});
+
+test("bound values and fixed parts stay quiet in common client libraries", () => {
+  for (const [line, path] of [
+    ['db.prepare("SELECT * FROM users WHERE id = @id").get({ id });'],
+    ['pool.query({ text: "SELECT * FROM users WHERE id = $1", values: [prefix + id] });'],
+    ["await prisma.$queryRaw(Prisma.sql`SELECT * FROM users WHERE id = ${id}`);", "src/db.ts"],
+    ['db.Query("SELECT * FROM users WHERE id = $1 " + "AND org = $2", user.ID, org)', "src/db.go"],
+    ['db.query("SELECT * FROM " + Contract.Users.TABLE_NAME + " WHERE id = ?", args);', "src/Db.java"],
+    ['cur.execute("SELECT * FROM users WHERE id IN (" + ",".join("?" * len(ids)) + ")", ids)', "src/db.py"],
+    ['cur.execute("SELECT * FROM users WHERE id IN (" + ",".join(placeholders) + ")", ids)', "src/db.py"],
+    ['db.query("SELECT * FROM " + USERS_TABLE).then((rows) => rows.length);'],
+    ["db.query(`SELECT * FROM ${_USERS} WHERE id = ?`, [id]);"],
+    ['db.query(`SELECT * FROM users WHERE id IN (${ids.map(() => "?").join(", ")})`, ids);'],
+    ['db.query("SELECT * FROM users WHERE id IN (" + ids.map(() => "?").join(",") + ")", ids);'],
+    ['db.query("SELECT * FROM users WHERE id = $" + (index + 1) + " AND org = $" + (index + 2), values);'],
+    ["db.query(`SELECT * FROM users WHERE id = $${values.length} AND org = $${values.push(org)}`, values);"],
+    ['db.query("SELECT * FROM users WHERE id = $" + this.index + " AND org = $" + state.paramIndex, values);'],
+    ['db.query("SELECT * FROM users WHERE id = " + parseInt(req.query.id, 10));'],
+    ["db.query(`SELECT * FROM users LIMIT ${Number(req.query.limit)}`);"],
+    ['cur.execute("SELECT * FROM users LIMIT " + str(int(limit)))', "src/db.py"],
+    ['db.Query("SELECT * FROM users LIMIT " + strconv.Itoa(limit))', "src/db.go"],
+  ])
+    assert.equal(flagged(line, path).length, 0, line);
+});
+
 test("prose, comments and unrelated strings are not flagged", () => {
   for (const line of [
     "const label = `Select a file from ${folder}`;",
