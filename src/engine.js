@@ -862,8 +862,11 @@ export function toMarkdown(report, { maxLength = Infinity } = {}) {
     ...report.warnings.map((w) => `> ${markdownText(w)}`),
     "",
   ];
-  const details = report.findings.map((f) => [
-      `## ${f.severity.toUpperCase()} · ${markdownText(f.title)}`,
+  // Each severity starts with its own heading, in the section of its first finding.
+  const details = Object.entries(Object.groupBy(report.findings, (f) => f.severity)).flatMap(([severity, group]) =>
+    group.map((f, index) => [
+      ...(index ? [] : [`## ${severity.toUpperCase()} (${group.length})`, ""]),
+      `### ${markdownText(f.title)}`,
       "",
       `File: ${markdownLiteral(f.path)}${f.line ? ` · new line ${f.line}` : ""}`,
       "",
@@ -871,7 +874,7 @@ export function toMarkdown(report, { maxLength = Infinity } = {}) {
       "",
       `- [ ] ${markdownText(f.action)}`,
       "",
-  ]);
+    ]));
   if (!report.findings.length)
     details.push(["No active heuristic flags. Review and test the patch normally.", ""]);
   if (report.suppressed?.length) {

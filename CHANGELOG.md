@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Group the findings of the Markdown report by severity, with a count for each (#89).
+
 ## 2.4.0
 
 - Added the configurable low-severity `linter-suppression` rule for bare lint and type-check directives on added lines. Thanks to @aka-khannaji for the implementation and real-world fixtures (#94).
