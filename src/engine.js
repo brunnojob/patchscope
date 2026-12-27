@@ -399,7 +399,7 @@ function runsDynamicJavaScript(text) {
 const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
 const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
 // An unclosed string runs to the end of the line, which also keeps matching linear.
-const sqlTokens = {
+const codeTokens = {
   c: /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
   hash: /#.*|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
 };
@@ -425,7 +425,7 @@ function buildsSqlFromValues(text, path) {
   if (!sqlKeyword.test(text)) return false;
   text = text.replace(placeholderList, "placeholders").replace(numericCall, "0");
   const hash = todoSyntax(path) === "hash";
-  const tokens = [...text.matchAll(sqlTokens[hash ? "hash" : "c"])];
+  const tokens = [...text.matchAll(codeTokens[hash ? "hash" : "c"])];
   const isString = (token) => token && /^["'`]/.test(token[0]);
   for (let i = 0; i < tokens.length; i++) {
     if (!isString(tokens[i])) continue;
@@ -732,6 +732,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const chmodRelevant = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
+    const testFile = isTest(file.path);
+    const testCode = (text) => text.replace(codeTokens[commentSyntax === "hash" ? "hash" : "c"], " ");
     const seen = new Set();
     for (const line of additions) {
       const text = line.text;
@@ -811,9 +813,9 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Confirm target environment, backups, migration sequencing and a recovery plan.",
         );
       if (
-        isTest(file.path) && !/^\s*(?:\/\/|#|\*)/.test(text) && /\b(?:it|test|describe|suite|specify|context)\s*\.\s*(?:skip|only|skipIf|skipUnless)\b|@pytest\.mark\.skip(?:if)?\b|\b(?:pytest\.skip|t\.Skip(?:f|Now)?|(?:xit|xtest|xdescribe|fit|ftest|fdescribe))\s*\(/.test(
-          text,
-        )
+        testFile && !/^\s*\*/.test(text) && ( /\b(?:it|test|describe|suite|specify|context)\s*\.\s*(?:skip|only|skipIf|skipUnless)\b|@pytest\.mark\.skip(?:if)?\b|\b(?:pytest\.skip|t\.Skip(?:f|Now)?|(?:xit|xtest|xdescribe))\s*\(/.test(
+          testCode(text),
+        ) || (jsDynamicCode && /(?<![\w$.])(?:fit|ftest|fdescribe)\s*\(/.test(testCode(text))))
       )
         addOnce(
           "test-scope",
@@ -863,9 +865,9 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Remove it, or keep it only if the output or breakpoint is intentional.",
         );
     }
-    if (isTest(file.path) && file.status !== "deleted" && !seen.has("test-scope")) {
+    if (testFile && file.status !== "deleted" && !seen.has("test-scope")) {
       const assertionCall = /^\s*(?:assert\b)|\b(?:expect|assert(?:\.\w+)?|self\.assert\w*|pytest\.raises|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)|require\.\w+)\s*\(/;
-      const isAssertionLine = (line) => !/^\s*(?:\/\/|#|\*)/.test(line.text) && assertionCall.test(line.text);
+      const isAssertionLine = (line) => !/^\s*(?:\/\/|#|\*)/.test(line.text) && assertionCall.test(testCode(line.text));
       let removedAssertion = null;
       let addedAssertion = false;
       const flushHunk = () => {
@@ -874,7 +876,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
             "test-scope",
             "medium",
             file,
-            removedAssertion.old ?? null,
+            null,
             "Test assertions were removed without replacement",
             "A diff hunk in a test file deletes one or more assertion calls without adding a replacement assertion.",
             "Confirm the removed assertions are intentionally retired or covered elsewhere, and restore any accidentally dropped checks.",

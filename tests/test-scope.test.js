@@ -85,3 +85,13 @@ test("does not flag replaced assertions or non-test files", () => {
   assert.deepEqual(scopeFindings(replacedPy), []);
   assert.deepEqual(scopeFindings(nonTest), []);
 });
+
+test("quoted text, inline comments and method names are not test controls", () => {
+  for (const line of ["model.fit(data);", "const hint = 'fdescribe(';","run(); // fit()"])
+    assert.deepEqual(scopeFindings(added("tests/app.test.js", [line])), []);
+  for (const line of ["+  run(); // expect(value)", "+  log('expect(value)');"]) {
+    const findings = scopeFindings(modified("tests/app.test.js", ["-  expect(value).toBe(1);", line]));
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].line, null);
+  }
+});
