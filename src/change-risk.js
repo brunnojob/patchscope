@@ -3,7 +3,9 @@ import { matchesPath } from "./config.js";
 
 const codeFile = /\.(?:[cm]?[jt]sx?|py|go|rs|java|rb|cs|php)$/i;
 const comment = /^\s*(?:#|\/\/|\/?\*)/;
-const literal = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|(?:\/\/|#).*$/g;
+const quotedLiteral = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/.source;
+const literal = new RegExp(`${quotedLiteral}|(?://|#).*$`, "g");
+const jwtLiteral = new RegExp(`${quotedLiteral}|/\\*.*?(?:\\*/|$)|//.*$`, "g");
 const branch = /\b(?:if|elif|else\s+if|for|while|case|catch|except)\b|&&|\|\||\?\?/g;
 
 export const severityRank = Object.freeze({ clear: 0, low: 1, info: 1, medium: 2, high: 3, critical: 4 });
@@ -35,9 +37,33 @@ function shannonEntropy(value) {
   return entropy;
 }
 
+function hasLiteralJwtKey(text) {
+  if (!text.includes("jwt") || /^\s*[#*]/.test(text)) return false;
+  // Mask strings before counting delimiters. Only nonempty static strings become "".
+  const code = text.replace(jwtLiteral, (value) => {
+    if (value.startsWith("/")) return " ";
+    if (value.length === 2 || (value.startsWith("`") && value.replace(/\\./g, "").includes("${"))) return "0";
+    return '""';
+  });
+  // A true entry marks a jwt.sign call still parsing its payload.
+  const stack = [];
+  for (const { 0: token, index } of code.matchAll(/(?<![\w$])jwt\s*\.\s*sign\s*\(|[()\[\]{},]/g)) {
+    if (token.startsWith("jwt")) stack.push(true);
+    else if ("([{".includes(token)) stack.push(false);
+    else if (")]}".includes(token)) stack.pop();
+    else if (stack.at(-1)) {
+      // Only the second argument is the signing key, never an options argument.
+      if (/^\s*""\s*[,)]/.test(code.slice(index + 1))) return true;
+      stack[stack.length - 1] = false;
+    }
+  }
+  return false;
+}
+
 export function secretRule(text, path) {
   if (/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(text))
     return "private-key";
+  if (hasLiteralJwtKey(text)) return "credential";
   if (providerToken.test(text) || /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s/]+:[^@\s/]+@/i.test(text))
     return "credential";
   const match = namedSecret.exec(text);
