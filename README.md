@@ -1,5 +1,7 @@
 # PatchScope
 
+[![PatchScope Workbench showing a staged VS Code diff and a review prompt for a missing lockfile](docs/media/patchscope-workbench-preview.png)](https://brunnojob.github.io/patchscope/)
+
 Review Git diffs for leaked credentials, risky workflows, breaking changes, and regressions. The CLI, GitHub Action, and offline Workbench share a deterministic engine with zero runtime dependencies. Analysis runs locally without AI or API keys.
 
 From a PatchScope checkout, try the built-in sample diff. The demo needs only Node.js and runs offline:
@@ -23,9 +25,11 @@ To run it before every commit, copy a [Husky, Lefthook or plain Git hook recipe]
 
 ## See PatchScope in action
 
-A missing `package-lock.json` broke `npm ci` for a new VS Code test package. In this replay, PatchScope flags the staged manifest and exits `2`. With the upstream lockfile staged, PatchScope reports zero findings and `npm ci` succeeds. [VS Code PR #331862](https://github.com/microsoft/vscode/pull/331862)
+A new VS Code test package needs `package-lock.json` for a clean install. This replay uses the upstream manifest to reproduce the failure, then shows PatchScope flagging the staged change and exiting `2`. Staging the upstream lockfile clears the finding and lets `npm ci --ignore-scripts` succeed. [VS Code PR #331862](https://github.com/microsoft/vscode/pull/331862)
 
-![Terminal demo showing npm ci fail, PatchScope identify the missing lockfile change, and both checks pass after the lockfile is staged](docs/media/patchscope-lockfile-demo.gif)
+[![Silent 3D demo showing PatchScope find a missing lockfile and verify the fix at 2× speed](docs/media/patchscope-lockfile-demo.gif)](https://brunnojob.github.io/patchscope/docs/media/patchscope-lockfile-3d.mp4)
+
+[Watch the 26-second MP4](https://brunnojob.github.io/patchscope/docs/media/patchscope-lockfile-3d.mp4) · English captions · 2× speed · Silent
 
 ## Real-World PR Incident: Leaked Secret + Unpinned Workflow + Deleted Test
 
