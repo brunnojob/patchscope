@@ -59,6 +59,48 @@ test("detects provider tokens, private key headers and unquoted settings without
   }
 });
 
+test("flags literal JWT signing keys without including source or key values in reports", () => {
+  const key = "dummy-jwt-key";
+  for (const line of [
+    `jwt.sign(payload, '${key}');`,
+    `jwt.sign({ sub: user.id, roles: ["a", "b"] }, "${key}", { expiresIn: "1h" });`,
+    "jwt.sign(makePayload(user, 'a,b'), `" + key + "`);",
+  ]) {
+    const report = analyzeDiff(diff("src/session.js", [], [line]));
+    const match = report.findings.find((item) => item.rule === "credential");
+    assert.equal(match?.line, 1);
+    assert.equal(match.severity, "high");
+    for (const output of [JSON.stringify(report), toMarkdown(report), JSON.stringify(toSarif(report))]) {
+      assert.ok(!output.includes(key));
+      assert.ok(!output.includes("jwt.sign"));
+    }
+  }
+});
+
+test("ignores removed JWT calls, indirect keys and literals outside the signing key", () => {
+  const removed = ["jwt.sign(payload, 'dummy-old-key');"];
+  const added = [
+    "jwt.sign(payload, process.env.JWT_KEY);",
+    "jwt.sign(lookup(user, 'role'), key, 'options');",
+    "jwt.sign('user,role', `${key}`);",
+    "jwt.sign(payload, 'prefix-' + key);",
+    "jwt.verify(token, 'dummy-key');",
+    "$jwt.sign(payload, 'dummy-key');",
+    " * jwt.sign(payload, 'dummy-key');",
+    "// jwt.sign(payload, 'dummy-key');",
+    "/* jwt.sign(payload, 'dummy-key'); */",
+    `const example = "jwt.sign(payload, 'dummy-key')";`,
+  ];
+  assert.equal(finding("src/session.js", removed, added, "credential"), undefined);
+});
+
+test("recognizes RSA, OpenSSH and EC private key headers", () => {
+  for (const type of ["RSA", "OPENSSH", "EC"]) {
+    const header = `-----BEGIN ${type} PRIVATE KEY-----`;
+    assert.equal(finding("dummy.pem", [], [header], "private-key")?.severity, "critical");
+  }
+});
+
 test("groups module impact, flags critical paths and estimates branch deltas", () => {
   const path = "apps/web/src/auth/session.ts";
   const report = analyzeDiff(diff(path, ["if (a) ok();"], [

@@ -35,9 +35,33 @@ function shannonEntropy(value) {
   return entropy;
 }
 
+function hasLiteralJwtKey(text) {
+  if (!text.includes("jwt") || /^\s*\*/.test(text)) return false;
+  // Mask strings before counting delimiters. Only nonempty static strings become "".
+  const code = text.replace(literal, (value) => {
+    if (value.startsWith("//") || value.startsWith("#")) return "";
+    if (value.length === 2 || (value.startsWith("`") && value.includes("${"))) return "0";
+    return '""';
+  }).replace(/\/\*.*?(?:\*\/|$)/g, " ");
+  // A true entry marks a jwt.sign call still parsing its payload.
+  const stack = [];
+  for (const { 0: token, index } of code.matchAll(/(?<![\w$])jwt\s*\.\s*sign\s*\(|[()\[\]{},]/g)) {
+    if (token.startsWith("jwt")) stack.push(true);
+    else if ("([{".includes(token)) stack.push(false);
+    else if (")]}".includes(token)) stack.pop();
+    else if (stack.at(-1)) {
+      // Only the second argument is the signing key, never an options argument.
+      if (/^\s*""\s*[,)]/.test(code.slice(index + 1))) return true;
+      stack[stack.length - 1] = false;
+    }
+  }
+  return false;
+}
+
 export function secretRule(text, path) {
   if (/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(text))
     return "private-key";
+  if (hasLiteralJwtKey(text)) return "credential";
   if (providerToken.test(text) || /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s/]+:[^@\s/]+@/i.test(text))
     return "credential";
   const match = namedSecret.exec(text);

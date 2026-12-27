@@ -151,6 +151,21 @@ test("CLI and Action load explicit configuration and export SARIF", async () => 
   }
 });
 
+test("CLI reports a literal JWT signing key without printing it in terminal or SARIF output", () => {
+  const key = "dummy-cli-key";
+  const input = `--- a/session.js\n+++ b/session.js\n@@ -0,0 +1 @@\n+jwt.sign(payload, '${key}');\n`;
+  for (const args of [[], ["--format", "sarif"]]) {
+    const result = spawnSync(process.execPath, ["bin/patchscope.js", "scan", "-", "--fail-on", "high", ...args],
+      { input, encoding: "utf8" });
+    assert.equal(result.status, 2, result.stderr);
+    if (args.length) assert.ok(JSON.parse(result.stdout).runs[0].results.some((item) => item.ruleId === "credential"));
+    else assert.match(result.stdout, /A possible credential was added/);
+    const output = result.stdout + result.stderr;
+    assert.ok(!output.includes(key));
+    assert.ok(!output.includes("jwt.sign"));
+  }
+});
+
 test("critical threshold passes high-only findings and rejects critical findings after export", () => {
   const high = spawnSync(process.execPath, ["bin/patchscope.js", "scan", "docs/example.diff", "--fail-on", "critical", "--format", "sarif"], {
     encoding: "utf8",
