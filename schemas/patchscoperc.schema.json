@@ -12,6 +12,11 @@
       "pattern": "\\S",
       "description": "Optional JSON Schema URL for editor autocomplete and validation."
     },
+    "inlineSuppressions": {
+      "type": "array",
+      "description": "Allow these rules to be suppressed by a same-line comment with a reason. Empty by default.",
+      "items": { "$ref": "#/$defs/ruleId" }
+    },
     "criticalPaths": {
       "type": "array",
       "maxItems": 500,

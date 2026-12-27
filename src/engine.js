@@ -797,6 +797,29 @@ function bareSuppression(text, path) {
   return false;
 }
 
+// Only same-line comments in a supported syntax can opt out of an enabled rule.
+const inlineHashTokens = /(?:^|\s)#.*|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g;
+const inlineHtmlTokens = /<!--.*?-->|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g;
+
+function inlineIgnoreRules(text, path, allowed) {
+  if (!text.includes("patchscope-ignore")) return [];
+  const syntax = todoSyntax(path);
+  const tokens = syntax === "c" ? sqlTokens.c : syntax === "hash" ? inlineHashTokens :
+    /\.(?:html?|md|markdown|mdx)$/i.test(path) ? inlineHtmlTokens : null;
+  if (!tokens) return [];
+  const rules = new Set();
+  for (const [token] of text.matchAll(tokens)) {
+    if (/^["'`]/.test(token)) continue;
+    if (token.startsWith("/*") && !token.endsWith("*/")) continue;
+    const comment = token.trimStart().replace(/^(?:\/\/|\/\*|#|<!--)\s*|\s*(?:\*\/|-->)$/g, "");
+    const directive = /^patchscope-ignore\s+([a-z0-9,-]+(?:\s+[a-z0-9,-]+)*)\s+--\s+(\S.{0,499})$/u.exec(comment.trim());
+    if (!directive) continue;
+    const ids = directive[1].split(/[\s,]+/);
+    if (ids.every((id) => allowed.has(id))) for (const rule of ids) rules.add(rule);
+  }
+  return [...rules];
+}
+
 const documentationOrFixturePath = (path) =>
   /(^|\/)(?:docs?|documentation)(\/|$)/i.test(path) ||
   /(^|\/)readme(?:\.[^/]*)?$/i.test(path) ||
@@ -1288,12 +1311,29 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       "Source code changed, but this patch contains no changed test files. Existing tests may already cover it.",
       "Run the relevant suite and add a regression test when behavior changes.",
     );
+  const inlineIgnores = new Map();
+  const inlinePolicy = new Set(config.inlineSuppressions);
+  for (const file of inlinePolicy.size ? parsed.files : []) {
+    let lines = null;
+    for (const line of file.lines) {
+      if (line.kind !== "add") continue;
+      const rules = inlineIgnoreRules(line.text, file.path, inlinePolicy);
+      if (rules.length) (lines ??= new Map()).set(line.new, rules);
+    }
+    if (lines) inlineIgnores.set(file.path, lines);
+  }
   const { active: configured, suppressed } = configureFindings(findings, config);
   const active = configured.filter((finding) => {
     const destination = finding.rule === "deleted-tests" && movedTests.get(finding.path);
-    if (!destination) return true;
-    suppressed.push({ ...finding, justification: `Complete deleted test content reappears unchanged in added test file ${destination}. Verify test discovery and imports after the move.` });
-    return false;
+    if (destination) {
+      suppressed.push({ ...finding, justification: `Complete deleted test content reappears unchanged in added test file ${destination}. Verify test discovery and imports after the move.` });
+      return false;
+    }
+    if (finding.line !== null && inlineIgnores.get(finding.path)?.get(finding.line)?.includes(finding.rule)) {
+      suppressed.push({ ...finding, justification: "Suppressed by an inline patchscope-ignore directive." });
+      return false;
+    }
+    return true;
   });
   active.sort(
     (a, b) =>

@@ -18,6 +18,7 @@ export interface Config {
   rules?: Partial<Record<RuleId, Severity | "info" | "off">>;
   criticalPaths?: string[];
   criticalRoutes?: string[];
+  inlineSuppressions?: RuleId[];
   suppressions?: { rule: RuleId; path: string; line?: number; reason: string }[];
 }
 

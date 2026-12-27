@@ -167,6 +167,14 @@ The current source accepts an optional `$schema` field for IDE autocomplete and 
 
 An entry ending in `/` matches descendants. Other entries match exactly. HTTP route checks inspect visible Express-style and Python route declarations and OpenAPI YAML route or method declarations. Use `criticalPaths` for changes inside an implementation or in other frameworks. Set a rule to `critical`, `high`, `medium`, `low`, or `off`. A suppression requires a rule, exact path, and reason. An optional `line` restricts it to a new-file line. Suppressed findings remain visible in exported reports and do not count toward the threshold.
 
+To allow inline suppressions, list the eligible rule IDs in `inlineSuppressions`
+in the repository policy. GitHub PR scans read that policy from the base commit.
+A directive needs a same-line comment such as `// patchscope-ignore debug-leftover -- Intentional startup log`,
+`# patchscope-ignore world-writable -- Disposable fixture`, or an HTML comment
+with the same directive and reason. List multiple enabled rule IDs with spaces
+or commas. Reports retain the suppressed prompts and a count, and omit the
+comment text. Inline suppression is disabled by default.
+
 Use `--summary-only` for severity totals and the three riskiest files. This
 view requires terminal table output and supports `NO_COLOR` and `--ci`.
 
