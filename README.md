@@ -200,6 +200,7 @@ On the first visit, the service worker caches the static app for later offline r
 | `environment` | High or low | Environment file changes, with low severity for example, sample, and template files |
 | `breaking-signature`, `breaking-route`, `breaking-schema` | High | Visible change to a public callable, HTTP route, or GraphQL or OpenAPI schema |
 | `destructive-sql`, `tls` | High | Destructive SQL operation or disabled certificate verification (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `curl --insecure`) |
+| `permissive-cors` | Medium or high | Added wildcard CORS header or origin (`Access-Control-Allow-Origin: *`, `origin: '*'`, `allow_origins=["*"]`), or reflected `origin: true` paired with `credentials: true` (high severity when paired with credentials) |
 | `dynamic-code`, `large-file`, `branch-complexity` | Medium | Dynamic execution, large file change, or increased branching |
 | `untracked-todo` | Low | Added TODO, FIXME or HACK in a comment outside docs and fixtures. Link an issue on the same line (`#123` or `PROJ-45`). Depending on the file type, this line-based check recognizes `//`, `#`, `--`, `/*`, leading `*` and `<!--` and cannot follow multi-line strings or tickets on another line. |
 | `debug-leftover` | Low | Added `debugger;` or `console.log(` in `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, or `.jsx` files outside tests and `bin/` |
@@ -211,6 +212,8 @@ The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, inco
 The `tls` rule skips documentation and test fixtures. Executable tests and examples are checked. The curl check recognizes flags on simple command lines, including clustered short flags. Shell expansions, multiline commands, and unfamiliar option syntax can require manual review.
 
 The `world-writable` rule reads simple command lines outside documentation and fixtures. It skips sticky modes such as `1777`. Modes held in variables and commands nested in `sh -c` can require manual review.
+
+The `permissive-cors` rule skips tests, documentation, and fixtures. It inspects added lines and nearby hunk lines (within 8 lines) to catch multi-line configurations that combine a wildcard or reflected origin with credentials. Dynamically computed origins and policies spread across distant files can require manual review.
 
 ## Development
 

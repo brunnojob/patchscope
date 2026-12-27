@@ -376,6 +376,104 @@ const documentationOrFixturePath = (path) =>
   /\.(?:md|mdx|markdown|rst|adoc)$/i.test(path) ||
   /(^|\/)(?:__fixtures__|fixtures?|testdata|test-data|test_data)(\/|$)/i.test(path);
 
+const corsWildcardHeader = /\bAccess-Control-Allow-Origin\b["']?\s*(?:[:=,]|\s+)\s*["']?\*(?=["']?(?:\s|;|$|\)|\}|,|\]))/i;
+const corsWildcardOption = /(?:^|[\s{,(])(?:["']?(?:allow(?:ed)?_?)?origins?["']?|CORS_ALLOW(?:ED)?_ORIGINS?)\s*[:=]\s*(?:\[\s*|\[\]string\{\s*)?["']\*["'](?:\s*[\]}])?/i;
+const corsReflectiveOrigin = /(?:^|[\s{,(])["']?origin["']?\s*[:=]\s*true\b/i;
+const corsCredentials = /(?:^|[\s{,(])(?:["']?(?:allow(?:ed)?_?)?credentials["']?|Access-Control-Allow-Credentials)\s*(?:[:=,]|\s+)\s*["']?true\b/i;
+
+function stripInlineComment(text) {
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quote) {
+      if (char === "\\") i++;
+      else if (char === quote) quote = "";
+    } else if (char === "'" || char === '"' || char === "`") {
+      quote = char;
+    } else if (text.startsWith("//", i) || text.startsWith("/*", i) || text.startsWith("<!--", i) ||
+               (char === "#" && (i === 0 || /\s/.test(text[i - 1])))) {
+      return text.slice(0, i);
+    }
+  }
+  return text;
+}
+
+function isSelfContainedBlock(code) {
+  let parens = 0, braces = 0, sawDelimiter = false;
+  let quote = "";
+  for (let i = 0; i < code.length; i++) {
+    const char = code[i];
+    if (quote) {
+      if (char === "\\") i++;
+      else if (char === quote) quote = "";
+    } else if (char === "'" || char === '"' || char === "`") {
+      quote = char;
+    } else if (char === "(") { parens++; sawDelimiter = true; }
+    else if (char === ")") parens--;
+    else if (char === "{") { braces++; sawDelimiter = true; }
+    else if (char === "}") braces--;
+  }
+  return sawDelimiter && parens === 0 && braces === 0;
+}
+
+// Inspect added CORS lines and nearby hunk lines so multi-line blocks that pair
+// a wildcard or reflected origin with credentials are elevated to high severity.
+function permissiveCors(file) {
+  let wildcardLine = null;
+  let credentialLine = null;
+  const near = (entries, line) => entries.find((entry) => Math.abs(entry.line - line) <= 8);
+  let wildcards = [], reflectives = [], credentials = [];
+  for (const entry of file.lines) {
+    if (entry.kind === "hunk") {
+      wildcards = []; reflectives = []; credentials = [];
+      continue;
+    }
+    if (entry.kind === "remove") continue;
+    const raw = entry.text;
+    if (/^\s*(?:#|\/\/|\*|<!--)/.test(raw)) continue;
+    const code = stripInlineComment(raw);
+    const isWildcard = corsWildcardHeader.test(code) || corsWildcardOption.test(code);
+    const isReflective = corsReflectiveOrigin.test(code);
+    const isCredentials = corsCredentials.test(code);
+    const added = entry.kind === "add";
+    if (isWildcard && added) wildcardLine ??= entry.new;
+    if (isSelfContainedBlock(code)) {
+      if (added && isCredentials && (isWildcard || isReflective) && credentialLine === null)
+        credentialLine = entry.new;
+      continue;
+    }
+    if (isWildcard) wildcards.push({ line: entry.new, added });
+    if (isReflective) reflectives.push({ line: entry.new, added });
+    if (isCredentials) credentials.push({ line: entry.new, added });
+    if (credentialLine === null) {
+      if (isCredentials) {
+        const match = near(wildcards, entry.new) ?? near(reflectives, entry.new);
+        if (match && (added || match.added)) credentialLine = added ? entry.new : match.line;
+      } else if (isWildcard || isReflective) {
+        const match = near(credentials, entry.new);
+        if (match && (added || match.added)) credentialLine = added ? entry.new : match.line;
+      }
+    }
+  }
+  if (credentialLine !== null)
+    return {
+      severity: "high",
+      line: credentialLine,
+      title: "Permissive CORS configuration allows credentials",
+      reason: "An added CORS setting pairs a wildcard or reflected origin with credentials.",
+      action: "Restrict allowed origins to an explicit allowlist before enabling credentials.",
+    };
+  if (wildcardLine !== null)
+    return {
+      severity: "medium",
+      line: wildcardLine,
+      title: "Permissive CORS wildcard was added",
+      reason: "An added line sets Access-Control-Allow-Origin or a CORS origin option to a wildcard.",
+      action: "Restrict CORS to explicit trusted origins unless this endpoint is intentionally public without credentials.",
+    };
+  return null;
+}
+
 export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude = [], matchesGlob } = {}) {
   const config = validateConfig(options);
   const parsed = allowEmpty && typeof input === "string" && input.length <= limits.bytes && !input.trim() && new TextEncoder().encode(input).length <= limits.bytes
@@ -471,6 +569,11 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const productionConfig = productionConfigPath(file.path);
     const debugLeftoverRelevant = debugLeftoverPath(file.path);
     const sourceFile = !documentationOrFixturePath(file.path);
+    if (sourceFile && !isTest(file.path)) {
+      const corsFinding = permissiveCors(file);
+      if (corsFinding)
+        emit("permissive-cors", corsFinding.severity, file, corsFinding.line, corsFinding.title, corsFinding.reason, corsFinding.action);
+    }
     const chmodRelevant = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
