@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added **Copy share link** to the Workbench. The link holds the review findings in the URL fragment and restores them without a server (#114).
 - `destructive-sql` now reports `DROP COLUMN` and `DELETE` or `UPDATE` statements without a `WHERE` clause, and ignores comments in `.sql` files (#107).
 - Point out newly added binary files and added files larger than 1 MB, and suggest `.gitignore` or Git LFS (#87).
 - Group the findings of the Markdown report by severity, with a count for each (#89).
