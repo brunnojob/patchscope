@@ -2,7 +2,7 @@ import { lstat, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { configName } from "./config.mjs";
 
-const release = "89a48ac4b9ebd7c38087ad4a1451da71eb63e34f";
+const release = "ef8d57555031832f54866e55326504de3251dadb";
 
 export function setupWorkflow(ref = release) {
   return `name: PatchScope PR review
@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # Runs the trusted Action. The PR diff is read through GitHub and treated as data.
-      - uses: brunnojob/patchscope@${ref}${ref === release ? " # v2.2.0" : ""}
+      - uses: brunnojob/patchscope@${ref}${ref === release ? " # reviewed Action snapshot" : ""}
         with:
           github-token: \${{ github.token }}
           comment: 'true'

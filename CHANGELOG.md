@@ -1,15 +1,22 @@
 # Changelog
 
-## Unreleased
+## 2.3.0
 
-- Added `hook install` and `hook uninstall` for a local pre-commit check of staged changes.
-- Added pre-commit recipes for Husky, Lefthook and plain Git hooks.
-- Added `--format github` and a quiet terminal output mode for CI.
-- Added `--copy` to copy the Markdown report to the clipboard.
-- Added `--demo` to review the built-in sample offline.
-- Added `--watch` to review unstaged changes again whenever a file changes.
-- Added a `world-writable` rule for `chmod 777` and `chmod a+rwx` in shell scripts, Dockerfiles and workflows.
-- Pinned CI and generated PR workflows. Restricted token-bearing requests to the GitHub.com API.
-- Hardened UTF-8, path, policy, cache and report handling. Added per-line and path limits.
-- Made clearing a review cancel pending imports and discard derived UI content.
-- Stopped `destructive-sql` from flagging the `truncate` CSS class and prose. Bare lowercase `truncate` is checked in SQL files and recognizable SQL calls and tags.
+### CLI and CI
+
+- Added single-commit and unstaged scans, `--watch`, an offline `--demo`, path exclusions, GitHub annotations, quiet output, and `--copy` for Markdown reports.
+- Added local pre-commit hook installation and uninstallation, with recipes for plain Git hooks, Husky, and Lefthook.
+- Added CI recipes for GitLab, Bitbucket, Azure Pipelines, and CircleCI, plus a JSON Schema for configuration.
+
+### Review rules and analysis
+
+- Expanded checks for workflow permissions and action pins, risky Dockerfile settings, local service addresses in deployment files, disabled curl certificate verification, and world-writable file modes.
+- Added prompts for leftover JavaScript and TypeScript debugging and for follow-up comments without a ticket reference.
+- Refined destructive SQL recognition to keep CSS utilities and prose out of its findings.
+
+### Workbench, trust, and documentation
+
+- Added a light/dark appearance setting, improved keyboard focus in the Workbench, and kept settings storage limited to the theme preference.
+- Hardened patch parsing, UTF-8 decoding, paths, policy, caching, and exported reports. Clearing a review cancels pending imports and discards derived content.
+- Pinned CI actions and generated PR workflows, restricted token-bearing requests to the GitHub.com API, and added checks for stale PR reviews before posting.
+- Added the Workbench preview, a production hotfix example, and a silent 3D replay of the VS Code lockfile regression.

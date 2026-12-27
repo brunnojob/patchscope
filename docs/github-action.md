@@ -17,7 +17,7 @@ For an existing CI pipeline, pass a trusted path to a unified diff file. This mo
 ~~~yaml
 - name: Analyze diff
   id: patchscope
-  uses: brunnojob/patchscope@89a48ac4b9ebd7c38087ad4a1451da71eb63e34f # v2.2.0
+  uses: brunnojob/patchscope@ef8d57555031832f54866e55326504de3251dadb # reviewed Action snapshot
   with:
     diff-file: ${{ runner.temp }}/change.diff
     config-file: ${{ runner.temp }}/trusted-policy.json
