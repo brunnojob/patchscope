@@ -811,7 +811,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Confirm target environment, backups, migration sequencing and a recovery plan.",
         );
       if (
-        isTest(file.path) && /\b(?:it|test|describe|suite|specify|context)\s*\.\s*(?:skip|only|skipIf|skipUnless)\b|@pytest\.mark\.skip(?:if)?\b|\b(?:pytest\.skip|t\.Skip(?:f|Now)?|(?:xit|xtest|xdescribe))\s*\(/.test(
+        isTest(file.path) && !/^\s*(?:\/\/|#|\*)/.test(text) && /\b(?:it|test|describe|suite|specify|context)\s*\.\s*(?:skip|only|skipIf|skipUnless)\b|@pytest\.mark\.skip(?:if)?\b|\b(?:pytest\.skip|t\.Skip(?:f|Now)?|(?:xit|xtest|xdescribe|fit|ftest|fdescribe))\s*\(/.test(
           text,
         )
       )
@@ -862,6 +862,43 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line contains a debugger statement or console.log call that may be a leftover.",
           "Remove it, or keep it only if the output or breakpoint is intentional.",
         );
+    }
+    if (isTest(file.path) && file.status !== "deleted" && !seen.has("test-scope")) {
+      const assertionCall = /^\s*(?:assert\b)|\b(?:expect|assert(?:\.\w+)?|self\.assert\w*|pytest\.raises|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)|require\.\w+)\s*\(/;
+      const isAssertionLine = (line) => !/^\s*(?:\/\/|#|\*)/.test(line.text) && assertionCall.test(line.text);
+      let removedAssertion = null;
+      let addedAssertion = false;
+      const flushHunk = () => {
+        if (removedAssertion && !addedAssertion) {
+          emit(
+            "test-scope",
+            "medium",
+            file,
+            removedAssertion.old ?? null,
+            "Test assertions were removed without replacement",
+            "A diff hunk in a test file deletes one or more assertion calls without adding a replacement assertion.",
+            "Confirm the removed assertions are intentionally retired or covered elsewhere, and restore any accidentally dropped checks.",
+          );
+          return true;
+        }
+        removedAssertion = null;
+        addedAssertion = false;
+        return false;
+      };
+      let emitted = false;
+      for (const entry of file.lines) {
+        if (entry.kind === "hunk") {
+          if (flushHunk()) {
+            emitted = true;
+            break;
+          }
+        } else if (entry.kind === "remove" && !removedAssertion && isAssertionLine(entry)) {
+          removedAssertion = entry;
+        } else if (entry.kind === "add" && isAssertionLine(entry)) {
+          addedAssertion = true;
+        }
+      }
+      if (!emitted) flushHunk();
     }
   }
   for (const { file, manifestOnly } of dependencyMismatches(parsed.files)) {
