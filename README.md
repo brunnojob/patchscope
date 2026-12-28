@@ -218,6 +218,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `lockfile` | Medium | Same-directory dependency manifest and lockfile changes diverge in either direction |
 | `critical-file`, `critical-route` | Medium, high | Dockerfiles, CODEOWNERS, built-in or configured paths, and configured HTTP route declarations |
 | `environment` | High or low | Environment file changes, with low severity for example, sample, and template files |
+| `gitignore-secret` | High | Removed `.gitignore` pattern for `.env` files, private keys or credentials, with no other pattern in the patch that covers them. See the `gitignore-secret` note below. |
 | `breaking-signature`, `breaking-route`, `breaking-schema` | High | Visible change to a public callable, HTTP route, or GraphQL or OpenAPI schema |
 | `destructive-sql`, `tls` | High | Destructive SQL (`DROP`, `TRUNCATE`, or `DELETE` and `UPDATE` without `WHERE`) or disabled certificate verification (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `curl --insecure`) |
 | `permissive-cors` | Medium or high | Added wildcard CORS header or origin (`Access-Control-Allow-Origin: *`, `origin: '*'`, `allow_origins=["*"]`), or reflected `origin: true` paired with `credentials: true` (high severity when paired with credentials) |
@@ -263,6 +264,8 @@ The `permissive-cors` rule skips tests, documentation, and fixtures. It pairs or
 The `insecure-cookie` rule reads JavaScript and TypeScript files outside tests, docs and fixtures. It flags added `res.cookie(...)` lines with `httpOnly: false`, `secure: false`, or `sameSite: 'none'` without `secure: true`, and `setHeader`, `header`, `append` or `set` calls passing a `Set-Cookie` header with `HttpOnly=false`, `Secure=false`, or `SameSite=None` without `Secure`. It ignores comments and quoted examples, reads one line at a time, and does not see options or header values split across lines. Cookies configured through other helpers, other file types, and option values held in variables can require manual review.
 
 The `unsafe-deserialization` rule reads `.py` files outside tests, docs and fixtures. It flags `pickle.load`, `pickle.loads`, `yaml.unsafe_load`, `yaml.full_load`, and `yaml.load` or `yaml.load_all` whose loader argument does not name a loader ending in `SafeLoader` or `BaseLoader`. It ignores comments, strings on one line and `yaml.load` in files that visibly bind `yaml` to a default or safe `ruamel.yaml.YAML` instance. A `yaml.load` call that spans several lines and functions imported by name, such as `from pickle import loads`, can require manual review. Added `eval` and `exec` calls in Python are covered by `dynamic-code`.
+
+The `gitignore-secret` rule reads `.gitignore` files outside tests, docs and fixtures, and also covers a deleted `.gitignore`. A removed pattern is flagged if it matches a common secret file name, such as `.env`, `*.pem`, `id_rsa` or `credentials.json`, and no added or unchanged line in the patch matches the same name. The rest of the file is not part of a patch, so an equivalent pattern outside the shown context can still be reported. Directory patterns such as `secrets/`, broad patterns such as `*.json`, and added exceptions such as `!.env` can require manual review.
 
 ## Development
 

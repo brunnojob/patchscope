@@ -668,6 +668,57 @@ function deserializesObjects(text, ruamel) {
   return false;
 }
 
+// Files that usually hold secrets. An ignore pattern that covers one of them protects it.
+const secretFiles = [
+  ".env", ".env.local", ".env.production", ".envrc", "server.pem", "server.key", "private.key", "keystore.p12", "keystore.pfx",
+  "release.jks", "release.keystore", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credentials.json", "secrets.json",
+  "secrets.yml", "secrets.yaml", "service-account.json", "terraform.tfstate", "terraform.tfvars", ".npmrc", ".netrc", ".pypirc", ".htpasswd",
+];
+
+// Match * and ? without building a regular expression from the patch.
+function matchesGlob(glob, name) {
+  let part = 0, index = 0, star = -1, retry = 0;
+  while (index < name.length) {
+    if (glob[part] === "*") { star = part++; retry = index; }
+    else if (glob[part] === "?" || glob[part] === name[index]) { part++; index++; }
+    else if (star !== -1) { part = star + 1; index = ++retry; }
+    else return false;
+  }
+  while (glob[part] === "*") part++;
+  return part === glob.length;
+}
+
+function ignorePattern(text) {
+  const pattern = text.trim();
+  if (!pattern || pattern[0] === "#") return null;
+  const negated = pattern[0] === "!";
+  const segments = pattern.slice(negated ? 1 : 0).split("/").filter((segment) => segment && segment !== "**");
+  // A trailing slash names a directory, and * alone names no file in particular.
+  const name = segments.at(-1);
+  // Skip directories, and names such as * or *.json that say nothing about secrets.
+  if (pattern.endsWith("/") || !name || !/[^*?.]/.test(name) || /^\*+\.(?:json|ya?ml)$/.test(name)) return null;
+  return { negated, name, directory: segments.slice(0, -1).join("/") };
+}
+
+// Find a removed .gitignore pattern for a secret that no kept or added pattern covers.
+function unignoredSecret(file) {
+  const kept = [];
+  const removed = [];
+  for (const line of file.lines) {
+    if (line.kind === "hunk") continue;
+    const pattern = ignorePattern(line.text);
+    if (pattern && !pattern.negated) (line.kind === "remove" ? removed : kept).push({ ...pattern, line });
+  }
+  return removed.find(({ name, directory }) => {
+    const protects = secretFiles.filter((secret) => matchesGlob(name, secret));
+    // A literal name such as deploy.pem is a secret too.
+    if (!protects.length && !/[*?]/.test(name) &&
+        /\.(?:pem|key|p12|pfx|jks|keystore)$|^\.env\.(?!example$|sample$|template$)/.test(name)) protects.push(name);
+    return protects.some((secret) => !kept.some((other) =>
+      matchesGlob(other.name, secret) && (!other.directory || other.directory === directory)));
+  })?.line;
+}
+
 // Languages that join strings with +. Template literals are read in JS and TS only.
 const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
 const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
@@ -1165,6 +1216,19 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         "At least 400 added or removed lines increase the review surface.",
         "Separate mechanical changes from behavior changes, or review the file in smaller passes.",
       );
+    if (/(?:^|\/)\.gitignore$/.test(file.previousPath ?? file.path) && !isTest(file.path) && !documentationOrFixturePath(file.path)) {
+      const removedPattern = unignoredSecret(file);
+      if (removedPattern)
+        emit(
+          "gitignore-secret",
+          "high",
+          file,
+          removedPattern.old,
+          "An ignore rule for secret files was removed",
+          "A removed .gitignore line covered files such as .env, private keys or credentials, and no other line in the patch covers them.",
+          "Restore the pattern or add an equivalent one, and check that no secret file is staged or already tracked.",
+        );
+    }
     const workflowFindings = workflowReview(file, { checkActionPins: config.rules["unpinned-action"] !== "off" });
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);

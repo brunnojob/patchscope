@@ -7,6 +7,7 @@ export const ruleIds = Object.freeze([
   "dockerfile-root-user", "dockerfile-latest-tag", "localhost-config", "world-writable", "debug-leftover", "untracked-todo",
   "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html", "mobile-config", "kubernetes-privileged",
   "cloud-exposure", "prototype-pollution", "insecure-cookie", "unsafe-deserialization",
+  "gitignore-secret",
 ]);
 export const configLimit = 256_000;
 
