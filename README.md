@@ -220,6 +220,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `permissive-cors` | Medium or high | Added wildcard CORS header or origin (`Access-Control-Allow-Origin: *`, `origin: '*'`, `allow_origins=["*"]`), or reflected `origin: true` paired with `credentials: true` (high severity when paired with credentials) |
 | `insecure-cookie` | Medium | Added `res.cookie(...)` or `Set-Cookie` configuration that disables `httpOnly` or `secure`, or sets `sameSite: 'none'` without `secure: true`. See the `insecure-cookie` note below. |
 | `sql-injection` | Medium | Added SQL statement built with an interpolated template literal or `+` concatenation. See the `sql-injection` note below. |
+| `unsafe-deserialization` | Medium | Added Python `pickle.load`, `pickle.loads`, or `yaml.load` without `SafeLoader`. See the `unsafe-deserialization` note below. |
 | `unsafe-html` | Medium | Added raw HTML sink (`dangerouslySetInnerHTML`, `v-html`, `{@html}`, `innerHTML =`, `outerHTML =`, `document.write()`). See the `unsafe-html` note below. |
 | `prototype-pollution` | Medium | Added write to `__proto__` or `constructor.prototype`, or `Object.assign({}, req.body)` and deep merge of `req.body`, `req.query` or `req.params`. See the `prototype-pollution` note below. |
 | `mobile-config` | Medium or high | Added `android:debuggable="true"` or `android:usesCleartextTraffic="true"` in an `AndroidManifest.xml`, the matching Gradle settings, or `NSAllowsArbitraryLoads` set to `true` in an `Info.plist` (high severity for a debuggable build). See the `mobile-config` note below. |
@@ -257,6 +258,8 @@ For a newly added binary file, the `binary` rule suggests `.gitignore` or Git LF
 The `permissive-cors` rule skips tests, documentation, and fixtures. It pairs origins with credentials within the same visible configuration block and eight lines of diff context. Dynamically computed origins and policies split across hunks can require manual review.
 
 The `insecure-cookie` rule reads JavaScript and TypeScript files outside tests, docs and fixtures. It flags added `res.cookie(...)` lines with `httpOnly: false`, `secure: false`, or `sameSite: 'none'` without `secure: true`, and `setHeader`, `header`, `append` or `set` calls passing a `Set-Cookie` header with `HttpOnly=false`, `Secure=false`, or `SameSite=None` without `Secure`. It ignores comments and quoted examples, reads one line at a time, and does not see options or header values split across lines. Cookies configured through other helpers, other file types, and option values held in variables can require manual review.
+
+The `unsafe-deserialization` rule reads `.py` files outside tests, docs and fixtures. It flags `pickle.load`, `pickle.loads`, `yaml.unsafe_load`, `yaml.full_load`, and `yaml.load` or `yaml.load_all` whose arguments name no loader ending in `SafeLoader` or `BaseLoader`. It ignores comments, strings on one line and `yaml.load` in files that visibly use `ruamel.yaml`. A `yaml.load` call that spans several lines and functions imported by name, such as `from pickle import loads`, can require manual review. Added `eval` and `exec` calls in Python are covered by `dynamic-code`.
 
 ## Development
 
