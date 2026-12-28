@@ -75,7 +75,8 @@
         "kubernetes-privileged": { "$ref": "#/$defs/severity" },
         "cloud-exposure": { "$ref": "#/$defs/severity" },
         "prototype-pollution": { "$ref": "#/$defs/severity" },
-        "insecure-cookie": { "$ref": "#/$defs/severity" }
+        "insecure-cookie": { "$ref": "#/$defs/severity" },
+        "unsafe-deserialization": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -156,7 +157,8 @@
         "kubernetes-privileged",
         "cloud-exposure",
         "prototype-pollution",
-        "insecure-cookie"
+        "insecure-cookie",
+        "unsafe-deserialization"
       ]
     },
     "relativePath": {

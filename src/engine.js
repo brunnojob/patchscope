@@ -626,6 +626,48 @@ function insecureCookie(text) {
   return false;
 }
 
+const pythonPath = (path) => /\.py$/i.test(path);
+const pythonTokens = /#.*|("""|'''|["'])(?:\\.|(?!\1)[^\\])*?(?:\1|$)/g;
+const pickleLoad = /(?<![\w.])c?pickle\s*\.\s*loads?\s*\(/i;
+const yamlLoad = /(?<![\w.])yaml\s*\.\s*(?:(?:unsafe|full)_load(?:_all)?\s*\(|load(?:_all)?\s*(?=\())/g;
+const safeYamlLoader = /^\s*(?:\w+\.)*\w*(?:Safe|Base)Loader\s*$/;
+function usesRuamel(file) {
+  const lines = file.lines.filter(({ kind }) => kind !== "remove").map(({ text }) => text.trim());
+  return lines.some(line => /^from ruamel\.yaml import YAML(?:\s*#.*)?$/.test(line)) &&
+    lines.some(line => /^yaml\s*=\s*YAML\(\s*(?:typ\s*=\s*(?:"safe"|'safe')\s*)?\)(?:\s*#.*)?$/.test(line)) &&
+    !lines.some(line => /^import yaml\b/.test(line));
+}
+
+function deserializesObjects(text, ruamel) {
+  if (!/pickle|yaml/i.test(text)) return false;
+  const code = text.replace(pythonTokens, (token) => (token[0] === "#" ? "" : '""'));
+  if (pickleLoad.test(code)) return true;
+  for (const match of code.matchAll(yamlLoad)) {
+    if (match[0].endsWith("(")) return true;
+    if (ruamel) continue;
+    const start = match.index + match[0].length;
+    const call = code.slice(start, start + 2000);
+    let depth = 0, argumentStart = 1;
+    const args = [];
+    for (let index = 0; index < call.length; index++) {
+      const char = call[index];
+      if ("([{".includes(char)) depth++;
+      if ((char === "," || char === ")") && depth === 1) {
+        args.push(call.slice(argumentStart, index).trim());
+        argumentStart = index + 1;
+      }
+      // A call that continues on the next line may still name its loader there.
+      if (")]}".includes(char) && --depth === 0) {
+        const named = args.find(arg => /^Loader\s*=/.test(arg));
+        const loader = named ? named.replace(/^Loader\s*=\s*/, "") : args[1];
+        if (!loader || !safeYamlLoader.test(loader)) return true;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
 // Languages that join strings with +. Template literals are read in JS and TS only.
 const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
 const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
@@ -1144,6 +1186,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     }
     const jsDynamicCode = dynamicCodePath(file.path);
     const sqlSource = nonTestSource && config.rules["sql-injection"] !== "off" && sqlConcatPath(file.path);
+    const pythonSource = nonTestSource && config.rules["unsafe-deserialization"] !== "off" && pythonPath(file.path);
+    const ruamel = pythonSource && usesRuamel(file);
     const sqlStatements = sqlFile(file.path) ? readSqlFile(file) : null;
     const sqlLiterals = nonTestSource && sqlConcatPath(file.path);
     const htmlSource = nonTestSource && (dynamicCodePath(file.path) || markupPath(file.path));
@@ -1296,6 +1340,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A cookie is configured without secure attributes",
           "An added res.cookie or Set-Cookie line disables HttpOnly or Secure, or sets SameSite=None without Secure.",
           "Enable HttpOnly and Secure, use SameSite=Lax or Strict unless cross-site use needs SameSite=None with Secure, and avoid disabling cookie protections.",
+        );
+      if (pythonSource && deserializesObjects(text, ruamel))
+        addOnce(
+          "unsafe-deserialization",
+          "medium",
+          "Data is deserialized with a loader that can run code",
+          "An added line calls pickle or loads YAML without SafeLoader, which can build arbitrary Python objects; context determines whether it is unsafe.",
+          "Use yaml.safe_load() for YAML and json.loads() for data exchange, or confirm that the input can only come from a trusted source.",
         );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(
