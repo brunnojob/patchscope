@@ -73,7 +73,8 @@
         "unsafe-html": { "$ref": "#/$defs/severity" },
         "mobile-config": { "$ref": "#/$defs/severity" },
         "kubernetes-privileged": { "$ref": "#/$defs/severity" },
-        "cloud-exposure": { "$ref": "#/$defs/severity" }
+        "cloud-exposure": { "$ref": "#/$defs/severity" },
+        "prototype-pollution": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -152,7 +153,8 @@
         "unsafe-html",
         "mobile-config",
         "kubernetes-privileged",
-        "cloud-exposure"
+        "cloud-exposure",
+        "prototype-pollution"
       ]
     },
     "relativePath": {

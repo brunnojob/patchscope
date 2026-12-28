@@ -38,6 +38,7 @@ const catalog = {
   "mobile-config": [["medium", "high"], "Debuggable build or insecure transport in a mobile app"],
   "kubernetes-privileged": [["medium", "high"], "Privileged container, host namespace or root user"],
   "cloud-exposure": [["high", "critical"], "IAM wildcard or internet-facing security group rule"],
+  "prototype-pollution": [["medium"], "Added write to __proto__ or constructor.prototype, or merge of request data"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

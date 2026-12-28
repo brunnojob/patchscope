@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a configurable `prototype-pollution` review prompt for added JavaScript and TypeScript lines that write `__proto__` or `constructor.prototype`, or merge request data into an object (#131).
+
 ## 2.5.0
 
 - Added `--list-rules` to print every rule ID, default severity and description as a table or JSON (#143).

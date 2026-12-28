@@ -566,6 +566,17 @@ function runsDynamicJavaScript(text) {
   return interpolatedExecSync || legacyDynamicCode.test(code) || dynamicCodeJs.test(code);
 }
 
+const prototypeWrite = /(?:\.\s*__proto__|\[\s*["']__proto__["']\s*\]|\bconstructor\s*\.\s*prototype)(?:\s*\.\s*[\w$]+|\s*\[[^\]]*\])*\s*=(?![=>])/;
+const requestMerge = /(?<![\w$])(?:Object\s*\.\s*assign\s*\(\s*\{\s*\}\s*,|(?:merge|mergeWith|deepMerge|deepmerge|mergeDeep|defaultsDeep|deepExtend)\s*\()[^;()]*(?<=[(,]\s*)(?:req|request)\s*\.\s*(?:body|query|params)(?:\s*\.\s*[\w$]+)*\s*(?=[,)])/;
+
+function pollutesPrototype(text) {
+  if (!/__proto__|\bprototype\b|\b(?:assign|merge\w*|deep\w*|defaultsDeep)\s*\(/.test(text)) return false;
+  // Blank comments and strings, except the "__proto__" key of a bracket write.
+  const code = text.replace(/\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
+    (token) => /^["']__proto__["']$/.test(token) ? token : " ");
+  return prototypeWrite.test(code) || requestMerge.test(code);
+}
+
 // Languages that join strings with +. Template literals are read in JS and TS only.
 const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
 const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
@@ -1220,6 +1231,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Dynamic code execution was added",
           "The added line may run dynamic code or a shell command; context determines whether it is unsafe.",
           "Trace input provenance and prefer a parser or structured operation where possible.",
+        );
+      if (nonTestSource && jsDynamicCode && pollutesPrototype(text))
+        addOnce(
+          "prototype-pollution",
+          "medium",
+          "A prototype may be modified or polluted",
+          "An added line writes to __proto__ or constructor.prototype, or merges request data into an object; context determines whether it is unsafe.",
+          "Reject the keys __proto__, constructor and prototype before merging or assigning, or use Object.create(null), a Map or a schema-validated copy.",
         );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(
