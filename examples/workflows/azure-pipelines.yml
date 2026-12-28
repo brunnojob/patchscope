@@ -35,7 +35,7 @@ steps:
       trap 'rm -rf "$review_dir"' EXIT
       git diff --no-ext-diff --no-textconv "$base" HEAD -- > "$review_dir/patchscope.diff"
       status=0
-      (cd "$review_dir" && npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0 - --format markdown --fail-on high) \
+      (cd "$review_dir" && npx --yes --registry=https://registry.npmjs.org --package="${PATCHSCOPE_PACKAGE:-patchscope@2.1.0}" patchscope - --format markdown --fail-on high) \
         < "$review_dir/patchscope.diff" > "$review_dir/patchscope.md" || status=$?
       mv -fT "$review_dir/patchscope.md" "$AGENT_TEMPDIRECTORY/patchscope.md"
       exit "$status"

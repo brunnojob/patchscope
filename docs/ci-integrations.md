@@ -91,11 +91,19 @@ handling are available under `examples/workflows/`:
   — runs on non-`main` branches in `node:22-bookworm` (set
   `PATCHSCOPE_BASE_BRANCH` to override `main`) and stores `patchscope.md` with
   `store_artifacts`.
-- [Jenkins (`Jenkinsfile`)](../examples/workflows/Jenkinsfile) — runs in the
-  `node:22-bookworm` agent container, compares `HEAD` with the merge base of the
+- [Jenkins (`Jenkinsfile`)](../examples/workflows/Jenkinsfile) — runs for pull requests in a Multibranch Pipeline with the Docker Pipeline
+  plugin and the `node:22-bookworm` agent container, compares `HEAD` with the merge base of the
   pull request target branch (set `PATCHSCOPE_BASE_BRANCH` to override
-  `CHANGE_TARGET`, or `main` outside multibranch PR builds), and archives
+  `CHANGE_TARGET`), and archives
   `patchscope.md` with `archiveArtifacts`.
+
+For an offline Azure or Jenkins review, provision the agent with Node.js 22,
+the checked-out commits, and a trusted `patchscope@2.1.0` npm tarball outside
+the workspace. Set `PATCHSCOPE_PACKAGE` to its absolute path and
+`npm_config_offline=true` in the agent environment. Jenkins also needs the
+Docker image available locally and the current target branch in its checkout
+refspec. A missing target ref fails the review. Pipeline checkout and artifact
+publication are handled by the CI provider.
 
 ## Reports and exit codes
 
