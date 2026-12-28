@@ -35,6 +35,26 @@ async function fixture(t) {
   return { root, directory, git };
 }
 
+test("stdin patches give the same review with diff.mnemonicPrefix", async (t) => {
+  const { directory, git } = await fixture(t);
+  const workflow = join(directory, ".github", "workflows", "ci.yml");
+  await mkdir(join(directory, ".github", "workflows"), { recursive: true });
+  await writeFile(workflow, "on: push\n");
+  git("add", ".");
+  git("commit", "-qm", "Initial");
+  await writeFile(workflow, "on: pull_request_target\n");
+  const review = (prefix, ...args) => {
+    const input = git("-c", "diff.noprefix=false", "-c", `diff.mnemonicPrefix=${prefix}`, "diff", ...args);
+    assert.match(input, prefix ? /^diff --git [ci]\/\.github/ : /^diff --git a\/\.github/);
+    return json(spawnSync(process.execPath, [cli, "-", "--json"], { cwd: directory, input, encoding: "utf8", timeout: 15_000 }));
+  };
+  for (const args of [[], ["HEAD"]]) {
+    const report = review(true, ...args);
+    assert.ok(report.findings.some(({ rule, path }) => rule === "workflow-privilege" && path === ".github/workflows/ci.yml"));
+    assert.deepEqual(report.findings, review(false, ...args).findings);
+  }
+});
+
 test("help and version work outside Git", async (t) => {
   const { root } = await fixture(t);
   const help = invoke(root, ["--help"]);
