@@ -668,6 +668,104 @@ function deserializesObjects(text, ruamel) {
   return false;
 }
 
+// Files that usually hold secrets. An ignore pattern that covers one of them protects it.
+const secretFiles = [
+  ".env", ".env.local", ".env.production", ".envrc", "server.pem", "server.key", "private.key", "keystore.p12", "keystore.pfx",
+  "release.jks", "release.keystore", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credentials.json", "secrets.json",
+  "secrets.yml", "secrets.yaml", "service-account.json", "terraform.tfstate", "terraform.tfvars", ".npmrc", ".netrc", ".pypirc", ".htpasswd",
+];
+
+// Match * and ? without building a regular expression from the patch.
+function matchesGlob(glob, name) {
+  let part = 0, index = 0, star = -1, retry = 0;
+  while (index < name.length) {
+    if (glob[part] === "*") { star = part++; retry = index; }
+    else if (glob[part] === "?" || glob[part] === name[index]) { part++; index++; }
+    else if (star !== -1) { part = star + 1; index = ++retry; }
+    else return false;
+  }
+  while (glob[part] === "*") part++;
+  return part === glob.length;
+}
+
+function ignorePattern(text) {
+  const pattern = text.trim();
+  if (!pattern || pattern[0] === "#") return null;
+  const negated = pattern[0] === "!";
+  const segments = pattern.slice(negated ? 1 : 0).split("/").filter((segment) => segment && segment !== "**");
+  // A trailing slash names a directory, and * alone names no file in particular.
+  const name = segments.at(-1);
+  // Skip directories, and names such as * or *.json that say nothing about secrets.
+  if (pattern.endsWith("/") || !name || !/[^*?.]/.test(name) || /^\*+\.(?:json|ya?ml)$/.test(name)) return null;
+  const directory = segments.slice(0, -1).join("/") || (pattern.startsWith("/") ? "/" : "");
+  return { negated, name, directory };
+}
+
+// Find a removed .gitignore pattern for a secret that no kept or added pattern covers.
+function unignoredSecret(file) {
+  const kept = [];
+  const removed = [];
+  for (const line of file.lines) {
+    if (line.kind === "hunk") continue;
+    const pattern = ignorePattern(line.text);
+    if (pattern && !pattern.negated) (line.kind === "remove" ? removed : kept).push({ ...pattern, line });
+  }
+  return removed.find(({ name, directory }) => {
+    const protects = secretFiles.filter((secret) => matchesGlob(name, secret));
+    // A literal name such as deploy.pem is a secret too.
+    if (!protects.length && !/[*?]/.test(name) &&
+        /\.(?:pem|key|p12|pfx|jks|keystore)$|^\.env\.(?!example$|sample$|template$)/.test(name)) protects.push(name);
+    return protects.some((secret) => !kept.some((other) =>
+      matchesGlob(other.name, secret) && (!other.directory || other.directory === directory)));
+  })?.line;
+}
+
+// File calls whose first argument is a path. Short names such as open need the fs object in front.
+const fsNames = "readFile|writeFile|appendFile|createReadStream|createWriteStream|readdir|unlink|rmdir|mkdir|copyFile|readFileSync|writeFileSync|appendFileSync|readdirSync|unlinkSync|rmSync|rmdirSync|mkdirSync|copyFileSync|openSync";
+const jsFileCall = new RegExp(String.raw`(?<![\w$.])(?:(?:fs|fsp|fse|fsPromises)\s*\.\s*(?:promises\s*\.\s*)?(?:${fsNames}|open|rm|cp|rename)|(?:${fsNames})|(?:res|reply|response)\s*\.\s*(sendFile|download))\s*\(`, "g");
+const jsRequestValue = /(?<![\w$.])(?:req|request|ctx(?:\s*\.\s*(?:req|request))?)\s*\.\s*(?:params|query|body)\b/;
+const pythonFileCall = /(?<![\w.])(?:open|send_file|FileResponse|Path|os\s*\.\s*(?:remove|unlink|listdir|makedirs)|shutil\s*\.\s*(?:rmtree|copy|copyfile|move))\s*\(/g;
+const pythonRequestValue = /(?<![\w.])(?:self\s*\.\s*)?request\s*\.\s*(?:args|form|values|json|get_json|view_args|GET|POST|query_params|path_params)\b/;
+const plainName = /\b(?:basename|secure_filename|sanitize(?:Filename|_filename)?)\s*\([^()]*\)/g;
+const jsPathTokens = /\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|`(?:\\.|[^`\\])*(?:`|$)/g;
+const pythonPathTokens = /#.*|[a-z]{0,2}(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$))/gi;
+
+function opensRequestPath(text, path) {
+  const python = pythonPath(path);
+  if (!python && !dynamicCodePath(path)) return false;
+  if (!/\breq(?:uest)?\b|\bctx\b/.test(text)) return false;
+  // Blank comments and strings, but keep the values that a template literal or an f-string inserts.
+  const code = text.replace(python ? pythonPathTokens : jsPathTokens, (token) => {
+    const values = token[0] === "`" ? token.match(/\$\{[^{}]*\}/g) : python && /^r?f/i.test(token) ? token.match(/\{[^{}]*\}/g) : null;
+    return values ? `(${values.map((value) => value.replace(/^\$?\{|\}$/g, "")).join("+")})` : '""';
+  });
+  for (const match of code.matchAll(python ? pythonFileCall : jsFileCall)) {
+    const start = match.index + match[0].length;
+    const call = code.slice(start, start + 2000);
+    const args = [];
+    let depth = 0;
+    let argumentStart = 0;
+    for (let index = 0; index <= call.length; index++) {
+      const char = call[index];
+      if (!char || (!depth && char === ")")) {
+        args.push(call.slice(argumentStart, index));
+        break;
+      }
+      if (!depth && char === ",") {
+        args.push(call.slice(argumentStart, index));
+        argumentStart = index + 1;
+      } else if ("([{".includes(char)) depth++;
+      else if (")]}".includes(char)) depth--;
+    }
+    const target = args[0].replace(plainName, "");
+    if (!(python ? pythonRequestValue : jsRequestValue).test(target)) continue;
+    // Express accepts an options object after the path or download name.
+    if (match[1] && args.slice(1).some((arg) => /^\s*\{(?:[^{}]*?,\s*)?\s*root\s*[:,}]/.test(arg))) continue;
+    return true;
+  }
+  return false;
+}
+
 // Languages that join strings with +. Template literals are read in JS and TS only.
 const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
 const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
@@ -1165,6 +1263,19 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         "At least 400 added or removed lines increase the review surface.",
         "Separate mechanical changes from behavior changes, or review the file in smaller passes.",
       );
+    if (/(?:^|\/)\.gitignore$/.test(file.previousPath ?? file.path) && !isTest(file.path) && !documentationOrFixturePath(file.path)) {
+      const removedPattern = unignoredSecret(file);
+      if (removedPattern)
+        emit(
+          "gitignore-secret",
+          "high",
+          file,
+          removedPattern.old,
+          "An ignore rule for secret files was removed",
+          "A removed .gitignore line covered files such as .env, private keys or credentials, and no other line in the patch covers them.",
+          "Restore the pattern or add an equivalent one, and check that no secret file is staged or already tracked.",
+        );
+    }
     const workflowFindings = workflowReview(file, { checkActionPins: config.rules["unpinned-action"] !== "off" });
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
@@ -1348,6 +1459,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Data is deserialized with a loader that can run code",
           "An added line calls pickle or loads YAML without SafeLoader, which can build arbitrary Python objects; context determines whether it is unsafe.",
           "Use yaml.safe_load() for YAML and json.loads() for data exchange, or confirm that the input can only come from a trusted source.",
+        );
+      if (nonTestSource && opensRequestPath(text, file.path))
+        addOnce(
+          "path-traversal",
+          "medium",
+          "A file path is built from request data",
+          "An added line passes request parameters to a file operation, so a value such as ../../ can reach files outside the intended directory; a check on another line may already prevent it.",
+          "Resolve the path with path.resolve() or os.path.realpath() and verify that it stays inside the base directory, or accept only a plain file name.",
         );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(
