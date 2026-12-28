@@ -668,6 +668,45 @@ function deserializesObjects(text, ruamel) {
   return false;
 }
 
+// File calls whose first argument is a path. Short names such as open need the fs object in front.
+const fsNames = "readFile|writeFile|appendFile|createReadStream|createWriteStream|readdir|unlink|rmdir|mkdir|copyFile|readFileSync|writeFileSync|appendFileSync|readdirSync|unlinkSync|rmSync|rmdirSync|mkdirSync|copyFileSync|openSync";
+const jsFileCall = new RegExp(String.raw`(?<![\w$.])(?:(?:fs|fsp|fse|fsPromises)\s*\.\s*(?:promises\s*\.\s*)?(?:${fsNames}|open|rm|cp|rename)|(?:${fsNames})|(?:res|reply|response)\s*\.\s*(sendFile|download))\s*\(`, "g");
+const jsRequestValue = /(?<![\w$.])(?:req|request|ctx(?:\s*\.\s*(?:req|request))?)\s*\.\s*(?:params|query|body)\b/;
+const pythonFileCall = /(?<![\w.])(?:open|send_file|FileResponse|Path|os\s*\.\s*(?:remove|unlink|listdir|makedirs)|shutil\s*\.\s*(?:rmtree|copy|copyfile|move))\s*\(/g;
+const pythonRequestValue = /(?<![\w.])(?:self\s*\.\s*)?request\s*\.\s*(?:args|form|values|json|get_json|view_args|GET|POST|query_params|path_params)\b/;
+const plainName = /\b(?:basename|secure_filename|sanitize(?:Filename|_filename)?)\s*\(/;
+const jsPathTokens = /\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|`(?:\\.|[^`\\])*(?:`|$)/g;
+const pythonPathTokens = /#.*|[a-z]{0,2}(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$))/gi;
+
+function opensRequestPath(text, path) {
+  const python = pythonPath(path);
+  if (!python && !dynamicCodePath(path)) return false;
+  if (!/\breq(?:uest)?\b|\bctx\b/.test(text)) return false;
+  // Blank comments and strings, but keep the values that a template literal or an f-string inserts.
+  const code = text.replace(python ? pythonPathTokens : jsPathTokens, (token) => {
+    const values = token[0] === "`" ? token.match(/\$\{[^{}]*\}/g) : python && /^r?f/i.test(token) ? token.match(/\{[^{}]*\}/g) : null;
+    return values ? `(${values.map((value) => value.replace(/^\$?\{|\}$/g, "")).join("+")})` : '""';
+  });
+  for (const match of code.matchAll(python ? pythonFileCall : jsFileCall)) {
+    const start = match.index + match[0].length;
+    const call = code.slice(start, start + 2000);
+    let depth = 0;
+    let end = 0;
+    // The first argument ends at a comma or parenthesis of the call itself.
+    for (; end < call.length; end++) {
+      if ("([{".includes(call[end])) depth++;
+      else if (")]}".includes(call[end])) { if (--depth < 0) break; }
+      else if (call[end] === "," && !depth) break;
+    }
+    const target = call.slice(0, end);
+    if (!(python ? pythonRequestValue : jsRequestValue).test(target) || plainName.test(target)) continue;
+    // Express keeps sendFile and download inside the root option.
+    if (match[1] && /\broot\s*[:,}]/.test(call.slice(end))) continue;
+    return true;
+  }
+  return false;
+}
+
 // Languages that join strings with +. Template literals are read in JS and TS only.
 const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
 const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
@@ -1348,6 +1387,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Data is deserialized with a loader that can run code",
           "An added line calls pickle or loads YAML without SafeLoader, which can build arbitrary Python objects; context determines whether it is unsafe.",
           "Use yaml.safe_load() for YAML and json.loads() for data exchange, or confirm that the input can only come from a trusted source.",
+        );
+      if (nonTestSource && opensRequestPath(text, file.path))
+        addOnce(
+          "path-traversal",
+          "medium",
+          "A file path is built from request data",
+          "An added line passes request parameters to a file operation, so a value such as ../../ can reach files outside the intended directory; a check on another line may already prevent it.",
+          "Resolve the path with path.resolve() or os.path.realpath() and verify that it stays inside the base directory, or accept only a plain file name.",
         );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(
