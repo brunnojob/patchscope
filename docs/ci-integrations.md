@@ -91,11 +91,15 @@ handling are available under `examples/workflows/`:
   — runs on non-`main` branches in `node:22-bookworm` (set
   `PATCHSCOPE_BASE_BRANCH` to override `main`) and stores `patchscope.md` with
   `store_artifacts`.
-- [Jenkins (`Jenkinsfile`)](../examples/workflows/Jenkinsfile) — runs in the
-  `node:22-bookworm` agent container, compares `HEAD` with the merge base of the
-  pull request target branch (set `PATCHSCOPE_BASE_BRANCH` to override
-  `CHANGE_TARGET`, or `main` outside multibranch PR builds), and archives
-  `patchscope.md` with `archiveArtifacts`.
+- [Jenkins (`Jenkinsfile`)](../examples/workflows/Jenkinsfile)
+  — runs on pull requests in a Multibranch Pipeline job, in `node:22-bookworm`
+  (requires the Docker Pipeline plugin), compares `HEAD` with its merge base on
+  the target branch, and archives `patchscope.md`. The job fetches the target
+  branch itself, so a private repository needs Git credentials for that step.
+  For an offline run, make the Node image and target Git ref available on the
+  agent ahead of time, and set `PATCHSCOPE_OFFLINE_TARBALL` to the absolute path
+  of a reviewed PatchScope package mounted inside the container. The review
+  stage then skips the fetch and runs the tarball with `npx --offline`.
 
 ## Reports and exit codes
 

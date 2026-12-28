@@ -1,37 +1,54 @@
-// Copy to your repository root as Jenkinsfile to review pull requests with PatchScope.
+// Copy to Jenkinsfile to review pull requests with PatchScope.
+// Needs a Multibranch Pipeline job that discovers pull requests, and the Docker
+// Pipeline plugin for the Node.js 22 image.
 // Uses the published CLI pinned to 2.1.0, requires no API token, and runs
 // PatchScope from a temporary directory outside the checked-out repository.
 pipeline {
-  agent {
-    docker {
-      image 'node:22-bookworm'
-    }
-  }
+  agent none
 
   stages {
     stage('PatchScope review') {
+      when {
+        beforeAgent true
+        changeRequest()
+      }
+      agent {
+        docker { image 'node:22-bookworm' }
+      }
       steps {
-        sh '''
+        // The single quotes keep Groovy from interpolating the shell variables.
+        sh '''#!/usr/bin/env bash
           set -euo pipefail
-          base_branch="${PATCHSCOPE_BASE_BRANCH:-${CHANGE_TARGET:-main}}"
-          git fetch --no-tags origin "+refs/heads/${base_branch}:refs/remotes/origin/${base_branch}"
-          base="$(git merge-base "refs/remotes/origin/${base_branch}" HEAD)"
+          rm -f patchscope.md
+          target_ref="refs/remotes/origin/${CHANGE_TARGET}"
+          git check-ref-format "$target_ref"
+          if [[ -n "${PATCHSCOPE_OFFLINE_TARBALL:-}" ]]; then
+            # Offline agents must have a reviewed tarball and the target ref already.
+            [[ "$PATCHSCOPE_OFFLINE_TARBALL" = /* && -r "$PATCHSCOPE_OFFLINE_TARBALL" ]]
+            cli=(npx --offline --yes "--package=$PATCHSCOPE_OFFLINE_TARBALL" patchscope)
+          else
+            # A private repository needs Git credentials for this fetch.
+            git fetch --no-tags origin "+refs/heads/${CHANGE_TARGET}:$target_ref"
+            cli=(npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0)
+          fi
+          base="$(git merge-base "$target_ref" HEAD)"
           review_dir="$(mktemp -d)"
           trap 'rm -rf "$review_dir"' EXIT
+          # The container user may have no writable home directory for the npm cache.
+          export npm_config_cache="$review_dir/.npm"
           git diff --no-ext-diff --no-textconv "$base" HEAD -- > "$review_dir/patchscope.diff"
           status=0
-          (cd "$review_dir" && npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0 - --format markdown --fail-on high) \
+          (cd "$review_dir" && "${cli[@]}" - --format markdown --fail-on high) \\
             < "$review_dir/patchscope.diff" > "$review_dir/patchscope.md" || status=$?
           mv -fT "$review_dir/patchscope.md" patchscope.md
           exit "$status"
         '''
       }
-    }
-  }
-
-  post {
-    always {
-      archiveArtifacts artifacts: 'patchscope.md', allowEmptyArchive: true
+      post {
+        always {
+          archiveArtifacts artifacts: 'patchscope.md', allowEmptyArchive: true
+        }
+      }
     }
   }
 }
