@@ -123,6 +123,23 @@ test("groups module impact, flags critical paths and estimates branch deltas", (
   assert.equal(move.files[0].critical, true);
 });
 
+test("counts branches after private names and floor division but not in comments", () => {
+  const added = (path, ...lines) => analyzeDiff(diff(path, ["start"], lines)).files[0].branchPoints.added;
+  assert.equal(added("src/session.ts", "if (this.#ready && this.#open || force) go();"), 3);
+  assert.equal(added("src/session.js", "#active = ready && open;"), 1);
+  assert.equal(added("src/pages.py", "half = total // 2 if total and even else 0"), 2);
+  assert.equal(added("src/session.ts", "#!/usr/bin/env node", "if (a) go(); // if && while"), 1);
+  assert.equal(added("src/pages.py", "# if a and b", "if ready:  # while and or"), 1);
+  assert.equal(added("src/pages.rb", "go if ready # while && if"), 1);
+  assert.equal(added("src/pages.php", "if ($a) go(); # while && if", "if ($b) go(); // while && if"), 2);
+  assert.equal(added("src/Pages.cs", "#if DEBUG && TRACE"), 0);
+
+  const report = analyzeDiff(diff("src/queue.js", ["start"], [
+    "if (this.#ready && this.#open) a();", "if (this.#busy || this.#full) b();", "if (this.#next ?? this.#last) c();",
+  ]));
+  assert.ok(report.findings.some((item) => item.rule === "branch-complexity"));
+});
+
 test("handles Git path headers with spaces and copy-only metadata", () => {
   const binary = parseDiff("diff --git a/space b/nested.bin b/space b/nested.bin\nBinary files a/space b/nested.bin and b/space b/nested.bin differ");
   assert.equal(binary.files[0].path, "space b/nested.bin");

@@ -184,7 +184,7 @@ Run `patchscope init` from the target repository and commit the generated files.
 
 The generated workflow reads the pull request diff from GitHub and loads configuration from the PR’s base commit. It uses the built-in workflow token with `contents: read` and `pull-requests: write`. Fork PRs use the same workflow without checking out or running their code. PatchScope updates its own comment, writes a job summary, and fails at `high` or above by default. [Action inputs, outputs, and security details](docs/github-action.md) To get findings as code scanning alerts, use the [SARIF upload workflow](examples/workflows/code-scanning.yml).
 
-For other CI providers, see the [GitLab CI and Bitbucket Pipelines examples](docs/ci-integrations.md), [Azure Pipelines](examples/workflows/azure-pipelines.yml), and [CircleCI](examples/workflows/.circleci/config.yml).
+For other CI providers, see the [GitLab CI and Bitbucket Pipelines examples](docs/ci-integrations.md), [Azure Pipelines](examples/workflows/azure-pipelines.yml), [CircleCI](examples/workflows/.circleci/config.yml), and [Jenkins](examples/workflows/Jenkinsfile).
 
 ## Offline Workbench
 
