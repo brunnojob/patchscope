@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `credential` now reports `redis://:password@host` and passwords in `rediss`, `mariadb`, `mssql`, `sqlserver` and `scheme+driver` database URLs. Variables, template expressions and placeholders in the password position are no longer reported (#141).
 - Added a configurable `unsafe-deserialization` review prompt for added Python lines that call `pickle.load`, `pickle.loads`, or `yaml.load` without `SafeLoader` (#139).
 - Added a configurable `insecure-cookie` review prompt for `res.cookie` and `Set-Cookie` lines that disable HttpOnly or Secure, or use SameSite=None without Secure.
 - Added a configurable `prototype-pollution` review prompt for added JavaScript and TypeScript lines that write `__proto__` or `constructor.prototype`, or merge request data into an object (#131).
