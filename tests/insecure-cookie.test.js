@@ -98,3 +98,15 @@ test("one finding per file reports the first insecure cookie line", () => {
   assert.equal(findings.length, 1);
   assert.equal(findings[0].line, 1);
 });
+
+test("only literal attributes and options belonging to the cookie call count", () => {
+  for (const line of [
+    `const example = 'res.setHeader("Set-Cookie", "sid=1; SameSite=None")';`,
+    'res.cookie("sid", token); log({ secure: false });',
+    'res.cookie("sid", token, { sameSite: "none", secure: production });',
+    'res.setHeader("Set-Cookie", "sid=1"); log("SameSite=None");',
+  ]) assert.equal(found(line).length, 0, line);
+  for (const value of ["Secure", "1; Path=/Secure", "1; Domain=secure.example"]) {
+    assert.equal(found(`res.setHeader("Set-Cookie", "sid=${value}; SameSite=None");`).length, 1);
+  }
+});

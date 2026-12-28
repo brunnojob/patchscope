@@ -590,28 +590,38 @@ function pollutesPrototype(text) {
 }
 
 const cookiePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
-const cookieCodeToken = /\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g;
-const resCookieCall = /\bres\s*\.\s*cookie\s*\(/;
-const cookieInsecureOption = /(?<![\w$])["']?httpOnly["']?\s*:\s*false\b|(?<![\w$])["']?secure["']?\s*:\s*false\b|(?<![\w$])["']?sameSite["']?\s*:\s*["'`]none["'`]/i;
-const cookieHardInsecure = /(?<![\w$])["']?httpOnly["']?\s*:\s*false\b|(?<![\w$])["']?secure["']?\s*:\s*false\b/i;
-const cookieSecureTrue = /(?<![\w$])["']?secure["']?\s*:\s*true\b/i;
-const setCookieHeader = /\b(?:setHeader|header|append|set)\s*\(\s*["']Set-Cookie["']\s*,/i;
-
-function cookieCode(text) {
-  return text.replace(cookieCodeToken, (token) =>
-    token.startsWith("/") ? " " : /^["'`](?:none|true|false|httpOnly|secure|sameSite)["'`]$/i.test(token) ? token : '""'
-  );
-}
+const cookieCodeToken = /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*?(?:\1|$)/g;
 
 function insecureCookie(text) {
-  if (!/cookie|Set-Cookie/i.test(text)) return false;
-  const code = cookieCode(text);
-  if (resCookieCall.test(code) && cookieInsecureOption.test(code))
-    return cookieHardInsecure.test(code) || !cookieSecureTrue.test(code);
-  const raw = text.replace(/\/\/.*$|\/\*.*?(?:\*\/|$)/g, " ");
-  if (setCookieHeader.test(raw)) {
-    if (/\b(?:HttpOnly|Secure)\s*=\s*false\b/i.test(raw)) return true;
-    return /\bSameSite\s*=\s*None\b/i.test(raw) && !/\bSecure\b/i.test(raw);
+  if (!/cookie/i.test(text) || text.includes("\0")) return false;
+  // Keep string boundaries while allowing only whole literal arguments to be read.
+  const literals = [];
+  const code = text.replace(cookieCodeToken, (token) => {
+    if (token.startsWith("/")) return " ";
+    const literal = token.length > 1 && token[0] === token.at(-1) && !token.includes("\\") &&
+      !(token[0] === "`" && token.includes("${")) ? token.slice(1, -1) : undefined;
+    return "\0" + (literals.push(literal) - 1) + "\0";
+  });
+  for (const match of code.matchAll(/\b(?:setHeader|header|append|set)\s*\(\s*\x00(\d+)\x00\s*,\s*\x00(\d+)\x00\s*\)/gi)) {
+    if (literals[match[1]]?.toLowerCase() !== "set-cookie") continue;
+    const attributes = literals[match[2]]?.split(";").slice(1).map(value => value.trim());
+    if (!attributes) continue;
+    if (attributes.some(value => /^(?:httponly|secure)\s*=\s*false$/i.test(value))) return true;
+    if (attributes.some(value => /^samesite\s*=\s*none$/i.test(value)) &&
+        !attributes.some(value => /^secure(?:\s*=.*)?$/i.test(value))) return true;
+  }
+  for (const match of code.matchAll(/\bres\s*\.\s*cookie\s*\(\s*[^(),;{}]+,\s*[^(),;{}]+,\s*\{([^{};]*)\}\s*\)/g)) {
+    const options = new Map();
+    let complete = true;
+    for (const field of match[1].split(",").filter(value => value.trim())) {
+      const property = /^\s*(?:([\w$]+)|\x00(\d+)\x00)\s*:\s*(.*?)\s*$/.exec(field);
+      if (!property) { complete = false; break; }
+      options.set(property[1] ?? literals[property[2]], property[3]);
+    }
+    if (!complete) continue;
+    if (options.get("httpOnly") === "false" || options.get("secure") === "false") return true;
+    const sameSite = /^\x00(\d+)\x00$/.exec(options.get("sameSite"));
+    if (sameSite && literals[sameSite[1]]?.toLowerCase() === "none" && !options.has("secure")) return true;
   }
   return false;
 }
