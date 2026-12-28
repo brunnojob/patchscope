@@ -4,7 +4,10 @@ import { matchesPath } from "./config.js";
 const codeFile = /\.(?:[cm]?[jt]sx?|py|go|rs|java|rb|cs|php)$/i;
 const comment = /^\s*(?:#|\/\/|\/?\*)/;
 const quotedLiteral = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/.source;
-const literal = new RegExp(`${quotedLiteral}|(?://|#).*$`, "g");
+// "#" also starts JavaScript private names and "//" is Python's floor division.
+const hashLiteral = new RegExp(`${quotedLiteral}|#.*$`, "g");
+const slashLiteral = new RegExp(`${quotedLiteral}|//.*$`, "g");
+const mixedLiteral = new RegExp(`${quotedLiteral}|(?://|#).*$`, "g");
 const jwtLiteral = new RegExp(`${quotedLiteral}|/\\*.*?(?:\\*/|$)|//.*$`, "g");
 const branch = /\b(?:if|elif|else\s+if|for|while|case|catch|except)\b|&&|\|\||\?\?/g;
 
@@ -86,8 +89,11 @@ export function branchPoints(file) {
   const count = { added: 0, removed: 0 };
   if (file.binary || !codeFile.test(file.path)) return count;
   const operators = /\.py$/i.test(file.path) ? /\b(?:and|or)\b/g : null;
+  const literal = /\.(?:py|rb)$/i.test(file.path) ? hashLiteral : /\.php$/i.test(file.path) ? mixedLiteral : slashLiteral;
+  const privateName = /\.[cm]?[jt]sx?$/i.test(file.path) ? /^\s*#[\w$]/ : null;
   for (const line of file.lines) {
-    if ((line.kind !== "add" && line.kind !== "remove") || comment.test(line.text)) continue;
+    if ((line.kind !== "add" && line.kind !== "remove") ||
+      (comment.test(line.text) && !privateName?.test(line.text))) continue;
     const code = line.text.replace(literal, " ");
     const points = (code.match(branch)?.length ?? 0) + (operators ? code.match(operators)?.length ?? 0 : 0);
     count[line.kind === "add" ? "added" : "removed"] += points;
