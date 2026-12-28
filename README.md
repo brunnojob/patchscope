@@ -218,6 +218,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `breaking-signature`, `breaking-route`, `breaking-schema` | High | Visible change to a public callable, HTTP route, or GraphQL or OpenAPI schema |
 | `destructive-sql`, `tls` | High | Destructive SQL (`DROP`, `TRUNCATE`, or `DELETE` and `UPDATE` without `WHERE`) or disabled certificate verification (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `curl --insecure`) |
 | `permissive-cors` | Medium or high | Added wildcard CORS header or origin (`Access-Control-Allow-Origin: *`, `origin: '*'`, `allow_origins=["*"]`), or reflected `origin: true` paired with `credentials: true` (high severity when paired with credentials) |
+| `insecure-cookie` | Medium | Added `res.cookie(...)` or `Set-Cookie` configuration that disables `httpOnly` or `secure`, or sets `sameSite: 'none'` without `secure: true`. See the `insecure-cookie` note below. |
 | `sql-injection` | Medium | Added SQL statement built with an interpolated template literal or `+` concatenation. See the `sql-injection` note below. |
 | `unsafe-html` | Medium | Added raw HTML sink (`dangerouslySetInnerHTML`, `v-html`, `{@html}`, `innerHTML =`, `outerHTML =`, `document.write()`). See the `unsafe-html` note below. |
 | `prototype-pollution` | Medium | Added write to `__proto__` or `constructor.prototype`, or `Object.assign({}, req.body)` and deep merge of `req.body`, `req.query` or `req.params`. See the `prototype-pollution` note below. |
@@ -254,6 +255,8 @@ The `cloud-exposure` rule reads `.tf`, `.json`, `.yaml`, `.yml` and `.template` 
 For a newly added binary file, the `binary` rule suggests `.gitignore` or Git LFS. The size is only known from a binary patch (`git diff --binary`); the usual `Binary files … differ` line has none. A newly added text file larger than 1 MB is reported by `large-file` with the same advice.
 
 The `permissive-cors` rule skips tests, documentation, and fixtures. It pairs origins with credentials within the same visible configuration block and eight lines of diff context. Dynamically computed origins and policies split across hunks can require manual review.
+
+The `insecure-cookie` rule reads JavaScript and TypeScript files outside tests, docs and fixtures. It flags added `res.cookie(...)` lines with `httpOnly: false`, `secure: false`, or `sameSite: 'none'` without `secure: true`, and `setHeader`, `header`, `append` or `set` calls passing a `Set-Cookie` header with `HttpOnly=false`, `Secure=false`, or `SameSite=None` without `Secure`. It ignores comments and quoted examples, reads one line at a time, and does not see options or header values split across lines. Cookies configured through other helpers, other file types, and option values held in variables can require manual review.
 
 ## Development
 

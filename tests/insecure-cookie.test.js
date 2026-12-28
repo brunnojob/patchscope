@@ -1,0 +1,100 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { analyzeDiff } from "../src/engine.js";
+
+const added = (path, lines) => `diff --git a/${path} b/${path}
+new file mode 100644
+--- /dev/null
++++ b/${path}
+@@ -0,0 +1,${lines.length} @@
+${lines.map((line) => `+${line}`).join("\n")}`;
+const found = (line, path = "src/app.js", options) =>
+  analyzeDiff(added(path, [line]), options).findings.filter(({ rule }) => rule === "insecure-cookie");
+
+test("res.cookie options that disable HttpOnly or Secure, or set SameSite=None without Secure, are flagged", () => {
+  for (const extension of ["js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "jsx"]) {
+    for (const line of [
+      'res.cookie("sid", token, { httpOnly: false });',
+      "res.cookie('sid', token, { secure: false });",
+      'res.cookie("sid", token, { sameSite: "none" });',
+      "res.cookie('sid', token, { sameSite: 'None' });",
+      'res.cookie("sid", token, { sameSite: "none", httpOnly: true });',
+      'res.cookie("sid", token, { httpOnly: false, secure: true });',
+      'res.cookie("sid", token, { sameSite: "none", secure: false });',
+      'res.cookie("sid", token, { "httpOnly": false });',
+      "res.cookie(`sid`, token, { httpOnly: false });",
+    ]) {
+      const findings = found(line, `src/app.${extension}`);
+      assert.equal(findings.length, 1, `${extension}: ${line}`);
+      assert.equal(findings[0].line, 1, `${extension}: ${line}`);
+      assert.equal(findings[0].severity, "medium", `${extension}: ${line}`);
+      assert.match(findings[0].action, /HttpOnly|Secure/);
+    }
+  }
+});
+
+test("Set-Cookie headers with explicit insecure flags or SameSite=None without Secure are flagged", () => {
+  for (const line of [
+    'res.setHeader("Set-Cookie", "sid=1; SameSite=None");',
+    "res.setHeader('Set-Cookie', 'sid=1; SameSite=None; HttpOnly');",
+    'res.setHeader("Set-Cookie", "sid=1; HttpOnly=false");',
+    'res.setHeader("Set-Cookie", "sid=1; Secure=false");',
+    'res.header("Set-Cookie", "sid=1; SameSite=None");',
+    'res.append("Set-Cookie", "sid=1; SameSite=none");',
+  ]) {
+    const findings = found(line);
+    assert.equal(findings.length, 1, line);
+    assert.equal(findings[0].severity, "medium", line);
+  }
+});
+
+test("secure cookie configurations, comments, strings and unrelated calls are not flagged", () => {
+  for (const line of [
+    'res.cookie("sid", token, { httpOnly: true, secure: true, sameSite: "strict" });',
+    'res.cookie("sid", token, { sameSite: "none", secure: true });',
+    'res.cookie("sid", token, { "sameSite": "none", "secure": true });',
+    'res.cookie("sid", token, { httpOnly: true, secure: true });',
+    'res.cookie("sid", token);',
+    'res.setHeader("Set-Cookie", "sid=1; SameSite=None; Secure; HttpOnly");',
+    'res.setHeader("Set-Cookie", "sid=1; SameSite=Lax; Secure; HttpOnly");',
+    '// res.cookie("sid", token, { httpOnly: false });',
+    '/* res.cookie("sid", token, { sameSite: "none" }); */',
+    'const doc = "res.cookie(\'sid\', token, { httpOnly: false })";',
+    'const header = "Set-Cookie: sid=1; SameSite=None";',
+    "const options = { httpOnly: false };",
+    'res.clearCookie("sid");',
+  ]) {
+    assert.equal(found(line).length, 0, line);
+  }
+});
+
+test("tests, docs, fixtures and non-JavaScript files are ignored", () => {
+  const line = 'res.cookie("sid", token, { httpOnly: false });';
+  for (const path of ["tests/app.js", "src/app.test.ts", "src/__tests__/app.js", "docs/guide.md", "docs/example.js", "fixtures/app.js", "src/app.py", "src/app.rb"]) {
+    assert.equal(found(line, path).length, 0, path);
+  }
+});
+
+test("removed and unchanged lines are not flagged, and the rule can be turned off or reweighted", () => {
+  const diff = `diff --git a/src/app.js b/src/app.js
+--- a/src/app.js
++++ b/src/app.js
+@@ -1,3 +1,3 @@
+ res.cookie("a", b, { httpOnly: false });
+-res.cookie("a", b, { httpOnly: false });
++res.cookie("a", b, { httpOnly: true });
+ res.cookie("c", d, { secure: false });`;
+  assert.equal(analyzeDiff(diff).findings.filter(({ rule }) => rule === "insecure-cookie").length, 0);
+  const line = 'res.cookie("sid", token, { httpOnly: false });';
+  assert.equal(found(line, "src/app.js", { rules: { "insecure-cookie": "off" } }).length, 0);
+  assert.equal(found(line, "src/app.js", { rules: { "insecure-cookie": "high" } })[0].severity, "high");
+});
+
+test("one finding per file reports the first insecure cookie line", () => {
+  const findings = analyzeDiff(added("src/app.js", [
+    'res.cookie("sid", token, { httpOnly: false });',
+    'res.cookie("sid", token, { secure: false });',
+  ])).findings.filter(({ rule }) => rule === "insecure-cookie");
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].line, 1);
+});

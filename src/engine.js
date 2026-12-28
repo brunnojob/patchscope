@@ -589,6 +589,33 @@ function pollutesPrototype(text) {
   return prototypeWrite.test(code) || requestMerge.test(code);
 }
 
+const cookiePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
+const cookieCodeToken = /\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g;
+const resCookieCall = /\bres\s*\.\s*cookie\s*\(/;
+const cookieInsecureOption = /(?<![\w$])["']?httpOnly["']?\s*:\s*false\b|(?<![\w$])["']?secure["']?\s*:\s*false\b|(?<![\w$])["']?sameSite["']?\s*:\s*["'`]none["'`]/i;
+const cookieHardInsecure = /(?<![\w$])["']?httpOnly["']?\s*:\s*false\b|(?<![\w$])["']?secure["']?\s*:\s*false\b/i;
+const cookieSecureTrue = /(?<![\w$])["']?secure["']?\s*:\s*true\b/i;
+const setCookieHeader = /\b(?:setHeader|header|append|set)\s*\(\s*["']Set-Cookie["']\s*,/i;
+
+function cookieCode(text) {
+  return text.replace(cookieCodeToken, (token) =>
+    token.startsWith("/") ? " " : /^["'`](?:none|true|false|httpOnly|secure|sameSite)["'`]$/i.test(token) ? token : '""'
+  );
+}
+
+function insecureCookie(text) {
+  if (!/cookie|Set-Cookie/i.test(text)) return false;
+  const code = cookieCode(text);
+  if (resCookieCall.test(code) && cookieInsecureOption.test(code))
+    return cookieHardInsecure.test(code) || !cookieSecureTrue.test(code);
+  const raw = text.replace(/\/\/.*$|\/\*.*?(?:\*\/|$)/g, " ");
+  if (setCookieHeader.test(raw)) {
+    if (/\b(?:HttpOnly|Secure)\s*=\s*false\b/i.test(raw)) return true;
+    return /\bSameSite\s*=\s*None\b/i.test(raw) && !/\bSecure\b/i.test(raw);
+  }
+  return false;
+}
+
 // Languages that join strings with +. Template literals are read in JS and TS only.
 const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
 const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
@@ -1251,6 +1278,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A prototype may be modified or polluted",
           "An added line writes to __proto__ or constructor.prototype, or merges request data into an object; context determines whether it is unsafe.",
           "Reject the keys __proto__, constructor and prototype before merging or assigning, or use Object.create(null), a Map or a schema-validated copy.",
+        );
+      if (nonTestSource && cookiePath(file.path) && insecureCookie(text))
+        addOnce(
+          "insecure-cookie",
+          "medium",
+          "A cookie is configured without secure attributes",
+          "An added res.cookie or Set-Cookie line disables HttpOnly or Secure, or sets SameSite=None without Secure.",
+          "Enable HttpOnly and Secure, use SameSite=Lax or Strict unless cross-site use needs SameSite=None with Secure, and avoid disabling cookie protections.",
         );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(
