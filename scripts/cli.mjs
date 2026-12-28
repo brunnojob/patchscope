@@ -12,12 +12,14 @@ import { initialize } from "./init.mjs";
 import { copyText } from "./cli-clipboard.mjs";
 import { installHook, uninstallHook } from "./cli-hook.mjs";
 import { inspectFindings, renderSummary, renderTerminal, terminalText } from "./cli-report.mjs";
+import { listRules, renderRules } from "./cli-rules.mjs";
 import { watchRepository } from "./cli-watch.mjs";
 
 const usage = `Usage: patchscope [scan] [revision|range|directory|patch.diff|-] [options]
        patchscope init [--action-ref COMMIT_SHA]
        patchscope hook install [--force]
        patchscope hook uninstall
+       patchscope --list-rules [--format table|json]
 
 Review staged and unstaged tracked changes in the current Git repository.
 Pass - to read a unified diff from stdin.
@@ -41,6 +43,7 @@ Pass - to read a unified diff from stdin.
   --fail-on LEVEL          Exit 2 for findings at or above critical, high, medium, or low
   --exclude GLOB           Skip matching repository paths before analysis (repeatable)
   --config PATH            Override the repository root's .patchscoperc.json
+  --list-rules             List every rule ID with its default severity and description
   --cache                  Cache the most recent report locally
   --force                  Let hook install replace another pre-commit hook
   -h, --help               Show usage
@@ -72,6 +75,7 @@ const optionTypes = {
   config: { type: "string" },
   cache: { type: "boolean" },
   demo: { type: "boolean" },
+  "list-rules": { type: "boolean" },
   force: { type: "boolean" },
 };
 
@@ -103,6 +107,9 @@ function parseOptions() {
   }
   if (values.force) throw new Error("--force is only available with hook install.");
   if (values["action-ref"]) throw new Error("--action-ref is only available with init.");
+  if (values["list-rules"] && (positionals.length || [...seen].some((option) => !["help", "list-rules", "format", "json"].includes(option)) ||
+      (values.format && !["table", "json"].includes(values.format))))
+    throw new Error("--list-rules can only be combined with --json or --format table or json.");
   if (values.demo && (positionals.length || [values.repo, values.pr, values.base, values.commit, values.staged, values.unstaged, values.watch].some(Boolean)))
     throw new Error("--demo cannot be combined with a target, --repo, --pr, or local diff options (including --watch).");
   if (positionals.length > 1) throw new Error("Specify one revision, range, path, or stdin target.");
@@ -193,7 +200,10 @@ try {
   const options = parseOptions();
   if (options.help) console.log(usage);
   else if (options.version) console.log(packageVersion());
-  else if (options.command === "init") await initialize(await gitRoot(), options["action-ref"]);
+  else if (options["list-rules"]) {
+    const rules = listRules();
+    console.log(options.format === "json" ? JSON.stringify({ rules }, null, 2) : renderRules(rules));
+  } else if (options.command === "init") await initialize(await gitRoot(), options["action-ref"]);
   else if (options.command === "hook") {
     if (options.action === "install") await installHook(await gitRoot(), options);
     else await uninstallHook(await gitRoot());

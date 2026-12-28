@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `--list-rules` to print every rule ID, default severity and description as a table or JSON (#143).
 - Added a configurable `cloud-exposure` review prompt for IAM wildcards and security group rules open to the internet in Terraform, CloudFormation and IAM policy files (#108).
 - Documented GitHub code scanning alerts with a copy-paste `upload-sarif` workflow, and added a structural SARIF 2.1.0 test (#113).
 - `destructive-sql` now reports `DROP COLUMN` and `DELETE` or `UPDATE` statements without a `WHERE` clause, and ignores comments in `.sql` files (#107).

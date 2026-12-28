@@ -206,3 +206,43 @@ test("CLI --demo reviews the bundled sample diff offline in every format", async
   }
   assert.match(run("init").stderr, /Use patchscope init/);
 });
+
+test("CLI --list-rules prints every registered rule as a table and as JSON", async () => {
+  const run = (...options) => spawnSync(process.execPath, [join(process.cwd(), "bin/patchscope.js"), "--list-rules", ...options], {
+    cwd: tmpdir(), encoding: "utf8",
+  });
+  const { ruleIds } = await import("../src/config.js");
+  const json = run("--format", "json");
+  assert.equal(json.status, 0, json.stderr);
+  const { rules } = JSON.parse(json.stdout);
+  assert.deepEqual(rules.map(({ id }) => id), [...ruleIds]);
+  assert.ok(rules.every(({ description }) => description));
+  assert.equal(run("--json").stdout, json.stdout);
+
+  const table = run();
+  assert.equal(table.status, 0, table.stderr);
+  const [header, ...rows] = table.stdout.trimEnd().split("\n").map((line) => line.split(/ {2,}/));
+  assert.deepEqual(header, ["Rule ID", "Default severity", "Description"]);
+  assert.deepEqual(rows, rules.map(({ id, severities, description }) => [id, severities.join(" or "), description]));
+
+  for (const options of [["docs/example.diff"], ["-"], ["--demo"], ["--staged"], ["--fail-on", "high"], ["--format", "sarif"], ["--markdown"]]) {
+    const result = run(...options);
+    assert.equal(result.status, 1, options.join(" "));
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /--list-rules can only be combined/);
+  }
+});
+
+test("--list-rules severities match the README rule table", async () => {
+  const { listRules } = await import("../scripts/cli-rules.mjs");
+  const readme = await readFile("README.md", "utf8");
+  const documented = new Map();
+  for (const [, names, severity] of readme.matchAll(/^\| (`[a-z-]+`(?:, `[a-z-]+`)*) \| ([A-Z][a-z]+(?:(?:, | or )[a-z]+)?) \|/gm)) {
+    const ids = [...names.matchAll(/`([a-z-]+)`/g)].map(([, id]) => id);
+    // "Medium, high" gives one severity to each rule of the row, "Medium or high" both to every rule.
+    const each = severity.toLowerCase().split(", ");
+    ids.forEach((id, index) => documented.set(id, (each[index] ?? each[0]).split(" or ").sort()));
+  }
+  assert.deepEqual(Object.fromEntries(documented),
+    Object.fromEntries(listRules().map(({ id, severities }) => [id, [...severities].sort()])));
+});

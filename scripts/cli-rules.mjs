@@ -1,0 +1,54 @@
+import { ruleIds } from "../src/config.js";
+
+// Default severities and a one-line description for each rule. A rule with two severities picks one per finding.
+const catalog = {
+  "binary": [["low", "medium"], "Changed or newly added binary file"],
+  "deleted-tests": [["medium"], "Removed test file"],
+  "environment": [["low", "high"], "Changed environment file (low for example, sample and template files)"],
+  "large-file": [["medium"], "Large change in one file, or an added file larger than 1 MB"],
+  "workflow": [["low"], "Changed GitHub Actions workflow without a more specific prompt"],
+  "private-key": [["critical"], "Added private-key header"],
+  "credential": [["high"], "Added token, credential-bearing URL or suspicious literal"],
+  "destructive-sql": [["high"], "Added DROP or TRUNCATE, or DELETE or UPDATE without WHERE"],
+  "test-scope": [["medium"], "Added skip or focus marker, or removed assertions"],
+  "workflow-privilege": [["medium", "high"], "Privileged workflow trigger, write-all, or untrusted pull request code"],
+  "tls": [["high"], "Disabled certificate verification"],
+  "dynamic-code": [["medium"], "Added dynamic code or shell execution"],
+  "lockfile": [["medium"], "Dependency manifest and lockfile changes diverge"],
+  "test-coverage": [["low"], "Source changed without a changed test file"],
+  "critical-file": [["medium"], "Changed Dockerfile, CODEOWNERS or other critical path"],
+  "branch-complexity": [["medium"], "Increased branching"],
+  "breaking-signature": [["high"], "Changed public callable signature"],
+  "breaking-route": [["high"], "Changed or removed HTTP route"],
+  "breaking-schema": [["high"], "Changed GraphQL or OpenAPI schema"],
+  "workflow-secret": [["high"], "Secret interpolated into a workflow run script"],
+  "ci-check-removed": [["medium"], "Removed lint or typecheck command in a workflow"],
+  "critical-route": [["high"], "Changed declaration of a configured critical route"],
+  "unpinned-action": [["medium"], "Workflow action not pinned to a full commit SHA"],
+  "dockerfile-root-user": [["medium"], "Added USER root in a Dockerfile"],
+  "dockerfile-latest-tag": [["medium"], "Added FROM with a :latest tag"],
+  "localhost-config": [["medium"], "Local endpoint in a production or deployment config"],
+  "world-writable": [["medium"], "Added chmod that makes files world-writable"],
+  "debug-leftover": [["low"], "Added debugger statement or console.log"],
+  "untracked-todo": [["low"], "Added TODO, FIXME or HACK without an issue reference"],
+  "linter-suppression": [["low"], "Added lint or type-check suppression without a reason"],
+  "permissive-cors": [["medium", "high"], "Wildcard CORS origin (high when paired with credentials)"],
+  "sql-injection": [["medium"], "Added SQL statement built from interpolated or concatenated values"],
+  "unsafe-html": [["medium"], "Added raw HTML sink such as innerHTML"],
+  "mobile-config": [["medium", "high"], "Debuggable build or insecure transport in a mobile app"],
+  "kubernetes-privileged": [["medium", "high"], "Privileged container, host namespace or root user"],
+  "cloud-exposure": [["high", "critical"], "IAM wildcard or internet-facing security group rule"],
+};
+
+export const listRules = () => ruleIds.map((id) => {
+  const [severities, description] = catalog[id];
+  return { id, severities, description };
+});
+
+export function renderRules(rules) {
+  const rows = [["Rule ID", "Default severity", "Description"],
+    ...rules.map(({ id, severities, description }) => [id, severities.join(" or "), description])];
+  const widths = [0, 1].map((column) => Math.max(...rows.map((row) => row[column].length)));
+  return rows.map(([id, severity, description]) =>
+    `${id.padEnd(widths[0])}  ${severity.padEnd(widths[1])}  ${description}`).join("\n");
+}

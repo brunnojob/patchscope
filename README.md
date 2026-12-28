@@ -196,6 +196,8 @@ On the first visit, the service worker caches the static app for later offline r
 
 ## Rules
 
+Run `patchscope --list-rules` to print every rule ID with its default severity and a short description. Add `--format json` for the same list as JSON. The command needs no repository or diff.
+
 | Rule ID | Default severity | Signal |
 | --- | --- | --- |
 | `private-key` | Critical | Added PEM, OpenSSH, or PGP private-key header |
