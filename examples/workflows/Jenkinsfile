@@ -1,0 +1,37 @@
+// Copy to your repository root as Jenkinsfile to review pull requests with PatchScope.
+// Uses the published CLI pinned to 2.1.0, requires no API token, and runs
+// PatchScope from a temporary directory outside the checked-out repository.
+pipeline {
+  agent {
+    docker {
+      image 'node:22-bookworm'
+    }
+  }
+
+  stages {
+    stage('PatchScope review') {
+      steps {
+        sh '''
+          set -euo pipefail
+          base_branch="${PATCHSCOPE_BASE_BRANCH:-${CHANGE_TARGET:-main}}"
+          git fetch --no-tags origin "+refs/heads/${base_branch}:refs/remotes/origin/${base_branch}"
+          base="$(git merge-base "refs/remotes/origin/${base_branch}" HEAD)"
+          review_dir="$(mktemp -d)"
+          trap 'rm -rf "$review_dir"' EXIT
+          git diff --no-ext-diff --no-textconv "$base" HEAD -- > "$review_dir/patchscope.diff"
+          status=0
+          (cd "$review_dir" && npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0 - --format markdown --fail-on high) \
+            < "$review_dir/patchscope.diff" > "$review_dir/patchscope.md" || status=$?
+          mv -fT "$review_dir/patchscope.md" patchscope.md
+          exit "$status"
+        '''
+      }
+    }
+  }
+
+  post {
+    always {
+      archiveArtifacts artifacts: 'patchscope.md', allowEmptyArchive: true
+    }
+  }
+}

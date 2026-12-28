@@ -76,7 +76,7 @@ pipelines:
 See [Bitbucket PR variables](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/)
 and [artifact settings](https://support.atlassian.com/bitbucket-cloud/docs/use-artifacts-in-steps/).
 
-## Azure Pipelines and CircleCI
+## Azure Pipelines, CircleCI, and Jenkins
 
 Copyable, token-free configs using the same pinned CLI invocation and artifact
 handling are available under `examples/workflows/`:
@@ -91,6 +91,11 @@ handling are available under `examples/workflows/`:
   — runs on non-`main` branches in `node:22-bookworm` (set
   `PATCHSCOPE_BASE_BRANCH` to override `main`) and stores `patchscope.md` with
   `store_artifacts`.
+- [Jenkins (`Jenkinsfile`)](../examples/workflows/Jenkinsfile) — runs in the
+  `node:22-bookworm` agent container, compares `HEAD` with the merge base of the
+  pull request target branch (set `PATCHSCOPE_BASE_BRANCH` to override
+  `CHANGE_TARGET`, or `main` outside multibranch PR builds), and archives
+  `patchscope.md` with `archiveArtifacts`.
 
 ## Reports and exit codes
 
