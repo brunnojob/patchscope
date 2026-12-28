@@ -567,7 +567,7 @@ function runsDynamicJavaScript(text) {
 }
 
 const prototypeWrite = /(?:\.\s*__proto__|\[\s*["']__proto__["']\s*\]|\bconstructor\s*\.\s*prototype)(?:\s*\.\s*[\w$]+|\s*\[[^\]]*\])*\s*=(?![=>])/;
-const requestMerge = /(?<![\w$])(?:Object\s*\.\s*assign\s*\(\s*\{\s*\}\s*,|(?:merge|mergeWith|deepMerge|deepmerge|mergeDeep|defaultsDeep|deepExtend)\s*\()[^;]*(?<![\w$])(?:req|request)\s*\.\s*(?:body|query|params)\b/;
+const requestMerge = /(?<![\w$])(?:Object\s*\.\s*assign\s*\(\s*\{\s*\}\s*,|(?:merge|mergeWith|deepMerge|deepmerge|mergeDeep|defaultsDeep|deepExtend)\s*\()[^;()]*(?<=[(,]\s*)(?:req|request)\s*\.\s*(?:body|query|params)(?:\s*\.\s*[\w$]+)*\s*(?=[,)])/;
 
 function pollutesPrototype(text) {
   if (!/__proto__|\bprototype\b|\b(?:assign|merge\w*|deep\w*|defaultsDeep)\s*\(/.test(text)) return false;

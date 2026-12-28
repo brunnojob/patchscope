@@ -23,6 +23,11 @@ test("writes to __proto__ and constructor.prototype are flagged on added JS and 
       "const merged = _.merge({}, req.body);",
       "deepmerge(settings, request.body)",
       "return mergeDeep(target, req.params);",
+      "mergeWith(target, req.body, fn);",
+      "defaultsDeep(opts, req.query);",
+      "deepExtend({}, req.params);",
+      "lodash.merge(a, req.body);",
+      "Object.assign({}, req.body.user);",
     ]) {
       const findings = found(line, `src/app.${extension}`);
       assert.equal(findings.length, 1, `${extension}: ${line}`);
@@ -47,6 +52,10 @@ test("comments, strings, constants, reads, literals and other files are not flag
     "if (a.constructor.prototype == b) run();",
     "const ok = Object.assign({}, requestDefaults);",
     "const merged = merge(a, b); // req.body",
+    "x.__proto__ += 1;",
+    "if (x.__proto__.y == 1) run();",
+    "Object.assign({}, defaults, { id: req.params.id });",
+    "_.merge({}, defaults, { name: req.body.name });",
   ])
     assert.equal(found(line).length, 0, line);
   for (const path of ["README.md", "docs/guide.js", "src/__fixtures__/a.js", "fixtures/a.js", "tests/a.test.js", "src/app.py"])
