@@ -589,6 +589,43 @@ function pollutesPrototype(text) {
   return prototypeWrite.test(code) || requestMerge.test(code);
 }
 
+const cookiePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
+const cookieCodeToken = /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*?(?:\1|$)/g;
+
+function insecureCookie(text) {
+  if (!/cookie/i.test(text) || text.includes("\0")) return false;
+  // Keep string boundaries while allowing only whole literal arguments to be read.
+  const literals = [];
+  const code = text.replace(cookieCodeToken, (token) => {
+    if (token.startsWith("/")) return " ";
+    const literal = token.length > 1 && token[0] === token.at(-1) && !token.includes("\\") &&
+      !(token[0] === "`" && token.includes("${")) ? token.slice(1, -1) : undefined;
+    return "\0" + (literals.push(literal) - 1) + "\0";
+  });
+  for (const match of code.matchAll(/\b(?:setHeader|header|append|set)\s*\(\s*\x00(\d+)\x00\s*,\s*\x00(\d+)\x00\s*\)/gi)) {
+    if (literals[match[1]]?.toLowerCase() !== "set-cookie") continue;
+    const attributes = literals[match[2]]?.split(";").slice(1).map(value => value.trim());
+    if (!attributes) continue;
+    if (attributes.some(value => /^(?:httponly|secure)\s*=\s*false$/i.test(value))) return true;
+    if (attributes.some(value => /^samesite\s*=\s*none$/i.test(value)) &&
+        !attributes.some(value => /^secure(?:\s*=.*)?$/i.test(value))) return true;
+  }
+  for (const match of code.matchAll(/\bres\s*\.\s*cookie\s*\(\s*[^(),;{}]+,\s*[^(),;{}]+,\s*\{([^{};]*)\}\s*\)/g)) {
+    const options = new Map();
+    let complete = true;
+    for (const field of match[1].split(",").filter(value => value.trim())) {
+      const property = /^\s*(?:([\w$]+)|\x00(\d+)\x00)\s*:\s*(.*?)\s*$/.exec(field);
+      if (!property) { complete = false; break; }
+      options.set(property[1] ?? literals[property[2]], property[3]);
+    }
+    if (!complete) continue;
+    if (options.get("httpOnly") === "false" || options.get("secure") === "false") return true;
+    const sameSite = /^\x00(\d+)\x00$/.exec(options.get("sameSite"));
+    if (sameSite && literals[sameSite[1]]?.toLowerCase() === "none" && !options.has("secure")) return true;
+  }
+  return false;
+}
+
 // Languages that join strings with +. Template literals are read in JS and TS only.
 const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
 const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
@@ -1251,6 +1288,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A prototype may be modified or polluted",
           "An added line writes to __proto__ or constructor.prototype, or merges request data into an object; context determines whether it is unsafe.",
           "Reject the keys __proto__, constructor and prototype before merging or assigning, or use Object.create(null), a Map or a schema-validated copy.",
+        );
+      if (nonTestSource && cookiePath(file.path) && insecureCookie(text))
+        addOnce(
+          "insecure-cookie",
+          "medium",
+          "A cookie is configured without secure attributes",
+          "An added res.cookie or Set-Cookie line disables HttpOnly or Secure, or sets SameSite=None without Secure.",
+          "Enable HttpOnly and Secure, use SameSite=Lax or Strict unless cross-site use needs SameSite=None with Secure, and avoid disabling cookie protections.",
         );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(

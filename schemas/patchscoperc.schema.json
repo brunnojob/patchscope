@@ -74,7 +74,8 @@
         "mobile-config": { "$ref": "#/$defs/severity" },
         "kubernetes-privileged": { "$ref": "#/$defs/severity" },
         "cloud-exposure": { "$ref": "#/$defs/severity" },
-        "prototype-pollution": { "$ref": "#/$defs/severity" }
+        "prototype-pollution": { "$ref": "#/$defs/severity" },
+        "insecure-cookie": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -154,7 +155,8 @@
         "mobile-config",
         "kubernetes-privileged",
         "cloud-exposure",
-        "prototype-pollution"
+        "prototype-pollution",
+        "insecure-cookie"
       ]
     },
     "relativePath": {
