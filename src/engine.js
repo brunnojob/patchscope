@@ -10,7 +10,13 @@ export const limits = Object.freeze({
   files: 500,
   lines: 60000,
 });
-function pathName(raw, stripPrefix = true) {
+const defaultPrefix = /^[ab]\//;
+// With diff.mnemonicPrefix, Git names the compared sides instead of writing
+// a/ and b/: commit, index, worktree, object, or 1 and 2 for --no-index. The
+// sides always differ, so a directory called i/ in a prefixless patch is kept.
+const mnemonicPrefix = /^[ciow12]\//;
+const mnemonicHeader = /^"?([ciow12])\/.* "?(?!\1)[ciow12]\//;
+function pathName(raw, prefix) {
   let value = raw;
   if (value.startsWith('"')) {
     const end = value.lastIndexOf('"');
@@ -24,21 +30,21 @@ function pathName(raw, stripPrefix = true) {
         ) : ({ a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" })[char] || char);
   } else value = value.split("\t")[0];
   if (value === "/dev/null") return null;
-  return (stripPrefix ? value.replace(/^[ab]\//, "") : value).replace(
+  return (prefix ? value.replace(prefix, "") : value).replace(
     /[\r\n\x00-\x1f]/g,
     " ",
   );
 }
-function gitPath(header) {
+function gitPath(header, prefix) {
   // Git leaves spaces unquoted in some headers. Mode-only and binary changes
   // may have no ---/+++ lines, so recover the repeated path from the header.
-  if (header.startsWith("a/")) {
+  if (prefix.test(header)) {
     const half = (header.length - 1) / 2;
-    if (header.slice(half, half + 3) === " b/" && header.slice(2, half) === header.slice(half + 3))
-      return pathName(header.slice(half + 1));
+    if (header[half] === " " && prefix.test(header.slice(half + 1)) && header.slice(2, half) === header.slice(half + 3))
+      return pathName(header.slice(half + 1), prefix);
   }
   const names = header.match(/"(?:\\.|[^"\\])*"|\S+/g) || [];
-  return pathName(names[1] || names[0] || "untitled");
+  return pathName(names[1] || names[0] || "untitled", prefix);
 }
 const binarySizes = new WeakMap();
 const withoutNewline = new WeakSet();
@@ -59,6 +65,7 @@ export function parseDiff(input) {
   if (lines.some((line) => line.length > 65_536)) throw new Error("Patch line exceeds 65,536 characters.");
   const files = [];
   let current = null,
+    prefix = defaultPrefix,
     hunk = false,
     incomplete = false,
     oldLine = 0,
@@ -85,7 +92,9 @@ export function parseDiff(input) {
     const line = lines[index];
     if (line.startsWith("diff --git ")) {
       if (hunk) incomplete = true;
-      start(gitPath(line.slice(11)));
+      const header = line.slice(11);
+      prefix = mnemonicHeader.test(header) ? mnemonicPrefix : defaultPrefix;
+      start(gitPath(header, prefix));
       continue;
     }
     if (
@@ -93,9 +102,12 @@ export function parseDiff(input) {
       line.startsWith("--- ") &&
       lines[index + 1]?.startsWith("+++ ")
     ) {
-      if (!current || current.hunks || current.binary) start();
-      const oldPath = pathName(line.slice(4)),
-        newPath = pathName(lines[++index].slice(4));
+      if (!current || current.hunks || current.binary) {
+        prefix = defaultPrefix;
+        start();
+      }
+      const oldPath = pathName(line.slice(4), prefix),
+        newPath = pathName(lines[++index].slice(4), prefix);
       current.path = newPath || oldPath || current.path;
       current.previousPath = oldPath;
       if (!oldPath) current.status = "added";
@@ -167,16 +179,16 @@ export function parseDiff(input) {
     if (line.startsWith("new file mode")) current.status = "added";
     if (line.startsWith("deleted file mode")) current.status = "deleted";
     if (line.startsWith("rename from ")) {
-      current.previousPath = pathName(line.slice(12), false);
+      current.previousPath = pathName(line.slice(12), null);
       current.status = "renamed";
     }
     if (line.startsWith("rename to "))
-      current.path = pathName(line.slice(10), false) || current.path;
+      current.path = pathName(line.slice(10), null) || current.path;
     if (line.startsWith("copy from ")) {
-      current.previousPath = pathName(line.slice(10), false);
+      current.previousPath = pathName(line.slice(10), null);
       current.status = "copied";
     }
-    if (line.startsWith("copy to ")) current.path = pathName(line.slice(8), false) || current.path;
+    if (line.startsWith("copy to ")) current.path = pathName(line.slice(8), null) || current.path;
     if (/^(Binary files |GIT binary patch)/.test(line)) current.binary = true;
     // The first block of a binary patch gives the size of the new content.
     if (line === "GIT binary patch") {

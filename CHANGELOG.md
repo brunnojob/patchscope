@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added a configurable `prototype-pollution` review prompt for added JavaScript and TypeScript lines that write `__proto__` or `constructor.prototype`, or merge request data into an object (#131).
+- Read patches made with Git's `diff.mnemonicPrefix` setting. Paths such as `i/` and `w/` kept their prefix, so path-based rules missed the files and each file counted as renamed.
 
 ## 2.5.0
 

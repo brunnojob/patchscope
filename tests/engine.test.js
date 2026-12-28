@@ -61,6 +61,27 @@ test("renames preserve a real a/ directory in rename metadata", () => {
   assert.equal(file.path, "a/new.js");
   assert.equal(file.previousPath, "a/old.js");
 });
+test("diff.mnemonicPrefix headers give repository paths", () => {
+  const { files } = parseDiff([
+    "diff --git c/src/my app.js i/src/my app.js\n--- c/src/my app.js\t\n+++ i/src/my app.js\t\n@@ -1 +1 @@\n-a\n+b",
+    "diff --git i/src/new.js w/src/new.js\nnew file mode 100644\n--- /dev/null\n+++ w/src/new.js\n@@ -0,0 +1 @@\n+a",
+    'diff --git "c/caf\\303\\251.js" "w/caf\\303\\251.js"\n--- "c/caf\\303\\251.js"\n+++ "w/caf\\303\\251.js"\n@@ -1 +1 @@\n-a\n+b',
+    "diff --git c/i/old.js i/i/new.js\nsimilarity index 90%\nrename from i/old.js\nrename to i/new.js\n--- c/i/old.js\n+++ i/i/new.js\n@@ -1 +1 @@\n-a\n+b",
+    "diff --git i/my run.sh w/my run.sh\nold mode 100644\nnew mode 100755",
+  ].join("\n"));
+  assert.deepEqual(files.map(({ path, previousPath, status }) => [path, previousPath, status]), [
+    ["src/my app.js", "src/my app.js", "modified"],
+    ["src/new.js", null, "added"],
+    ["café.js", "café.js", "modified"],
+    ["i/new.js", "i/old.js", "renamed"],
+    ["my run.sh", null, "modified"],
+  ]);
+});
+test("a one-letter directory in a patch without prefixes is kept", () => {
+  const file = parseDiff("diff --git i/app.js i/app.js\n--- i/app.js\n+++ i/app.js\n@@ -1 +1 @@\n-a\n+b").files[0];
+  assert.equal(file.path, "i/app.js");
+  assert.equal(file.status, "modified");
+});
 test("quoted filenames with spaces and UTF-8 octal escapes are decoded", () => {
   const file = parseDiff(
     'diff --git "a/caf\\303\\251 file.txt" "b/caf\\303\\251 file.txt"\n--- "a/caf\\303\\251 file.txt"\n+++ "b/caf\\303\\251 file.txt"\n@@ -1 +1 @@\n-a\n+b',
