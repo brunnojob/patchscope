@@ -4,11 +4,11 @@ const vtSequence =
 const unsafeControl = /[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 const unsafePathControl = /[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
 
+export const cleanText = (value) =>
+  String(value).toWellFormed().replace(vtSequence, "").replace(unsafeControl, " ");
+
 function escapeData(value) {
-  return String(value)
-    .toWellFormed()
-    .replace(vtSequence, "")
-    .replace(unsafeControl, " ")
+  return cleanText(value)
     .replaceAll("%", "%25")
     .replaceAll("\r", "%0D")
     .replaceAll("\n", "%0A");

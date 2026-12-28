@@ -40,6 +40,7 @@ const catalog = {
   "cloud-exposure": [["high", "critical"], "IAM wildcard or internet-facing security group rule"],
   "prototype-pollution": [["medium"], "Added write to __proto__ or constructor.prototype, or merge of request data"],
   "insecure-cookie": [["medium"], "Cookie set with httpOnly: false, secure: false or SameSite=None without secure: true"],
+  "unsafe-deserialization": [["medium"], "Added Python pickle load, or yaml.load without SafeLoader"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

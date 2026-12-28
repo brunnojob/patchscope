@@ -34,6 +34,7 @@
     "src/markdown.js",
     "src/sarif.js",
     "src/github.js",
+    "src/junit.js",
     "src/examples.js"
   ],
   "repository": {

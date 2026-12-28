@@ -107,6 +107,7 @@ Use Git and Node.js 22 or newer. These commands install the `v2.5.0` release fro
 | Write a JSON report and fail on critical findings | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --format json --fail-on critical > review.json` |
 | Write Markdown and fail on high or critical findings | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --staged --format markdown --fail-on high > review.md` |
 | Convert a saved diff to SARIF | `npx --yes github:brunnojob/patchscope#v2.5.0 scan changes.diff --format sarif > review.sarif` |
+| Write a JUnit XML report for a CI test dashboard | `node bin/patchscope.js scan --base main --format junit > patchscope.xml` |
 | Scan stdin with a specific policy | `git diff --cached \| npx --yes github:brunnojob/patchscope#v2.5.0 scan - --config team-policy.json --format json` |
 | Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope#v2.5.0 init --action-ref 0c9f80f5f093863999ab0e9d73522dbd0d63c757` |
 
@@ -119,6 +120,8 @@ The default scan compares tracked working-tree content to `HEAD`. Stage a new fi
 `patchscope hook install` writes a pre-commit hook that runs `patchscope scan --staged --fail-on high`, so a commit stops on a high or critical finding (exit code 2) or an analysis error (exit code 1). The hook runs the CLI that installed it without network access. Install it again after that copy moves or its npx cache is cleared. An existing hook is kept unless you pass `--force`. If `core.hooksPath` points to another directory, as with Husky, the command changes nothing and prints the line to add there. `patchscope hook uninstall` removes only a hook that PatchScope installed. Use `git commit --no-verify` to skip the check once.
 
 On a CLI version that supports it, `patchscope scan --format github --fail-on high` emits native workflow annotations and applies the usual exit codes. `--quiet` (`-q`) prints only findings to stdout in terminal mode and keeps report warnings on stderr. GitHub annotation output already contains only findings and warnings.
+
+`--format junit` writes JUnit XML for the test dashboards of Jenkins, GitLab, Azure Pipelines and similar tools. Each finding is a failed test case with its location, severity, reason and suggested action. A suppressed finding is a skipped test case, and a scan without findings has one passing test case. The exit code still depends only on `--fail-on`, so without it the job passes while the dashboard shows the findings. Like `--format github`, it needs a CLI version that supports it.
 
 `--copy` also copies the Markdown report to the clipboard, ready to paste into a pull request description. It uses `pbcopy` on macOS, `clip.exe` on Windows, and `wl-copy`, `xclip` or `xsel` on Linux. The normal output and the exit code stay the same. If no clipboard command works, a notice goes to stderr.
 
@@ -220,6 +223,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `permissive-cors` | Medium or high | Added wildcard CORS header or origin (`Access-Control-Allow-Origin: *`, `origin: '*'`, `allow_origins=["*"]`), or reflected `origin: true` paired with `credentials: true` (high severity when paired with credentials) |
 | `insecure-cookie` | Medium | Added `res.cookie(...)` or `Set-Cookie` configuration that disables `httpOnly` or `secure`, or sets `sameSite: 'none'` without `secure: true`. See the `insecure-cookie` note below. |
 | `sql-injection` | Medium | Added SQL statement built with an interpolated template literal or `+` concatenation. See the `sql-injection` note below. |
+| `unsafe-deserialization` | Medium | Added Python `pickle.load`, `pickle.loads`, or `yaml.load` without `SafeLoader`. See the `unsafe-deserialization` note below. |
 | `unsafe-html` | Medium | Added raw HTML sink (`dangerouslySetInnerHTML`, `v-html`, `{@html}`, `innerHTML =`, `outerHTML =`, `document.write()`). See the `unsafe-html` note below. |
 | `prototype-pollution` | Medium | Added write to `__proto__` or `constructor.prototype`, or `Object.assign({}, req.body)` and deep merge of `req.body`, `req.query` or `req.params`. See the `prototype-pollution` note below. |
 | `mobile-config` | Medium or high | Added `android:debuggable="true"` or `android:usesCleartextTraffic="true"` in an `AndroidManifest.xml`, the matching Gradle settings, or `NSAllowsArbitraryLoads` set to `true` in an `Info.plist` (high severity for a debuggable build). See the `mobile-config` note below. |
@@ -257,6 +261,8 @@ For a newly added binary file, the `binary` rule suggests `.gitignore` or Git LF
 The `permissive-cors` rule skips tests, documentation, and fixtures. It pairs origins with credentials within the same visible configuration block and eight lines of diff context. Dynamically computed origins and policies split across hunks can require manual review.
 
 The `insecure-cookie` rule reads JavaScript and TypeScript files outside tests, docs and fixtures. It flags added `res.cookie(...)` lines with `httpOnly: false`, `secure: false`, or `sameSite: 'none'` without `secure: true`, and `setHeader`, `header`, `append` or `set` calls passing a `Set-Cookie` header with `HttpOnly=false`, `Secure=false`, or `SameSite=None` without `Secure`. It ignores comments and quoted examples, reads one line at a time, and does not see options or header values split across lines. Cookies configured through other helpers, other file types, and option values held in variables can require manual review.
+
+The `unsafe-deserialization` rule reads `.py` files outside tests, docs and fixtures. It flags `pickle.load`, `pickle.loads`, `yaml.unsafe_load`, `yaml.full_load`, and `yaml.load` or `yaml.load_all` whose loader argument does not name a loader ending in `SafeLoader` or `BaseLoader`. It ignores comments, strings on one line and `yaml.load` in files that visibly bind `yaml` to a default or safe `ruamel.yaml.YAML` instance. A `yaml.load` call that spans several lines and functions imported by name, such as `from pickle import loads`, can require manual review. Added `eval` and `exec` calls in Python are covered by `dynamic-code`.
 
 ## Development
 
