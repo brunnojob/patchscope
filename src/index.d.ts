@@ -116,3 +116,4 @@ export function analyzeDiff(input: string, config?: Config, settings?: { allowEm
 export function toMarkdown(report: Report, options?: { maxLength?: number }): string;
 export function toSarif(report: Report): SarifLog;
 export function toGitHubAnnotations(report: Report): string;
+export function toJUnit(report: Report): string;

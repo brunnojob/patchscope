@@ -38,6 +38,7 @@ try {
   assert.equal(JSON.parse(invoke("--demo", "--format", "json")).summary.files, 4);
 
   assert.match(invoke("--demo", "--format", "github", "--quiet"), /^::error /m);
+  assert.match(invoke("--demo", "--format", "junit"), /^<\?xml .*<\/testsuites>\s*$/s);
 
   run("git", ["init", "-q"]);
   run("git", ["config", "core.autocrlf", "false"]);

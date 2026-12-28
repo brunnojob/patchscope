@@ -6,6 +6,7 @@ import { analyzeDiff, toMarkdown } from "../src/engine.js";
 import { severityRank } from "../src/change-risk.js";
 import { toSarif } from "../src/sarif.js";
 import { toGitHubAnnotations } from "../src/github.js";
+import { toJUnit } from "../src/junit.js";
 import { configName, loadConfig } from "./config.mjs";
 import { gitRoot, selectInput } from "./cli-input.mjs";
 import { initialize } from "./init.mjs";
@@ -34,7 +35,7 @@ Pass - to read a unified diff from stdin.
   --pr URL|NUMBER          Review a public GitHub PR (number requires --repo)
   --json                   Emit a JSON report
   --markdown               Emit a Markdown checklist
-  --format FORMAT          table, json, markdown, sarif, or github
+  --format FORMAT          table, json, markdown, sarif, github, or junit
   --copy                   Also copy the Markdown report to the clipboard
   --interactive            Inspect finding details in a terminal
   --ci                     Disable color and prompts
@@ -121,8 +122,8 @@ function parseOptions() {
     throw new Error("Choose one output format.");
   values.format ??= values.json ? "json" : values.markdown ? "markdown" : undefined;
   if (values.format === "terminal") values.format = "table";
-  if (values.format && !["table", "markdown", "json", "sarif", "github"].includes(values.format))
-    throw new Error("Format must be table, markdown, json, sarif or github.");
+  if (values.format && !["table", "markdown", "json", "sarif", "github", "junit"].includes(values.format))
+    throw new Error("Format must be table, markdown, json, sarif, github or junit.");
   if (values.quiet && values.format && !["table", "github"].includes(values.format))
     throw new Error("--quiet is only supported with table or github output.");
   if (values["summary-only"] && (values.quiet || values.interactive || (values.format && values.format !== "table")))
@@ -160,6 +161,7 @@ async function scan(options, input) {
   let output;
   if (format === "table") output = options["summary-only"] ? renderSummary(report, { color }) : renderTerminal(report, { color, full: options.ci || options.interactive, quiet: options.quiet });
   else if (format === "github") output = toGitHubAnnotations(report);
+  else if (format === "junit") output = toJUnit(report);
   else if (format === "markdown") output = toMarkdown(report);
   else output = JSON.stringify(format === "sarif" ? toSarif(report) : report, null, 2);
   const warning = options.quiet && format === "table"
