@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read patches made with Git's `diff.mnemonicPrefix` setting. Paths such as `i/` and `w/` kept their prefix, so path-based rules missed the files and each file counted as renamed.
+
 ## 2.5.0
 
 - Added `--list-rules` to print every rule ID, default severity and description as a table or JSON (#143).
