@@ -58,3 +58,27 @@ export function renderRules(rules) {
   return rows.map(([id, severity, description]) =>
     `${id.padEnd(widths[0])}  ${severity.padEnd(widths[1])}  ${description}`).join("\n");
 }
+
+// Rule IDs from repeated or comma-separated --only and --skip values.
+export function parseRuleList(values, flag) {
+  if (!values) return undefined;
+  const ids = values.flatMap((value) => value.split(",")).map((id) => id.trim());
+  for (const id of ids) {
+    if (!id) throw new Error(`--${flag} expects rule IDs separated by commas.`);
+    if (!ruleIds.includes(id))
+      throw new Error(`Unknown rule ID "${id}" for --${flag}. Run patchscope --list-rules to see every rule ID.`);
+  }
+  return new Set(ids);
+}
+
+// Rules left out by --only or --skip are turned off for this scan, the same way "off" does in the configuration.
+// A rule named by --only runs even when the configuration turns it off.
+export function selectRules(config, { only, skip }) {
+  if (!only && !skip) return config;
+  const rules = { ...config.rules };
+  for (const id of ruleIds) {
+    if (skip?.has(id) || (only && !only.has(id))) rules[id] = "off";
+    else if (only && rules[id] === "off") delete rules[id];
+  }
+  return { ...config, rules };
+}

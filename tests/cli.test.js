@@ -246,3 +246,80 @@ test("--list-rules severities match the README rule table", async () => {
   assert.deepEqual(Object.fromEntries(documented),
     Object.fromEntries(listRules().map(({ id, severities }) => [id, [...severities].sort()])));
 });
+
+test("CLI --only and --skip choose the rules of one scan in every format", async () => {
+  const scan = (...options) => spawnSync(process.execPath, ["bin/patchscope.js", "docs/example.diff", ...options], { encoding: "utf8" });
+  const rules = (...options) => {
+    const result = scan("--format", "json", ...options);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).findings.map(({ rule }) => rule).sort();
+  };
+  const all = ["deleted-tests", "destructive-sql", "lockfile", "workflow-privilege"];
+  assert.deepEqual(rules(), all);
+
+  // A single ID, several IDs separated by commas, and a repeated flag.
+  assert.deepEqual(rules("--only", "destructive-sql"), ["destructive-sql"]);
+  assert.deepEqual(rules("--only", "destructive-sql,lockfile"), ["destructive-sql", "lockfile"]);
+  assert.deepEqual(rules("--only", "destructive-sql", "--only", "lockfile, deleted-tests"), ["deleted-tests", "destructive-sql", "lockfile"]);
+  assert.deepEqual(rules("--skip", "destructive-sql"), all.filter((rule) => rule !== "destructive-sql"));
+  assert.deepEqual(rules("--skip", "destructive-sql,lockfile", "--skip", "deleted-tests"), ["workflow-privilege"]);
+  assert.deepEqual(rules("--only", "destructive-sql,lockfile", "--skip", "lockfile"), ["destructive-sql"]);
+  assert.deepEqual(rules("--only", "tls"), []);
+
+  // The summary, the threshold and the list of disabled rules follow the chosen rules.
+  assert.equal(scan("--fail-on", "high").status, 2);
+  const skipped = scan("--json", "--fail-on", "high", "--skip", "destructive-sql");
+  assert.equal(skipped.status, 0, skipped.stderr);
+  const report = JSON.parse(skipped.stdout);
+  assert.equal(report.summary.level, "medium");
+  assert.equal(report.summary.counts.high, 0);
+  assert.deepEqual(report.configuration.disabledRules, ["destructive-sql"]);
+
+  const table = scan("--format", "table", "--ci", "--only", "destructive-sql").stdout;
+  assert.match(table, /  1 findings?\b/);
+  assert.match(table, /Potentially destructive SQL/);
+  assert.doesNotMatch(table, /dependency reproducibility|test file was removed|workflow privilege/i);
+  const markdown = scan("--markdown", "--skip", "destructive-sql,lockfile").stdout;
+  assert.match(markdown, /2 review prompts/);
+  assert.doesNotMatch(markdown, /DROP or TRUNCATE|compatible lockfile/);
+  assert.match(markdown, /Disabled rules: destructive-sql, lockfile\./);
+  const sarif = JSON.parse(scan("--format", "sarif", "--only", "lockfile,deleted-tests").stdout).runs[0];
+  assert.deepEqual(sarif.results.map(({ ruleId }) => ruleId).sort(), ["deleted-tests", "lockfile"]);
+  assert.equal(sarif.properties.disabledRules.length, sarif.tool.driver.rules.length - 2);
+  const annotations = scan("--format", "github", "--only", "destructive-sql").stdout.trim().split("\n");
+  assert.equal(annotations.length, 1);
+  assert.match(annotations[0], /migrate\.sql/);
+
+  // --only runs a rule that the configuration turns off and keeps its severity overrides.
+  const directory = await mkdtemp(join(tmpdir(), "patchscope-rules-"));
+  try {
+    const config = join(directory, "policy.json");
+    await writeFile(config, JSON.stringify({ rules: { "destructive-sql": "off", lockfile: "low" } }));
+    const findings = (...options) => JSON.parse(scan("--json", "--config", config, ...options).stdout).findings
+      .map(({ rule, severity }) => `${rule}:${severity}`).sort();
+    assert.deepEqual(findings(), ["deleted-tests:medium", "lockfile:low", "workflow-privilege:medium"]);
+    assert.deepEqual(findings("--only", "destructive-sql,lockfile"), ["destructive-sql:high", "lockfile:low"]);
+    assert.deepEqual(findings("--skip", "lockfile"), ["deleted-tests:medium", "workflow-privilege:medium"]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("CLI --only and --skip reject unknown, empty and conflicting rule IDs", () => {
+  const scan = (...options) => spawnSync(process.execPath, ["bin/patchscope.js", "docs/example.diff", ...options], { encoding: "utf8" });
+  for (const [options, message] of [
+    [["--only", "no-such-rule"], /Unknown rule ID "no-such-rule" for --only\. Run patchscope --list-rules/],
+    [["--skip", "tls,no-such-rule"], /Unknown rule ID "no-such-rule" for --skip/],
+    [["--only", "TLS"], /Unknown rule ID "TLS" for --only/],
+    [["--skip", "tls,,lockfile"], /--skip expects rule IDs separated by commas/],
+    [["--only", ""], /Missing value for --only/],
+    [["--skip"], /PatchScope:/],
+    [["--only", "tls,lockfile", "--skip", "lockfile", "--skip", "tls"], /--only and --skip leave no rule to run/],
+    [["--list-rules", "--only", "tls"], /--list-rules can only be combined/],
+  ]) {
+    const result = scan(...options);
+    assert.equal(result.status, 1, options.join(" "));
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, message);
+  }
+});

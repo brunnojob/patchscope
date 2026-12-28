@@ -13,7 +13,7 @@ import { initialize } from "./init.mjs";
 import { copyText } from "./cli-clipboard.mjs";
 import { installHook, uninstallHook } from "./cli-hook.mjs";
 import { inspectFindings, renderSummary, renderTerminal, terminalText } from "./cli-report.mjs";
-import { listRules, renderRules } from "./cli-rules.mjs";
+import { listRules, parseRuleList, renderRules, selectRules } from "./cli-rules.mjs";
 import { watchRepository } from "./cli-watch.mjs";
 
 const usage = `Usage: patchscope [scan] [revision|range|directory|patch.diff|-] [options]
@@ -44,6 +44,8 @@ Pass - to read a unified diff from stdin.
   --fail-on LEVEL          Exit 2 for findings at or above critical, high, medium, or low
   --exclude GLOB           Skip matching repository paths before analysis (repeatable)
   --config PATH            Override the repository root's .patchscoperc.json
+  --only RULES             Run only these rule IDs (comma-separated, repeatable)
+  --skip RULES             Turn off these rule IDs (comma-separated, repeatable)
   --list-rules             List every rule ID with its default severity and description
   --cache                  Cache the most recent report locally
   --force                  Let hook install replace another pre-commit hook
@@ -74,6 +76,8 @@ const optionTypes = {
   "fail-on": { type: "string" },
   exclude: { type: "string", multiple: true },
   config: { type: "string" },
+  only: { type: "string", multiple: true },
+  skip: { type: "string", multiple: true },
   cache: { type: "boolean" },
   demo: { type: "boolean" },
   "list-rules": { type: "boolean" },
@@ -87,7 +91,7 @@ function parseOptions() {
   const seen = new Set();
   for (const token of tokens) {
     if (token.kind !== "option") continue;
-    if (token.name !== "exclude" && seen.has(token.name)) throw new Error(`Duplicate option --${token.name}.`);
+    if (!optionTypes[token.name]?.multiple && seen.has(token.name)) throw new Error(`Duplicate option --${token.name}.`);
     if (token.value === "") throw new Error(`Missing value for --${token.name}.`);
     seen.add(token.name);
   }
@@ -141,14 +145,18 @@ function parseOptions() {
       throw new Error("--watch requires terminal output without --interactive, --copy or --fail-on.");
     values.unstaged = true;
   }
+  values.only = parseRuleList(values.only, "only");
+  values.skip = parseRuleList(values.skip, "skip");
+  if (values.only && [...values.only].every((rule) => values.skip?.has(rule)))
+    throw new Error("--only and --skip leave no rule to run.");
   return { ...values, command, target: positionals[0] };
 }
 
 const errorMessage = (error) => `PatchScope: ${error.code || error instanceof TypeError || error instanceof RangeError ? "Invalid arguments or unreadable input/output." : terminalText(error.message)}`;
 
 async function scan(options, input) {
-  const config = await loadConfig(options.config ?? (input.root && join(input.root, configName)),
-    { optional: !options.config });
+  const config = selectRules(await loadConfig(options.config ?? (input.root && join(input.root, configName)),
+    { optional: !options.config }), options);
   const patch = await input.read();
   if (options.exclude && !posix.matchesGlob)
     throw new Error("--exclude requires Node.js 22.5 or later.");

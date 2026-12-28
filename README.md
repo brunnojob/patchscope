@@ -113,6 +113,8 @@ Use Git and Node.js 22 or newer. These commands install the `v2.5.0` release fro
 
 To skip generated files for one scan, run `patchscope scan --exclude 'vendor/**' --exclude '**/*.generated.js'`. Quote each glob so the shell passes it unchanged. Patterns use Node.js `path.posix.matchesGlob` (Node.js 22.5+) against repository-relative paths. Matching files are omitted before rules, summaries and failure thresholds are evaluated.
 
+To choose rules for one scan without editing the policy, run `patchscope scan --only credential,private-key` or `patchscope scan --skip test-coverage --skip untracked-todo`. Both options take rule IDs separated by commas and can be repeated. `--only` turns off every other rule and runs the named ones even when the policy sets them to `off`. `--skip` turns off the named rules, and wins when a rule is in both lists. Severity overrides and suppressions from the policy still apply. The chosen rules apply to every output format and to `--fail-on`, and JSON, Markdown and SARIF reports list the rest as disabled. An unknown rule ID ends the scan with exit code 1.
+
 The default scan compares tracked working-tree content to `HEAD`. Stage a new file to include it. `--staged` compares the index to `HEAD`, and `--unstaged` compares the working tree to the index. An explicit Git revision or range also works, such as `patchscope scan origin/main...HEAD`. Add `--ci` for complete, colorless terminal output or `--interactive` to inspect findings by number.
 
 `patchscope --watch` keeps running and reviews the unstaged diff again when a file changes. It prints a report only when the result differs and stops with Ctrl+C. Changes inside `.git/` do not start a review, so after `git add` the report is updated with the next file change.
@@ -199,7 +201,7 @@ On the first visit, the service worker caches the static app for later offline r
 
 ## Rules
 
-Run `patchscope --list-rules` to print every rule ID with its default severity and a short description. Add `--format json` for the same list as JSON. The command needs no repository or diff.
+Run `patchscope --list-rules` to print every rule ID with its default severity and a short description. Add `--format json` for the same list as JSON. The command needs no repository or diff. Pass these IDs to `--only` or `--skip` to choose the rules of one scan.
 
 | Rule ID | Default severity | Signal |
 | --- | --- | --- |
