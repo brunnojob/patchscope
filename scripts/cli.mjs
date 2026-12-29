@@ -118,8 +118,6 @@ function parseOptions() {
   if (positionals.length > 1) throw new Error("Specify one revision, range, path, or stdin target.");
   if ([values.base, values.commit, values.range, values.staged, values.unstaged].filter(Boolean).length > 1)
     throw new Error("Choose one of --base, --commit, --range, --staged, or --unstaged.");
-  if (values.range && !/^[^\s.-][^\s]*?\.\.\.?[^\s.-][^\s]*$/.test(values.range))
-    throw new Error("--range expects a Git ref range such as main..HEAD or main...HEAD.");
   if (values.commit && !/^[a-f\d]{4,64}$/i.test(values.commit))
     throw new Error("--commit expects a full or abbreviated Git commit SHA.");
   if ([values.json, values.markdown, values.format].filter(Boolean).length > 1)

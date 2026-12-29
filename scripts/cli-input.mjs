@@ -70,13 +70,15 @@ async function workingDiff(root, args) {
 
 async function localPatch(root, { revision, staged, unstaged, base, commit, range }) {
   if (range) {
-    const match = /^(.+?)(\.\.\.?)(.+)$/.exec(range);
+    const match = /^([^\s.-].*?)(\.\.\.?)([^\s.-].*)$/.exec(range);
+    if (!match) throw new Error("--range expects a Git ref range such as main..HEAD or main...HEAD.");
+    let baseCommit, headCommit;
     try {
-      await Promise.all([commitAt(root, match[1]), commitAt(root, match[3])]);
+      [baseCommit, headCommit] = await Promise.all([commitAt(root, match[1]), commitAt(root, match[3])]);
     } catch {
       throw new Error(`Invalid --range "${range}": both sides must resolve to Git commits.`);
     }
-    return git(root, ["diff", ...diffOptions, range, "--"]);
+    return git(root, ["diff", ...diffOptions, baseCommit + match[2] + headCommit, "--"]);
   }
   const diff = ["diff", ...diffOptions];
   if (revision?.startsWith("-")) throw new Error("A Git revision cannot start with '-'.");
