@@ -43,6 +43,7 @@ const catalog = {
   "unsafe-deserialization": [["medium"], "Added Python pickle load, or yaml.load without SafeLoader"],
   "gitignore-secret": [["high"], "Removed .gitignore line that covered secret files"],
   "path-traversal": [["medium"], "Added file operation on a path built from request data"],
+  "ssrf": [["medium"], "Added outbound HTTP request to a URL taken from request data"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

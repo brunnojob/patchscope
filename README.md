@@ -225,6 +225,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `insecure-cookie` | Medium | Added `res.cookie(...)` or `Set-Cookie` configuration that disables `httpOnly` or `secure`, or sets `sameSite: 'none'` without `secure: true`. See the `insecure-cookie` note below. |
 | `sql-injection` | Medium | Added SQL statement built with an interpolated template literal or `+` concatenation. See the `sql-injection` note below. |
 | `path-traversal` | Medium | Added file operation, such as `fs.readFile`, `res.sendFile` or Python `open`, on a path built from request data. See the `path-traversal` note below. |
+| `ssrf` | Medium | Added outbound HTTP call, such as `fetch`, `axios.get` or `requests.get`, to a URL taken from request data. See the `ssrf` note below. |
 | `unsafe-deserialization` | Medium | Added Python `pickle.load`, `pickle.loads`, or `yaml.load` without `SafeLoader`. See the `unsafe-deserialization` note below. |
 | `unsafe-html` | Medium | Added raw HTML sink (`dangerouslySetInnerHTML`, `v-html`, `{@html}`, `innerHTML =`, `outerHTML =`, `document.write()`). See the `unsafe-html` note below. |
 | `prototype-pollution` | Medium | Added write to `__proto__` or `constructor.prototype`, or `Object.assign({}, req.body)` and deep merge of `req.body`, `req.query` or `req.params`. See the `prototype-pollution` note below. |
@@ -263,6 +264,14 @@ For a newly added binary file, the `binary` rule suggests `.gitignore` or Git LF
 The `permissive-cors` rule skips tests, documentation, and fixtures. It pairs origins with credentials within the same visible configuration block and eight lines of diff context. Dynamically computed origins and policies split across hunks can require manual review.
 
 The `path-traversal` rule reads JavaScript, TypeScript and Python files outside tests, docs and fixtures. It flags added lines in which the path argument of a file operation contains `req.params`, `req.query` or `req.body`, or the Flask, Django and Starlette equivalents. A path wrapped in `basename()` or `secure_filename()`, and `res.sendFile` or `res.download` with a `root` option, are not flagged. It reads one line at a time: a request value stored in a variable first is missed, and a base-directory check on another line is not seen, so context determines whether a finding is unsafe.
+
+The `ssrf` rule reads JavaScript, TypeScript and Python files outside tests, docs and fixtures. It flags added
+`fetch`, `axios`, `got`, `superagent`, `needle`, `undici`, `http`/`https`, `requests`, `httpx` and `urlopen` calls
+whose URL contains `req.params`, `req.query` or `req.body`, or the Flask, Django and Starlette equivalents. A URL that
+starts with a fixed host and path, a lookup such as `SERVICES[req.query.name]`, and a value wrapped in
+`encodeURIComponent()`, `quote_plus()` or a function whose name mentions allow, safe, validate or sanitize are not
+flagged. It reads one line at a time: a request value stored in a variable first is missed, and an allowlist check on
+another line is not seen, so context determines whether a finding is unsafe.
 
 The `insecure-cookie` rule reads JavaScript and TypeScript files outside tests, docs and fixtures. It flags added `res.cookie(...)` lines with `httpOnly: false`, `secure: false`, or `sameSite: 'none'` without `secure: true`, and `setHeader`, `header`, `append` or `set` calls passing a `Set-Cookie` header with `HttpOnly=false`, `Secure=false`, or `SameSite=None` without `Secure`. It ignores comments and quoted examples, reads one line at a time, and does not see options or header values split across lines. Cookies configured through other helpers, other file types, and option values held in variables can require manual review.
 

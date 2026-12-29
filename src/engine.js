@@ -720,6 +720,27 @@ function unignoredSecret(file) {
   })?.line;
 }
 
+// Split the arguments of a call that starts right after its opening parenthesis.
+function callArguments(code, start) {
+  const call = code.slice(start, start + 2000);
+  const args = [];
+  let depth = 0;
+  let argumentStart = 0;
+  for (let index = 0; index <= call.length; index++) {
+    const char = call[index];
+    if (!char || (!depth && char === ")")) {
+      args.push(call.slice(argumentStart, index));
+      break;
+    }
+    if (!depth && char === ",") {
+      args.push(call.slice(argumentStart, index));
+      argumentStart = index + 1;
+    } else if ("([{".includes(char)) depth++;
+    else if (")]}".includes(char)) depth--;
+  }
+  return args;
+}
+
 // File calls whose first argument is a path. Short names such as open need the fs object in front.
 const fsNames = "readFile|writeFile|appendFile|createReadStream|createWriteStream|readdir|unlink|rmdir|mkdir|copyFile|readFileSync|writeFileSync|appendFileSync|readdirSync|unlinkSync|rmSync|rmdirSync|mkdirSync|copyFileSync|openSync";
 const jsFileCall = new RegExp(String.raw`(?<![\w$.])(?:(?:fs|fsp|fse|fsPromises)\s*\.\s*(?:promises\s*\.\s*)?(?:${fsNames}|open|rm|cp|rename)|(?:${fsNames})|(?:res|reply|response)\s*\.\s*(sendFile|download))\s*\(`, "g");
@@ -740,28 +761,54 @@ function opensRequestPath(text, path) {
     return values ? `(${values.map((value) => value.replace(/^\$?\{|\}$/g, "")).join("+")})` : '""';
   });
   for (const match of code.matchAll(python ? pythonFileCall : jsFileCall)) {
-    const start = match.index + match[0].length;
-    const call = code.slice(start, start + 2000);
-    const args = [];
-    let depth = 0;
-    let argumentStart = 0;
-    for (let index = 0; index <= call.length; index++) {
-      const char = call[index];
-      if (!char || (!depth && char === ")")) {
-        args.push(call.slice(argumentStart, index));
-        break;
-      }
-      if (!depth && char === ",") {
-        args.push(call.slice(argumentStart, index));
-        argumentStart = index + 1;
-      } else if ("([{".includes(char)) depth++;
-      else if (")]}".includes(char)) depth--;
-    }
+    const args = callArguments(code, match.index + match[0].length);
     const target = args[0].replace(plainName, "");
     if (!(python ? pythonRequestValue : jsRequestValue).test(target)) continue;
     // Express accepts an options object after the path or download name.
     if (match[1] && args.slice(1).some((arg) => /^\s*\{(?:[^{}]*?,\s*)?\s*root\s*[:,}]/.test(arg))) continue;
     return true;
+  }
+  return false;
+}
+
+// Outbound HTTP calls. In request and stream calls of Python clients the URL is the second argument.
+const jsHttpCall = /(?<![\w$.])(?:fetch|(?:axios|got)(?:\s*\.\s*(?:get|post|put|patch|delete|head|options|request|stream))?|(?:superagent|needle)\s*\.\s*(?:get|post|put|patch|delete|head)|https?\s*\.\s*(?:get|request)|undici\s*\.\s*(?:fetch|request))\s*\(/g;
+const pythonHttpCall = /(?<![\w.])(?:(?:requests|httpx)\s*\.\s*(?:get|post|put|patch|delete|head|options|(request|stream))|(?:urllib\s*\.\s*request\s*\.\s*)?(?:urlopen|Request))\s*\(/g;
+// A call that checks or encodes the value. Its result is not flagged.
+const checkedUrl = /\b(?:encodeURIComponent|quote_plus|[\w$]*(?:[Aa]llow|[Ss]afe|[Vv]alidat|[Ss]aniti[sz])[\w$]*)\s*\([^()]*\)/g;
+// A lookup such as SERVICES[req.query.name] picks one of the program's own values.
+const ownLookup = /(?<![\w$.])(?!(?:req|request|ctx)\b)[A-Za-z_$][\w$]*\s*\[[^[\]]*(?:\[[^[\]]*\][^[\]]*)?\]/g;
+// A literal that fixes the host: a full URL with a path, or a path of its own.
+const fixedUrlStart = /^(?:https?:\/\/[^/?#@\s]+[/?#]|\/(?!\/))/i;
+const fixedUrl = /^\s*\(*\s*(?:(?!(?:req|request|ctx)\b|self\s*\.\s*request\b)[\w$]+(?:\s*\.\s*[\w$]+)*\s*\+\s*)?"\/"/;
+
+// Blank comments and strings. A literal that fixes the host becomes "/", and
+// inserted values of template literals and f-strings are kept as concatenation.
+function urlCode(text, python) {
+  const literal = (part) => fixedUrlStart.test(part) ? '"/"' : '""';
+  return text.replace(python ? pythonPathTokens : jsPathTokens, (token) => {
+    if (/^(?:#|\/\/|\/\*)/.test(token)) return "";
+    const [, prefix, body] = /^([a-z]*)["'`]([\s\S]*?)["'`]?$/i.exec(token);
+    if (token[0] !== "`" && !(python && /f/i.test(prefix))) return literal(body);
+    const parts = body.split(token[0] === "`" ? /\$\{([^{}]*)\}/ : /\{([^{}]*)\}/);
+    return `(${parts.map((part, index) => index % 2 ? part : part && literal(part)).filter(Boolean).join("+")})`;
+  });
+}
+
+function requestsRequestUrl(text, path) {
+  const python = pythonPath(path);
+  if (!python && !dynamicCodePath(path)) return false;
+  if (!/\breq(?:uest)?\b|\bctx\b/.test(text)) return false;
+  const code = urlCode(text, python);
+  for (const match of code.matchAll(python ? pythonHttpCall : jsHttpCall)) {
+    const args = callArguments(code, match.index + match[0].length);
+    let target = (python && args.find((arg) => /^\s*url\s*=/.test(arg))?.replace(/^\s*url\s*=/, "")) ||
+      args[match[1] ? 1 : 0] || "";
+    // In an options object, only the keys that choose the server count.
+    if (/^\s*\{/.test(target))
+      target = /(?<![\w$])(?:url|baseURL|host|hostname)\s*(?::\s*([^,}]*)|(?=[,}]))/.exec(target)?.[1] ?? "";
+    target = target.replace(checkedUrl, "").replace(ownLookup, "");
+    if (!fixedUrl.test(target) && (python ? pythonRequestValue : jsRequestValue).test(target)) return true;
   }
   return false;
 }
@@ -1467,6 +1514,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A file path is built from request data",
           "An added line passes request parameters to a file operation, so a value such as ../../ can reach files outside the intended directory; a check on another line may already prevent it.",
           "Resolve the path with path.resolve() or os.path.realpath() and verify that it stays inside the base directory, or accept only a plain file name.",
+        );
+      if (nonTestSource && requestsRequestUrl(text, file.path))
+        addOnce(
+          "ssrf",
+          "medium",
+          "An outbound request URL comes from request data",
+          "An added line passes request input to an HTTP client, so a caller may make the server reach internal hosts (SSRF); a check on another line may already prevent it.",
+          "Parse the URL and compare its scheme and host with an allowlist before the request, including after redirects.",
         );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(

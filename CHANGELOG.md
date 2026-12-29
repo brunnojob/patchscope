@@ -9,6 +9,7 @@
 - Read patches made with Git's `diff.mnemonicPrefix` setting. Paths such as `i/` and `w/` kept their prefix, so path-based rules missed the files and each file counted as renamed.
 - Added `--format junit` and a `toJUnit` export, so that CI servers can show findings as failed tests (#146).
 - Added a configurable `path-traversal` review prompt for added JavaScript, TypeScript and Python lines that pass request parameters to a file operation (#134).
+- Added a configurable `ssrf` review prompt for added JavaScript, TypeScript and Python lines that pass request input to an outbound HTTP call as its URL (#133).
 
 ## 2.5.0
 
