@@ -46,6 +46,7 @@ const catalog = {
   "path-traversal": [["medium"], "Added file operation on a path built from request data"],
   "regex-backtracking": [["medium"], "Added regular expression with nested quantifiers that can match one text in many ways"],
   "weak-crypto": [["medium"], "Added MD5 or SHA-1 hash, or Math.random() for a token, password, session or secret"],
+  "ssrf": [["medium"], "Added outbound HTTP request to a URL taken from request data"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

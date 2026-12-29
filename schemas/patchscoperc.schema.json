@@ -81,7 +81,8 @@
         "gitignore-secret": { "$ref": "#/$defs/severity" },
         "path-traversal": { "$ref": "#/$defs/severity" },
         "regex-backtracking": { "$ref": "#/$defs/severity" },
-        "weak-crypto": { "$ref": "#/$defs/severity" }
+        "weak-crypto": { "$ref": "#/$defs/severity" },
+        "ssrf": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -168,7 +169,8 @@
         "gitignore-secret",
         "path-traversal",
         "regex-backtracking",
-        "weak-crypto"
+        "weak-crypto",
+        "ssrf"
       ]
     },
     "relativePath": {
