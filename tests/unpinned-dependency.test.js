@@ -30,6 +30,18 @@ test("inline package.json dependency objects are checked without flagging exact 
   assert.equal(findings("package.json", '{"dependencies":{"foo":"1.2.3","bar":"v2.0.0"}}').length, 0);
 });
 
+test("package.json detects dependencies on an inline object opener before its closing brace", () => {
+  const report = findings("package.json", [
+    "{",
+    '  "dependencies": {"fixed": "1.2.3", "floating": "^2.0.0",',
+    '    "later": "3.0.0"',
+    "  }",
+    "}",
+  ].join("\n"));
+  assert.equal(report.length, 1);
+  assert.equal(report[0].line, 2);
+});
+
 test("requirements files flag bare and ranged packages but accept exact pins and options", () => {
   const report = findings("requirements-prod.txt", [
     "# generated requirements",

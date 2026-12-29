@@ -17,9 +17,11 @@ function floatingNpmSpec(spec) {
 }
 
 function packageJsonDependency(text) {
-  const match = text.match(/^\s*"((?:@[^/"\s]+\/)?[^"\s]+)"\s*:\s*"([^"]+)"\s*,?\s*$/);
-  if (!match) return false;
-  return floatingNpmSpec(match[2]);
+  const members = text.matchAll(/"((?:@[^/"\s]+\/)?[^"\s]+)"\s*:\s*"([^"]+)"/g);
+  for (const [, , spec] of members) {
+    if (floatingNpmSpec(spec)) return true;
+  }
+  return false;
 }
 
 function inlinePackageJsonDependency(text) {
@@ -107,8 +109,12 @@ export function unpinnedDependency(file) {
     const added = line.kind === "add", text = line.text;
     if (manifest) {
       if (added && inlinePackageJsonDependency(text)) return { line: line.new, ecosystem: "npm" };
-      if (/^\s*"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*\{\s*$/.test(text)) dependencies = true;
-      else if (/^\s*}/.test(text)) dependencies = false;
+      const dependencyStart = /^\s*"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*\{(.*)$/.exec(text);
+      if (dependencyStart) {
+        dependencies = true;
+        if (added && packageJsonDependency(dependencyStart[1])) return { line: line.new, ecosystem: "npm" };
+        if (dependencyStart[1].includes("}")) dependencies = false;
+      } else if (/^\s*}/.test(text)) dependencies = false;
       else if (dependencies && added && packageJsonDependency(text)) return { line: line.new, ecosystem: "npm" };
     } else if (requirements) {
       if (added && requirementIsFloating(text)) return { line: line.new, ecosystem: "pip" };
