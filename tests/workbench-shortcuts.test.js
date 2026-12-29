@@ -90,6 +90,8 @@ test("Workbench keyboard shortcuts navigate findings, focus search, reset filter
   for (const [id, extra] of [
     ["patch", { tagName: "TEXTAREA" }],
     ["filter", { tagName: "SELECT", value: "all" }],
+    ["search", { tagName: "INPUT", type: "search" }],
+    ["ruleFilter", { tagName: "SELECT", value: "all" }],
     ["filePicker", { tagName: "SELECT", value: "0" }],
     ["results", { tagName: "SECTION", hidden: true }],
     ["findings", { tagName: "DIV" }],
@@ -111,10 +113,8 @@ test("Workbench keyboard shortcuts navigate findings, focus search, reset filter
     },
   });
 
-  const knownAbsentIds = new Set(["search", "ruleFilter"]);
   const getElementById = (id) => {
     if (elements.has(id)) return elements.get(id);
-    if (knownAbsentIds.has(id)) return null;
     const created = makeElement(id);
     elements.set(id, created);
     return created;
@@ -234,12 +234,8 @@ test("Workbench keyboard shortcuts navigate findings, focus search, reset filter
   assert.equal(press("j"), true);
   assert.equal(activeElement, renderedCards[1]);
 
-  // Mount search and ruleFilter controls to verify `/` and `Escape` integration.
-  knownAbsentIds.clear();
-  const search = makeElement("search", { tagName: "INPUT", type: "search", value: "" });
-  const ruleFilter = makeElement("ruleFilter", { tagName: "SELECT", value: "all" });
-  elements.set("search", search);
-  elements.set("ruleFilter", ruleFilter);
+  const search = getElementById("search");
+  const ruleFilter = getElementById("ruleFilter");
 
   assert.equal(press("/"), true);
   assert.equal(activeElement, search);
