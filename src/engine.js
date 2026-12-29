@@ -359,6 +359,13 @@ function graphqlDeploymentSetting(file) {
   for (const entry of file.lines) {
     if (entry.kind === "hunk" || entry.kind === "remove") continue;
     const { text } = entry;
+    const inlineEnvironment = /^\s*(?:env|environment)\s*:\s*\{([^}]*)\}\s*(?:#.*)?$/i.exec(text);
+    if (entry.kind === "add" && inlineEnvironment) {
+      const settings = /(?:^|,)\s*["']?([A-Z0-9_]+)["']?\s*:\s*["']?true["']?\s*(?=,|$)/ig;
+      for (const match of inlineEnvironment[1].matchAll(settings)) {
+        if (graphqlFlagName.test(match[1])) return { line: entry.new };
+      }
+    }
     const indent = text.search(/\S/);
     if (indent < 0) continue;
     if (/^\s*(?:env|environment):\s*(?:#.*)?$/i.test(text)) {
