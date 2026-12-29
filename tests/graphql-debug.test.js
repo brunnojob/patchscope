@@ -120,11 +120,51 @@ test("Graphene-Django GraphQLView.as_view enables GraphiQL through Python keywor
   assert.equal(findings(added("app/graphql/views.py", "other_view.as_view(graphiql=True)")).length, 0);
 });
 
+test("Graphene-Django GraphQLView.as_view detects multiline GraphiQL arguments", () => {
+  const patch = added("app/graphql/views.py", [
+    "urlpatterns = GraphQLView.as_view(",
+    "    schema=schema,",
+    "    graphiql=True,",
+    ")",
+  ].join("\n"));
+  const report = findings(patch);
+  assert.equal(report.length, 1);
+  assert.equal(report[0].line, 3);
+  assert.equal(report[0].severity, "low");
+
+  const contextCall = [
+    "diff --git a/app/graphql/views.py b/app/graphql/views.py",
+    "--- a/app/graphql/views.py",
+    "+++ b/app/graphql/views.py",
+    "@@ -1,4 +1,4 @@",
+    " urlpatterns = GraphQLView.as_view(",
+    "     schema=schema,",
+    "-    graphiql=False,",
+    "+    graphiql=True,",
+    " )",
+  ].join("\n");
+  const contextReport = findings(contextCall);
+  assert.equal(contextReport.length, 1);
+  assert.equal(contextReport[0].line, 3);
+
+  assert.equal(findings(added("app/graphql/views.py", [
+    "urlpatterns = GraphQLView.as_view(",
+    "    graphiql=False,",
+    ")",
+  ].join("\n"))).length, 0);
+  assert.equal(findings(added("app/graphql/views.py", [
+    "urlpatterns = other_view.as_view(",
+    "    graphiql=True,",
+    ")",
+  ].join("\n"))).length, 0);
+});
+
 test("other non-development source settings are reported at low severity", () => {
   for (const text of [
     "const options = { introspection: true };",
     'const options = { "graphiql": true };',
     "graphql: { enableIntrospection: true },",
+    "graphql: { enable_introspection: true },",
   ]) {
     const report = findings(added("src/server.js", text));
     assert.equal(report.length, 1, text);

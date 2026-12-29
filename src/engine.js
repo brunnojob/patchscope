@@ -400,6 +400,47 @@ function graphqlDeploymentSetting(file) {
   return null;
 }
 
+function graphqlPythonViewSetting(file) {
+  if (!/\.py$/i.test(file.path)) return null;
+  let inCall = false;
+  let depth = 0;
+  let callWasAdded = false;
+  let callStartLine = null;
+  for (const entry of file.lines) {
+    if (entry.kind === "hunk") {
+      inCall = false;
+      depth = 0;
+      callWasAdded = false;
+      callStartLine = null;
+      continue;
+    }
+    if (entry.kind === "remove") continue;
+    const text = entry.text.replace(/#.*$/, "");
+    if (!inCall) {
+      const start = /\bGraphQLView\s*\.\s*as_view\s*\(/i.exec(text);
+      if (!start) continue;
+      inCall = true;
+      callWasAdded = entry.kind === "add";
+      callStartLine = entry.new ?? null;
+      const call = text.slice(start.index + start[0].length - 1);
+      depth = (call.match(/\(/g) || []).length - (call.match(/\)/g) || []).length;
+    } else {
+      depth += (text.match(/\(/g) || []).length - (text.match(/\)/g) || []).length;
+    }
+    if (inCall && /\bgraphiql\s*=\s*True\b/i.test(text) &&
+        (entry.kind === "add" || callWasAdded)) {
+      return { line: entry.kind === "add" ? entry.new : callStartLine };
+    }
+    if (inCall && depth <= 0) {
+      inCall = false;
+      depth = 0;
+      callWasAdded = false;
+      callStartLine = null;
+    }
+  }
+  return null;
+}
+
 const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/;
 const curlArgumentOption = /^--(?:config|cookie(?:-jar)?|data(?:-ascii|-binary|-raw|-urlencode)?|form(?:-string)?|header|output|proxy|proxy-header|request|upload-file|url|user|user-agent|write-out)$/;
 const curlShortOption = /^-[#012346aBfgGiIjJlLMnNOpqRsSvVZ]*([A-Za-z])(.*)$/;
@@ -1425,8 +1466,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         );
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
       const graphqlDebugSetting =
-        /(?:^\s*|[,{]\s*)["']?(?:(?:enable)?introspection|playground|graphiql)["']?\s*:\s*true\b/i.test(text) ||
-        /\bGraphQLView\s*\.\s*as_view\s*\([^)]*\bgraphiql\s*=\s*True\b/i.test(text) ||
+        /(?:^\s*|[,{]\s*)["']?(?:(?:enable_?)?introspection|playground|graphiql)["']?\s*:\s*true\b/i.test(text) ||
         (/(?:^|\/)\.env(?:[._-][^/]*)?$/i.test(file.path) &&
           /^\s*(?:export\s+)?(?:graphql_)?(?:enable_)?(?:introspection|playground|graphiql)\s*=\s*["']?true["']?(?:\s*(?:#.*)?)?$/i.test(text));
       if (nonTestSource && !debugOnlyPath.test(file.path) &&
@@ -1573,6 +1613,23 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         productionGraphqlConfig ? "medium" : "low",
         file,
         deploymentGraphqlSetting.line,
+        "GraphQL introspection or browser IDE is enabled",
+        "An added line explicitly enables schema introspection, GraphQL Playground or GraphiQL outside a test or development-only file.",
+        "Disable introspection and browser IDEs in production unless required; if they must remain enabled, protect the endpoint with authentication and network restrictions.",
+      );
+    }
+    const pythonGraphqlView = graphqlPythonViewSetting(file);
+    if (pythonGraphqlView && nonTestSource && !debugOnlyPath.test(file.path) &&
+        !/(?:^|\/)(?:dev|development|local|examples?)(?:\/|$)/i.test(file.path) &&
+        !localConfigName.test(file.path.split("/").at(-1)) && !seen.has("graphql-debug")) {
+      seen.add("graphql-debug");
+      const productionGraphqlConfig = productionConfig ||
+        /(?:^|[._/-])(?:prod|production|release)(?:[._/-]|$)/i.test(file.path);
+      emit(
+        "graphql-debug",
+        productionGraphqlConfig ? "medium" : "low",
+        file,
+        pythonGraphqlView.line,
         "GraphQL introspection or browser IDE is enabled",
         "An added line explicitly enables schema introspection, GraphQL Playground or GraphiQL outside a test or development-only file.",
         "Disable introspection and browser IDEs in production unless required; if they must remain enabled, protect the endpoint with authentication and network restrictions.",
