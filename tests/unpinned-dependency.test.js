@@ -195,6 +195,34 @@ test("the new rule supports severity overrides and can be disabled", () => {
   assert.ok(!analyzeDiff(patch, { rules: { "unpinned-dependency": "off" } }).findings.some((item) => item.rule === "unpinned-dependency"));
 });
 
+test("package.json dependency keys, colons, and braces may span lines", () => {
+  const splitKeyAndColon = [
+    "{",
+    '  "dependencies"',
+    "  :",
+    "  {",
+    '    "floating": "latest"',
+    "  },",
+    '  "scripts": { "channel": "latest" }',
+    "}",
+  ].join("\n");
+  const splitColonAndBrace = [
+    "{",
+    '  "dependencies":',
+    "  {",
+    '    "floating": "^1.2.3"',
+    "  },",
+    '  "scripts": { "channel": "latest" }',
+    "}",
+  ].join("\n");
+
+  for (const [manifest, expectedLine] of [[splitKeyAndColon, 5], [splitColonAndBrace, 4]]) {
+    const report = findings("package.json", manifest);
+    assert.equal(report.length, 1);
+    assert.equal(report[0].line, expectedLine);
+  }
+});
+
 test("package scripts after a closed dependency object are not scanned as dependencies", () => {
   const sameLine = [
     "{",

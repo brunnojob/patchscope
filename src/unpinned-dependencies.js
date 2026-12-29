@@ -29,13 +29,12 @@ function packageJsonDependency(text) {
   return false;
 }
 
-function inlinePackageJsonDependency(text) {
-  const section = text.match(/^\s*\{?\s*"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*\{([^}]*)\}/);
-  if (!section) return false;
-  for (const match of section[1].matchAll(/"((?:@[^/"\s]+\/)?[^"\s]+)"\s*:\s*"([^"]+)"/g)) {
-    if (floatingNpmSpec(match[2])) return true;
-  }
-  return false;
+function dependencyObjectContent(text) {
+  const close = text.indexOf("}");
+  return {
+    content: close === -1 ? text : text.slice(0, close),
+    closed: close !== -1,
+  };
 }
 
 function requirementIsFloating(text) {
@@ -110,7 +109,8 @@ export function unpinnedDependency(file) {
   const requirements = /(?:^|\/)requirements[^/]*\.txt$/i.test(file.path);
   const workflow = /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(file.path);
   if (!manifest && !requirements && !workflow) return null;
-  let dependencies = false, runIndent = null, runFolded = false;
+  let dependencies = false, pendingDependencyKey = false, pendingDependencyBrace = false;
+  let runIndent = null, runFolded = false;
   let pendingCommand = "", pendingAddedLine = null;
   let foldedCommand = "", foldedAddedLine = null;
   for (const line of file.lines) {
@@ -118,18 +118,54 @@ export function unpinnedDependency(file) {
     if (line.kind === "remove") continue;
     const added = line.kind === "add", text = line.text;
     if (manifest) {
-      if (added && inlinePackageJsonDependency(text)) return { line: line.new, ecosystem: "npm" };
-      const dependencyStart = /^\s*"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*\{(.*)$/.exec(text);
+      if (pendingDependencyKey) {
+        if (!text.trim()) continue;
+        const colon = /^\s*:\s*(.*)$/.exec(text);
+        pendingDependencyKey = false;
+        if (colon) {
+          const objectStart = /^\s*\{(.*)$/.exec(colon[1]);
+          if (objectStart) {
+            const object = dependencyObjectContent(objectStart[1]);
+            dependencies = !object.closed;
+            if (added && packageJsonDependency(object.content)) return { line: line.new, ecosystem: "npm" };
+          } else if (!colon[1].trim()) {
+            pendingDependencyBrace = true;
+          }
+        }
+        continue;
+      }
+      if (pendingDependencyBrace) {
+        if (!text.trim()) continue;
+        const objectStart = /^\s*\{(.*)$/.exec(text);
+        pendingDependencyBrace = false;
+        if (objectStart) {
+          const object = dependencyObjectContent(objectStart[1]);
+          dependencies = !object.closed;
+          if (added && packageJsonDependency(object.content)) return { line: line.new, ecosystem: "npm" };
+        }
+        continue;
+      }
+      const dependencyKey = /^\s*\{?\s*"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*$/.test(text);
+      if (dependencyKey) {
+        pendingDependencyKey = true;
+        continue;
+      }
+      const dependencyStart = /^\s*\{?\s*"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*(.*)$/.exec(text);
       if (dependencyStart) {
-        const close = dependencyStart[1].indexOf("}");
-        const content = close === -1 ? dependencyStart[1] : dependencyStart[1].slice(0, close);
-        dependencies = close === -1;
-        if (added && packageJsonDependency(content)) return { line: line.new, ecosystem: "npm" };
-      } else if (dependencies) {
-        const close = text.indexOf("}");
-        const content = close === -1 ? text : text.slice(0, close);
-        if (added && packageJsonDependency(content)) return { line: line.new, ecosystem: "npm" };
-        if (close !== -1) dependencies = false;
+        const objectStart = /^\s*\{(.*)$/.exec(dependencyStart[1]);
+        if (objectStart) {
+          const object = dependencyObjectContent(objectStart[1]);
+          dependencies = !object.closed;
+          if (added && packageJsonDependency(object.content)) return { line: line.new, ecosystem: "npm" };
+        } else if (!dependencyStart[1].trim()) {
+          pendingDependencyBrace = true;
+        }
+        continue;
+      }
+      if (dependencies) {
+        const object = dependencyObjectContent(text);
+        if (added && packageJsonDependency(object.content)) return { line: line.new, ecosystem: "npm" };
+        if (object.closed) dependencies = false;
       }
     } else if (requirements) {
       if (added && requirementIsFloating(text)) return { line: line.new, ecosystem: "pip" };
