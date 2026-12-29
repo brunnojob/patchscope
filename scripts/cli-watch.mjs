@@ -1,4 +1,4 @@
-import { readdirSync, statSync, watch } from "node:fs";
+import { readdirSync, lstatSync, watch } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 const debounceDelay = 200;
@@ -35,7 +35,7 @@ export function watchRepository(root, review) {
         if (entry.name === ".git") continue;
         const path = join(directory, entry.name);
         try {
-          const info = statSync(path);
+          const info = lstatSync(path);
           files.set(relative(root, path), `${info.mtimeMs}:${info.size}:${info.mode}`);
           if (entry.isDirectory()) snapshot(path, files);
         } catch {
@@ -43,6 +43,11 @@ export function watchRepository(root, review) {
         }
       }
       return files;
+    }
+    function handleWatchError(error) {
+      if (failed || poller) return;
+      if (error.code === "ENOSPC" || error.code === "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM") startPolling();
+      else fail(error);
     }
     function startPolling() {
       for (const watcher of watchers.values()) watcher.close();
@@ -74,7 +79,7 @@ export function watchRepository(root, review) {
       if (isGitPath(relative(root, directory))) return;
       let info;
       try {
-        info = statSync(directory, { bigint: true });
+        info = lstatSync(directory, { bigint: true });
         if (!info.isDirectory()) {
           closeWatchersUnder(directory);
           return;
@@ -90,42 +95,24 @@ export function watchRepository(root, review) {
         if (watcherIdentities.get(directory) === identity) return;
         closeWatchersUnder(directory);
       }
-      let watcher;
-      try {
-        watcher = watch(directory, (event, filename) => {
-          const changedPath = filename === null
-            ? null
-            : join(directory, filename.toString());
-          const relativePath = changedPath === null ? null : relative(root, changedPath);
-          if (relativePath !== null && isGitPath(relativePath)) return;
-
-          // Linux does not support fs.watch({ recursive: true }). Watch each
-          // directory instead and attach a watcher when a new directory appears.
-          if (event === "rename" && changedPath !== null) {
+      const watcher = watch(directory, (event, filename) => {
+        if (failed || poller) return;
+        const changedPath = filename === null ? null : join(directory, filename.toString());
+        if (changedPath !== null && isGitPath(relative(root, changedPath))) return;
+        if (event === "rename" && changedPath !== null) {
+          try {
             watchDirectory(changedPath);
-            try {
-              const entries = readdirSync(changedPath, { withFileTypes: true });
-              for (const entry of entries) {
-                if (entry.isDirectory() && entry.name !== ".git")
-                  watchDirectory(join(changedPath, entry.name));
-              }
-            } catch {
-              // A rename event also reports deletions; stale watchers were
-              // removed by watchDirectory above.
-            }
+          } catch (error) {
+            handleWatchError(error);
+            return;
           }
-          clearTimeout(timer);
-          timer = setTimeout(() => run().catch(fail), debounceDelay);
-        });
-      } catch (error) {
-        throw error;
-      }
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => run().catch(fail), debounceDelay);
+      });
       watchers.set(directory, watcher);
       watcherIdentities.set(directory, identity);
-      watcher.on("error", (error) => {
-        if (error.code === "ENOSPC" || error.code === "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM") startPolling();
-        else fail(error);
-      });
+      watcher.on("error", handleWatchError);
       let entries;
       try {
         entries = readdirSync(directory, { withFileTypes: true });
@@ -154,9 +141,8 @@ export function watchRepository(root, review) {
     try {
       watchDirectory(root);
     } catch (error) {
-      if (error.code === "ENOSPC" || error.code === "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM") startPolling();
-      else fail(error);
+      handleWatchError(error);
     }
-    run().catch(reject);
+    if (!failed) run().catch(fail);
   });
 }
