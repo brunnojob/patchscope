@@ -2,7 +2,7 @@ export const ruleIds = Object.freeze([
   "binary", "deleted-tests", "environment", "large-file", "workflow",
   "private-key", "credential", "destructive-sql", "test-scope",
   "workflow-privilege", "tls", "dynamic-code", "lockfile", "test-coverage",
-  "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema",
+  "critical-file", "branch-complexity", "breaking-signature", "breaking-route", "breaking-schema", "graphql-debug",
   "workflow-secret", "ci-check-removed", "critical-route", "unpinned-action",
   "dockerfile-root-user", "dockerfile-latest-tag", "localhost-config", "world-writable", "debug-leftover", "untracked-todo",
   "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html", "mobile-config", "kubernetes-privileged",

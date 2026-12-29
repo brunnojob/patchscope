@@ -21,6 +21,7 @@ const catalog = {
   "breaking-signature": [["high"], "Changed public callable signature"],
   "breaking-route": [["high"], "Changed or removed HTTP route"],
   "breaking-schema": [["high"], "Changed GraphQL or OpenAPI schema"],
+  "graphql-debug": [["low", "medium"], "GraphQL introspection or browser IDE enabled on an added line"],
   "workflow-secret": [["high"], "Secret interpolated into a workflow run script"],
   "ci-check-removed": [["medium"], "Removed lint or typecheck command in a workflow"],
   "critical-route": [["high"], "Changed declaration of a configured critical route"],

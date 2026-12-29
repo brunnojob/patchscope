@@ -1376,6 +1376,20 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Name the rule being silenced and why on the same line, or fix the underlying problem.",
         );
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
+      if (nonTestSource && !debugOnlyPath.test(file.path) &&
+          !/(?:^|\/)(?:dev|development|local|examples?)(?:\/|$)/i.test(file.path) &&
+          !localConfigName.test(file.path.split("/").at(-1)) &&
+          /(?:^\s*|[,{]\s*)["']?(?:(?:enable)?introspection|playground|graphiql)["']?\s*:\s*true\b/i.test(text)) {
+        const productionGraphqlConfig = productionConfig ||
+          /(?:^|[._/-])(?:prod|production|release)(?:[._/-]|$)/i.test(file.path);
+        addOnce(
+          "graphql-debug",
+          productionGraphqlConfig ? "medium" : "low",
+          "GraphQL introspection or browser IDE is enabled",
+          "An added line explicitly enables schema introspection, GraphQL Playground or GraphiQL outside a test or development-only file.",
+          "Disable introspection and browser IDEs in production unless required; if they must remain enabled, protect the endpoint with authentication and network restrictions.",
+        );
+      }
       if (productionConfig && !devLines.has(line.new) &&
           !/^\s*(?:HEALTHCHECK\b|test\s*:)/i.test(text) &&
           (localUrl.test(text) || localServiceHost.test(text)))

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the configurable `graphql-debug` review prompt for enabled introspection, GraphQL Playground and GraphiQL settings in production and other non-development changes (#137).
 - Added a configurable `gitignore-secret` review prompt for patches that remove a `.gitignore` pattern for `.env` files, private keys or credentials without a pattern that still covers them (#138).
 - Added a configurable `unsafe-deserialization` review prompt for added Python lines that call `pickle.load`, `pickle.loads`, or `yaml.load` without `SafeLoader` (#139).
 - Added a configurable `insecure-cookie` review prompt for `res.cookie` and `Set-Cookie` lines that disable HttpOnly or Secure, or use SameSite=None without Secure.

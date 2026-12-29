@@ -1,0 +1,80 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { analyzeDiff, toMarkdown } from "../src/engine.js";
+import { toSarif } from "../src/sarif.js";
+import { ruleIds } from "../src/config.js";
+
+const added = (path, text) =>
+  `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,${text.split("\n").length} @@\n${text.split("\n").map((line) => `+${line}`).join("\n")}`;
+const changed = (path, before, after) =>
+  [
+    `diff --git a/${path} b/${path}`,
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    `@@ -1,${before.length} +1,${after.length} @@`,
+    ...before.map((line) => `-${line}`),
+    ...after.map((line) => `+${line}`),
+  ].join("\n");
+const findings = (patch, options) => analyzeDiff(patch, options).findings.filter(({ rule }) => rule === "graphql-debug");
+
+test("production paths flag added introspection, Playground and GraphiQL settings", () => {
+  const cases = [
+    ["config/production.yml", "graphql:\n  introspection: true", 2],
+    ["config/prod.json", '{\n  "playground": true\n}', 2],
+    [".env.production", "graphiql: true", 1],
+  ];
+  for (const [path, text, line] of cases) {
+    const report = findings(added(path, text));
+    assert.equal(report.length, 1, path);
+    assert.equal(report[0].line, line, path);
+    assert.equal(report[0].severity, "medium", path);
+    assert.match(report[0].action, /authentication|network restrictions/i);
+  }
+});
+
+test("other non-development source settings are reported at low severity", () => {
+  for (const text of [
+    "const options = { introspection: true };",
+    'const options = { "graphiql": true };',
+    "graphql: { enableIntrospection: true },",
+  ]) {
+    const report = findings(added("src/server.js", text));
+    assert.equal(report.length, 1, text);
+    assert.equal(report[0].severity, "low", text);
+  }
+});
+
+test("false settings, comments, tests, docs, examples and development-only paths stay quiet", () => {
+  const cases = [
+    ["config/production.yml", "introspection: false"],
+    ["config/production.yml", "playground: false"],
+    ["config/production.yml", "graphiql: false"],
+    ["config/production.yml", "# introspection: true"],
+    ["src/server.js", "// playground: true"],
+    ["tests/graphql.yml", "introspection: true"],
+    ["test/graphql.yml", "playground: true"],
+    ["docs/production.md", "graphiql: true"],
+    ["examples/graphql.yml", "introspection: true"],
+    ["config/development.yml", "introspection: true"],
+    ["config/dev.yml", "playground: true"],
+    ["config/local.json", '{"graphiql": true}'],
+    ["src/dev/graphql.js", "introspection: true"],
+    ["src/debug/graphql.js", "playground: true"],
+  ];
+  for (const [path, text] of cases) assert.equal(findings(added(path, text)).length, 0, `${path}: ${text}`);
+});
+
+test("only added lines trigger and the rule supports overrides and off", () => {
+  const patch = changed("config/production.yml", ["introspection: true"], ["introspection: false"]);
+  assert.equal(findings(patch).length, 0);
+  const enabled = added("config/production.yml", "introspection: true");
+  assert.equal(findings(enabled, { rules: { "graphql-debug": "high" } })[0].severity, "high");
+  assert.equal(findings(enabled, { rules: { "graphql-debug": "off" } }).length, 0);
+  assert.ok(ruleIds.includes("graphql-debug"));
+});
+
+test("findings reach Markdown and SARIF without exposing configuration values", () => {
+  const report = analyzeDiff(added("config/production.yml", "introspection: true"));
+  assert.match(toMarkdown(report), /GraphQL introspection or browser IDE is enabled/);
+  assert.equal(toSarif(report).runs[0].results[0].ruleId, "graphql-debug");
+});
