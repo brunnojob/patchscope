@@ -51,7 +51,7 @@ function commandPackages(args, kind) {
   const packages = [];
   const valueOptions = new Set([
     "-r", "--requirement", "-c", "--constraint", "-f", "--find-links",
-    "--index-url", "--extra-index-url", "--trusted-host",
+    "--index-url", "--extra-index-url", "--trusted-host", "--platform",
     "--install-strategy", "--tag", "--registry", "--omit", "--include",
     "--save-prefix", "--prefix", "--cache", "--userconfig", "--globalconfig",
     "--script-shell", "--lockfile-version", "-t", "--target", "-w", "--workspace",
@@ -110,6 +110,8 @@ export function unpinnedDependency(file) {
   const workflow = /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(file.path);
   if (!manifest && !requirements && !workflow) return null;
   let dependencies = false, pendingDependencyKey = false, pendingDependencyBrace = false;
+  let pendingDependencyMember = "", pendingDependencyMemberLine = null;
+  let pendingRequirement = "", pendingRequirementLine = null;
   let runIndent = null, runFolded = false;
   let pendingCommand = "", pendingAddedLine = null;
   let foldedCommand = "", foldedAddedLine = null;
@@ -163,12 +165,35 @@ export function unpinnedDependency(file) {
         continue;
       }
       if (dependencies) {
-        const object = dependencyObjectContent(text);
-        if (added && packageJsonDependency(object.content)) return { line: line.new, ecosystem: "npm" };
-        if (object.closed) dependencies = false;
+        const combined = pendingDependencyMember ? `${pendingDependencyMember} ${text}` : text;
+        const object = dependencyObjectContent(combined);
+        const resultLine = pendingDependencyMemberLine ?? (added ? line.new : null);
+        if (packageJsonDependency(object.content) && resultLine !== null)
+          return { line: resultLine, ecosystem: "npm" };
+        if (object.closed) {
+          dependencies = false;
+          pendingDependencyMember = "";
+          pendingDependencyMemberLine = null;
+        } else if (/\"[^\"]+\"\s*:\s*$/.test(combined.trim())) {
+          pendingDependencyMember = combined;
+          pendingDependencyMemberLine = resultLine;
+        } else {
+          pendingDependencyMember = "";
+          pendingDependencyMemberLine = null;
+        }
       }
     } else if (requirements) {
-      if (added && requirementIsFloating(text)) return { line: line.new, ecosystem: "pip" };
+      const current = pendingRequirement ? `${pendingRequirement} ${text.trim()}` : text.trim();
+      const currentLine = pendingRequirementLine ?? (added ? line.new : null);
+      if (/\\\s*$/.test(current)) {
+        pendingRequirement = current.replace(/\\\s*$/, "");
+        pendingRequirementLine = currentLine;
+        continue;
+      }
+      if (currentLine !== null && requirementIsFloating(current))
+        return { line: currentLine, ecosystem: "pip" };
+      pendingRequirement = "";
+      pendingRequirementLine = null;
     } else {
       const indent = text.search(/\S/);
       if (indent < 0) {
@@ -227,6 +252,8 @@ export function unpinnedDependency(file) {
       pendingAddedLine = null;
     }
   }
+  if (requirements && pendingRequirement && pendingRequirementLine !== null && requirementIsFloating(pendingRequirement))
+    return { line: pendingRequirementLine, ecosystem: "pip" };
   if (runFolded && foldedCommand) {
     const ecosystem = workflowInstallIsFloating(foldedCommand);
     if (ecosystem && foldedAddedLine !== null)

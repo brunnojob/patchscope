@@ -92,6 +92,8 @@ test("install option values are not mistaken for package names", () => {
   }
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --target vendor pkg==1.2.3").length, 0);
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --target vendor requests").length, 1);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --platform manylinux2014_x86_64 requests==2.32.3").length, 0);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --platform manylinux2014_x86_64 requests").length, 1);
 });
 
 test("folded workflow run blocks join context and added YAML lines", () => {
@@ -245,6 +247,29 @@ test("package scripts after a closed dependency object are not scanned as depend
     "}",
   ].join("\n");
   assert.equal(findings("package.json", floatingDependency).length, 1);
+});
+
+test("requirements continuation lines are evaluated as one requirement", () => {
+  const exact = ["requests \\", "  ==2.32.3"].join("\n");
+  const floating = ["requests \\", "  >=2.0"].join("\n");
+  assert.equal(findings("requirements.txt", exact).length, 0);
+  const report = findings("requirements.txt", floating);
+  assert.equal(report.length, 1);
+  assert.equal(report[0].line, 1);
+});
+
+test("package dependency key and value may be split across lines", () => {
+  const manifest = [
+    "{",
+    '  "dependencies": {',
+    '    "foo":',
+    '      "^1.2.3"',
+    "  },",
+    "}",
+  ].join("\n");
+  const report = findings("package.json", manifest);
+  assert.equal(report.length, 1);
+  assert.equal(report[0].line, 3);
 });
 
 test("package metadata and scripts are not dependency declarations", () => {
