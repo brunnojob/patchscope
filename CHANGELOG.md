@@ -2,16 +2,28 @@
 
 ## Unreleased
 
+- Files that Git reports as copied and then edited keep the `copied` status. They counted as renamed, so lines left out of the copy were reported as removed from the original file, for example by `gitignore-secret`, `breaking-signature` and `lockfile`.
+- Read complete paths from patches made with Git's `diff.noprefix` setting. Binary and mode-only changes lost the part of the path before a space, and paths in a top-level `a/` or `b/` folder lost that folder.
+- `credential` now reports `redis://:password@host` and passwords in `rediss`, `mariadb`, `mssql`, `sqlserver` and `scheme+driver` database URLs. Variables, template expressions and placeholders in the password position are no longer reported (#141).
+- Added the configurable `graphql-debug` review prompt for enabled introspection, GraphQL Playground and GraphiQL settings in production and other non-development changes (#137), including snake-case `enable_introspection` properties and multiline Graphene-Django `GraphQLView.as_view` calls.
+- Added the configurable `unpinned-dependency` review prompt for floating npm and pip requirements, and unpinned pip, npm and Go install commands in GitHub Actions workflows (#142).
 - Added a search box and a rule ID dropdown to the Workbench review prompts. The search matches file names, keywords and rule IDs, works offline, and combines with the severity filter. **Reset filters** clears all three (#147).
+- Added `--range BASE..HEAD` (also `BASE...HEAD`) to review a multi-commit branch range, with a clear error for an invalid range (#145).
+
+- Added Workbench keyboard shortcuts: `j` and `k` move through visible review prompts and sync the diff view, `/` focuses the search input when available, and `Esc` resets active filters while ignoring typing inside inputs and textareas (#148).
 - Added a configurable `gitignore-secret` review prompt for patches that remove a `.gitignore` pattern for `.env` files, private keys or credentials without a pattern that still covers them (#138).
+- Added a configurable `weak-crypto` review prompt for added JavaScript, TypeScript and Python lines that use MD5 or SHA-1, or `Math.random()` for a token, password, session or secret (#132).
 - Added a configurable `unsafe-deserialization` review prompt for added Python lines that call `pickle.load`, `pickle.loads`, or `yaml.load` without `SafeLoader` (#139).
 - Added a configurable `insecure-cookie` review prompt for `res.cookie` and `Set-Cookie` lines that disable HttpOnly or Secure, or use SameSite=None without Secure.
 - Added a configurable `prototype-pollution` review prompt for added JavaScript and TypeScript lines that write `__proto__` or `constructor.prototype`, or merge request data into an object (#131).
 - Read patches made with Git's `diff.mnemonicPrefix` setting. Paths such as `i/` and `w/` kept their prefix, so path-based rules missed the files and each file counted as renamed.
 - Read patches made with Git's `diff.suppressBlankEmpty` setting. A blank context line without its leading space ended the hunk, so the lines after it were not reviewed.
 - Added `--format junit` and a `toJUnit` export, so that CI servers can show findings as failed tests (#146).
+- Added `--only` and `--skip` to run or turn off chosen rule IDs for one scan, comma-separated or repeated, in every output format (#144).
 - Added a configurable `path-traversal` review prompt for added JavaScript, TypeScript and Python lines that pass request parameters to a file operation (#134).
 - Added a configurable `regex-backtracking` review prompt for added JavaScript and TypeScript regular expressions with nested quantifiers, such as `(a+)+`, that can take exponential time (#135).
+- Read complete paths of renamed and edited files from patches made with Git's `diff.noprefix` setting or custom prefixes. A rename from `a/app.js` to `b/app.js` was shown as `app.js` on both sides.
+- Added a configurable `ssrf` review prompt for added JavaScript, TypeScript and Python lines that pass request input to an outbound HTTP call as its URL (#133).
 
 ## 2.5.0
 

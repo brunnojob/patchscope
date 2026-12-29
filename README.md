@@ -102,6 +102,7 @@ Use Git and Node.js 22 or newer. These commands install the `v2.5.0` release fro
 | Review all tracked local changes | `npx --yes github:brunnojob/patchscope#v2.5.0` |
 | Review only staged changes | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --staged` |
 | Review a single commit | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --commit <sha>` |
+| Review a whole branch range from this checkout | `node bin/patchscope.js scan --range main..HEAD` |
 | Review the unstaged working-tree diff | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --unstaged` |
 | Compare the working tree to the merge base with `main` | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --base main --format table` |
 | Write a JSON report and fail on critical findings | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --format json --fail-on critical > review.json` |
@@ -112,6 +113,8 @@ Use Git and Node.js 22 or newer. These commands install the `v2.5.0` release fro
 | Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope#v2.5.0 init --action-ref 0c9f80f5f093863999ab0e9d73522dbd0d63c757` |
 
 To skip generated files for one scan, run `patchscope scan --exclude 'vendor/**' --exclude '**/*.generated.js'`. Quote each glob so the shell passes it unchanged. Patterns use Node.js `path.posix.matchesGlob` (Node.js 22.5+) against repository-relative paths. Matching files are omitted before rules, summaries and failure thresholds are evaluated.
+
+To choose rules for one scan without editing the policy, run `patchscope scan --only credential,private-key` or `patchscope scan --skip test-coverage --skip untracked-todo`. Both options take rule IDs separated by commas and can be repeated. `--only` turns off every other rule and runs the named ones even when the policy sets them to `off`. `--skip` turns off the named rules, and wins when a rule is in both lists. Severity overrides and suppressions from the policy still apply. The chosen rules apply to every output format and to `--fail-on`, and JSON, Markdown and SARIF reports list the rest as disabled. An unknown rule ID ends the scan with exit code 1.
 
 The default scan compares tracked working-tree content to `HEAD`. Stage a new file to include it. `--staged` compares the index to `HEAD`, and `--unstaged` compares the working tree to the index. An explicit Git revision or range also works, such as `patchscope scan origin/main...HEAD`. Add `--ci` for complete, colorless terminal output or `--interactive` to inspect findings by number.
 
@@ -197,9 +200,11 @@ Open the [Workbench](https://brunnojob.github.io/patchscope/). Paste a unified d
 
 On the first visit, the service worker caches the static app for later offline reloads. To start entirely offline, use a local checkout and run `npm run dev`, then open the displayed localhost address. The development server serves static files and has no analysis endpoint.
 
+When review results are open and focus is outside text inputs, press `j` or `k` to jump between findings, `/` to focus the search box, and `Esc` to reset active filters.
+
 ## Rules
 
-Run `patchscope --list-rules` to print every rule ID with its default severity and a short description. Add `--format json` for the same list as JSON. The command needs no repository or diff.
+Run `patchscope --list-rules` to print every rule ID with its default severity and a short description. Add `--format json` for the same list as JSON. The command needs no repository or diff. Pass these IDs to `--only` or `--skip` to choose the rules of one scan.
 
 | Rule ID | Default severity | Signal |
 | --- | --- | --- |
@@ -207,11 +212,13 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `credential` | High | Known token formats, credential-bearing URLs, suspicious literals, or a hardcoded signing key in a same-line `jwt.sign(...)` call |
 | `workflow-privilege` | Medium or high | Added privileged PR trigger, `write-all`, untrusted head checkout, or visible execution under `pull_request_target` |
 | `workflow-secret` | High | GitHub secret expression interpolated directly into a workflow `run` script |
+| `graphql-debug` | Low or medium | Added GraphQL introspection, Playground or GraphiQL setting enabled in source/config, dotenv, Compose or Kubernetes environment settings outside test/dev-only files (medium in production config paths) |
 | `ci-check-removed` | Medium | Recognized lint or typecheck commands removed from a workflow without visible replacement |
 | `unpinned-action` | Medium | Added or changed workflow step `uses` reference not pinned to a full 40-character commit SHA |
 | `dockerfile-root-user`, `dockerfile-latest-tag` | Medium | Added `USER root` or `FROM <image>:latest` in a `Dockerfile*` |
+| `unpinned-dependency` | Medium | Added npm, pip or Go dependency declaration or workflow install command that uses a floating version or no version |
 | `world-writable` | Medium | Added `chmod 777`, `chmod 0777`, `chmod a+rwx`, or `chmod ugo+rwx` in a `*.sh` or `*.bash` script, `Dockerfile*`, or workflow, including through `find -exec` or `xargs` |
-| `localhost-config` | Medium | Added `localhost`, `127.0.0.1`, or `0.0.0.0` URL or service host in production or deployment config (development files, bind addresses, and Docker health checks are excluded) |
+| `localhost-config` | Medium | Added `localhost`, `127.0.0.1`, or `0.0.0.0` URL, service host, or nginx upstream in production or deployment config such as `.env.prod*`, `docker-compose.prod*`, `nginx*.conf`, and CI deploy configs (test and development files, README docs, bind addresses, and Docker health checks are excluded) |
 | `kubernetes-privileged` | Medium or high | Added `privileged: true`, `hostNetwork: true`, or `hostPID: true` (high), or `allowPrivilegeEscalation: true` or `runAsUser: 0` (medium), in a Kubernetes manifest or Helm template. See the `kubernetes-privileged` note below. |
 | `cloud-exposure` | High or critical | Added security group ingress from `0.0.0.0/0` or `::/0` on SSH, RDP, PostgreSQL, MySQL, MongoDB or Redis ports, or an IAM `Allow` with `Action: "*"` or `Resource: "*"` (critical for all ports, or for every action on every resource). See the `cloud-exposure` note below. |
 | `deleted-tests`, `test-scope` | Medium | Removed test file, added skip or focus marker, or removed assertions without a replacement in the same hunk |
@@ -226,7 +233,9 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `sql-injection` | Medium | Added SQL statement built with an interpolated template literal or `+` concatenation. See the `sql-injection` note below. |
 | `path-traversal` | Medium | Added file operation, such as `fs.readFile`, `res.sendFile` or Python `open`, on a path built from request data. See the `path-traversal` note below. |
 | `regex-backtracking` | Medium | Added JavaScript or TypeScript regular expression with nested quantifiers that can match one text in many ways, such as `(a+)+`. See the `regex-backtracking` note below. |
+| `ssrf` | Medium | Added outbound HTTP call, such as `fetch`, `axios.get` or `requests.get`, to a URL taken from request data. See the `ssrf` note below. |
 | `unsafe-deserialization` | Medium | Added Python `pickle.load`, `pickle.loads`, or `yaml.load` without `SafeLoader`. See the `unsafe-deserialization` note below. |
+| `weak-crypto` | Medium | Added `createHash('md5')`, `createHash('sha1')`, `hashlib.md5` or `hashlib.sha1`, or `Math.random()` on a line that names a token, password, session or secret. See the `weak-crypto` note below. |
 | `unsafe-html` | Medium | Added raw HTML sink (`dangerouslySetInnerHTML`, `v-html`, `{@html}`, `innerHTML =`, `outerHTML =`, `document.write()`). See the `unsafe-html` note below. |
 | `prototype-pollution` | Medium | Added write to `__proto__` or `constructor.prototype`, or `Object.assign({}, req.body)` and deep merge of `req.body`, `req.query` or `req.params`. See the `prototype-pollution` note below. |
 | `mobile-config` | Medium or high | Added `android:debuggable="true"` or `android:usesCleartextTraffic="true"` in an `AndroidManifest.xml`, the matching Gradle settings, or `NSAllowsArbitraryLoads` set to `true` in an `Info.plist` (high severity for a debuggable build). See the `mobile-config` note below. |
@@ -238,6 +247,8 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `workflow`, `test-coverage` | Low | Diff material or context that warrants a separate check |
 
 The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, incomplete hunks, and binary files can require manual review. Use the findings to prioritize review and testing. [Security policy](SECURITY.md)
+
+The `credential` rule reads the password in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and SQL Server URLs, also with an empty user (`redis://:password@host`) or a driver (`postgresql+psycopg2://`). It skips variables and template expressions in the password position, and placeholders such as `password` or `changeme`. A URL split over several strings or lines needs manual review.
 
 The `dynamic-code` rule flags added `eval` and `exec` calls. In JavaScript and TypeScript it also checks `new Function`, `shell: true`, and interpolated `execSync` templates. It skips tests, docs and fixtures and ignores same-line JavaScript comments and quoted examples. Multiline syntax and aliases can require manual review.
 
@@ -267,11 +278,20 @@ The `path-traversal` rule reads JavaScript, TypeScript and Python files outside 
 
 The `regex-backtracking` rule reads JavaScript and TypeScript files outside tests, docs and fixtures. It reads one line at a time, checks added regex literals and `RegExp(...)` calls whose first argument is a string without inserted values, and never compiles or runs the pattern. A group that can repeat five times or more is flagged when it contains another quantifier and two different ways through it match the same text, as in `(a+)+`, `(.*a){10}` or `(\w+\s?)*`. Groups with a clear separator, such as `(?:,\d+)*` and `(?:\d{1,3}\.)+`, are not flagged. Overlapping alternatives without an inner quantifier, such as `(a|a)*`, slow sequences such as `\s*\s*$`, groups that contain lookarounds, `^`, `$`, `\b` or backreferences, letters that only overlap through the `i` flag, very large patterns, and patterns joined from several strings or variables can require manual review. A flagged pattern is only slow when the text after the group does not match, so context determines whether a finding is unsafe.
 
+The `ssrf` rule reads JavaScript, TypeScript and Python files outside tests, docs and fixtures. It flags added
+`fetch`, `axios`, `got`, `superagent`, `needle`, `undici`, `http`/`https`, `requests`, `httpx` and `urlopen` calls
+whose URL contains `req.params`, `req.query` or `req.body`, or the Flask, Django and Starlette equivalents. A URL that
+starts with a fixed host and path, or a value wrapped in `encodeURIComponent()` or `quote_plus()`, is skipped.
+Custom validators and lookups still need review. It reads one line at a time: a request value stored in a variable first is missed, and an allowlist check on
+another line is not seen, so context determines whether a finding is unsafe.
+
 The `insecure-cookie` rule reads JavaScript and TypeScript files outside tests, docs and fixtures. It flags added `res.cookie(...)` lines with `httpOnly: false`, `secure: false`, or `sameSite: 'none'` without `secure: true`, and `setHeader`, `header`, `append` or `set` calls passing a `Set-Cookie` header with `HttpOnly=false`, `Secure=false`, or `SameSite=None` without `Secure`. It ignores comments and quoted examples, reads one line at a time, and does not see options or header values split across lines. Cookies configured through other helpers, other file types, and option values held in variables can require manual review.
 
 The `unsafe-deserialization` rule reads `.py` files outside tests, docs and fixtures. It flags `pickle.load`, `pickle.loads`, `yaml.unsafe_load`, `yaml.full_load`, and `yaml.load` or `yaml.load_all` whose loader argument does not name a loader ending in `SafeLoader` or `BaseLoader`. It ignores comments, strings on one line and `yaml.load` in files that visibly bind `yaml` to a default or safe `ruamel.yaml.YAML` instance. A `yaml.load` call that spans several lines and functions imported by name, such as `from pickle import loads`, can require manual review. Added `eval` and `exec` calls in Python are covered by `dynamic-code`.
 
 The `gitignore-secret` rule reads `.gitignore` files outside tests, docs and fixtures, and also covers a deleted `.gitignore`. A removed pattern is flagged if it matches a common secret file name, such as `.env`, `*.pem`, `id_rsa` or `credentials.json`, and no added or unchanged line in the patch matches the same name. The rest of the file is not part of a patch, so an equivalent pattern outside the shown context can still be reported. Directory patterns such as `secrets/`, broad patterns such as `*.json`, and added exceptions such as `!.env` can require manual review.
+
+The `weak-crypto` rule reads JavaScript, TypeScript and Python files outside tests, docs and fixtures. It flags `createHash` with a literal `md5` or `sha1` name, `hashlib.md5` and `hashlib.sha1`, and `Math.random()` when the same line has a name containing `token`, `password`, `session` or `secret`. It ignores comments, strings, and `hashlib` calls with `usedforsecurity=False`. It reads one line at a time, so it misses algorithm names held in variables and calls split over lines. MD5 or SHA-1 used as a plain checksum or cache key is flagged too, so confirm the purpose before changing it.
 
 ## Development
 

@@ -153,3 +153,28 @@ test("handles Git path headers with spaces and copy-only metadata", () => {
   assert.equal(copied.files[0].status, "copied");
   assert.equal(copied.files[0].previousPath, "old");
 });
+
+test("lines left out of an edited copy are not removals from the original", () => {
+  const edited = (operation, from, to, hunk) =>
+    `diff --git a/${from} b/${to}\nsimilarity index 80%\n${operation} from ${from}\n${operation} to ${to}\n--- a/${from}\n+++ b/${to}\n${hunk}\n`;
+  const rules = (operation, ...args) =>
+    analyzeDiff(edited(operation, ...args)).findings.map(({ rule }) => rule);
+  const { files } = parseDiff(edited("copy", "src/a.js", "src/b.js", "@@ -1 +1 @@\n-a\n+b"));
+  assert.deepEqual(files.map(({ path, previousPath, status }) => [path, previousPath, status]), [["src/b.js", "src/a.js", "copied"]]);
+  for (const [rule, ...args] of [
+    ["breaking-signature", "src/a.js", "src/b.js", "@@ -1,2 +1 @@\n export const a = 1;\n-export function load(id) {}"],
+    ["gitignore-secret", ".gitignore", "packages/b/.gitignore", "@@ -1,2 +1 @@\n dist/\n-.env"],
+    ["ci-check-removed", ".github/workflows/ci.yml", ".github/workflows/docs.yml",
+      "@@ -1,6 +1,5 @@\n on: push\n jobs:\n   test:\n     steps:\n-      - run: npm run lint\n       - run: npm test"],
+    ["test-scope", "tests/a.test.js", "tests/b.test.js", "@@ -1,2 +1 @@\n const a = load();\n-assert.equal(a, 1);"],
+  ]) {
+    assert.ok(rules("rename", ...args).includes(rule), rule);
+    assert.ok(!rules("copy", ...args).includes(rule), rule);
+  }
+  // The manifest of the original folder is still there, so it needs no lockfile change.
+  const lock = "diff --git a/b/package-lock.json b/b/package-lock.json\nnew file mode 100644\n--- /dev/null\n+++ b/b/package-lock.json\n@@ -0,0 +1 @@\n+{}\n";
+  const manifest = ["a/package.json", "b/package.json", '@@ -1 +1 @@\n-{"name":"a"}\n+{"name":"b"}'];
+  const lockfile = (operation) => analyzeDiff(edited(operation, ...manifest) + lock).findings.some(({ rule }) => rule === "lockfile");
+  assert.equal(lockfile("rename"), true);
+  assert.equal(lockfile("copy"), false);
+});

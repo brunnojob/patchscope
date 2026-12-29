@@ -13,7 +13,7 @@ import { initialize } from "./init.mjs";
 import { copyText } from "./cli-clipboard.mjs";
 import { installHook, uninstallHook } from "./cli-hook.mjs";
 import { inspectFindings, renderSummary, renderTerminal, terminalText } from "./cli-report.mjs";
-import { listRules, renderRules } from "./cli-rules.mjs";
+import { listRules, parseRuleList, renderRules, selectRules } from "./cli-rules.mjs";
 import { watchRepository } from "./cli-watch.mjs";
 
 const usage = `Usage: patchscope [scan] [revision|range|directory|patch.diff|-] [options]
@@ -28,6 +28,7 @@ Pass - to read a unified diff from stdin.
   --demo                   Review a built-in sample diff, offline and outside Git
   --staged                 Review only changes staged for commit
   --commit SHA             Review the patch introduced by a single commit
+  --range BASE..HEAD       Review the diff between two Git refs (also BASE...HEAD)
   --unstaged               Review only tracked changes outside the index
   --watch                  Review unstaged changes again whenever a file changes
   --base REF               Review changes between the merge base with REF and the working tree
@@ -44,6 +45,8 @@ Pass - to read a unified diff from stdin.
   --fail-on LEVEL          Exit 2 for findings at or above critical, high, medium, or low
   --exclude GLOB           Skip matching repository paths before analysis (repeatable)
   --config PATH            Override the repository root's .patchscoperc.json
+  --only RULES             Run only these rule IDs (comma-separated, repeatable)
+  --skip RULES             Turn off these rule IDs (comma-separated, repeatable)
   --list-rules             List every rule ID with its default severity and description
   --cache                  Cache the most recent report locally
   --force                  Let hook install replace another pre-commit hook
@@ -57,6 +60,7 @@ const optionTypes = {
   version: { type: "boolean", short: "v" },
   staged: { type: "boolean" },
   commit: { type: "string" },
+  range: { type: "string" },
   unstaged: { type: "boolean" },
   watch: { type: "boolean" },
   base: { type: "string" },
@@ -74,6 +78,8 @@ const optionTypes = {
   "fail-on": { type: "string" },
   exclude: { type: "string", multiple: true },
   config: { type: "string" },
+  only: { type: "string", multiple: true },
+  skip: { type: "string", multiple: true },
   cache: { type: "boolean" },
   demo: { type: "boolean" },
   "list-rules": { type: "boolean" },
@@ -87,7 +93,7 @@ function parseOptions() {
   const seen = new Set();
   for (const token of tokens) {
     if (token.kind !== "option") continue;
-    if (token.name !== "exclude" && seen.has(token.name)) throw new Error(`Duplicate option --${token.name}.`);
+    if (!optionTypes[token.name]?.multiple && seen.has(token.name)) throw new Error(`Duplicate option --${token.name}.`);
     if (token.value === "") throw new Error(`Missing value for --${token.name}.`);
     seen.add(token.name);
   }
@@ -111,11 +117,11 @@ function parseOptions() {
   if (values["list-rules"] && (positionals.length || [...seen].some((option) => !["help", "list-rules", "format", "json"].includes(option)) ||
       (values.format && !["table", "json"].includes(values.format))))
     throw new Error("--list-rules can only be combined with --json or --format table or json.");
-  if (values.demo && (positionals.length || [values.repo, values.pr, values.base, values.commit, values.staged, values.unstaged, values.watch].some(Boolean)))
+  if (values.demo && (positionals.length || [values.repo, values.pr, values.base, values.commit, values.range, values.staged, values.unstaged, values.watch].some(Boolean)))
     throw new Error("--demo cannot be combined with a target, --repo, --pr, or local diff options (including --watch).");
   if (positionals.length > 1) throw new Error("Specify one revision, range, path, or stdin target.");
-  if ([values.base, values.commit, values.staged, values.unstaged].filter(Boolean).length > 1)
-    throw new Error("Choose one of --base, --commit, --staged, or --unstaged.");
+  if ([values.base, values.commit, values.range, values.staged, values.unstaged].filter(Boolean).length > 1)
+    throw new Error("Choose one of --base, --commit, --range, --staged, or --unstaged.");
   if (values.commit && !/^[a-f\d]{4,64}$/i.test(values.commit))
     throw new Error("--commit expects a full or abbreviated Git commit SHA.");
   if ([values.json, values.markdown, values.format].filter(Boolean).length > 1)
@@ -135,20 +141,24 @@ function parseOptions() {
   if (values.interactive && (!process.stdin.isTTY || !process.stdout.isTTY || positionals[0] === "-"))
     throw new Error("--interactive requires a terminal with stdin available.");
   if (values.watch) {
-    if (values.base || values.commit || values.staged || values.pr || positionals[0] === "-")
+    if (values.base || values.commit || values.range || values.staged || values.pr || positionals[0] === "-")
       throw new Error("--watch reviews unstaged local changes only.");
     if (values.interactive || values.copy || values["fail-on"] || (values.format && values.format !== "table"))
       throw new Error("--watch requires terminal output without --interactive, --copy or --fail-on.");
     values.unstaged = true;
   }
+  values.only = parseRuleList(values.only, "only");
+  values.skip = parseRuleList(values.skip, "skip");
+  if (values.only && [...values.only].every((rule) => values.skip?.has(rule)))
+    throw new Error("--only and --skip leave no rule to run.");
   return { ...values, command, target: positionals[0] };
 }
 
 const errorMessage = (error) => `PatchScope: ${error.code || error instanceof TypeError || error instanceof RangeError ? "Invalid arguments or unreadable input/output." : terminalText(error.message)}`;
 
 async function scan(options, input) {
-  const config = await loadConfig(options.config ?? (input.root && join(input.root, configName)),
-    { optional: !options.config });
+  const config = selectRules(await loadConfig(options.config ?? (input.root && join(input.root, configName)),
+    { optional: !options.config }), options);
   const patch = await input.read();
   if (options.exclude && !posix.matchesGlob)
     throw new Error("--exclude requires Node.js 22.5 or later.");

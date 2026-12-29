@@ -29,6 +29,17 @@ const providerToken = /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z
 const namedSecret = /(?<![\w.-])[\w.-]*(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret|token|password)\b["']?\s*[:=]\s*(?:"([^"\s]{16,})"|'([^'\s]{16,})'|([\w/+.-]{16,})(?=\s*(?:[#;,}]|$)))/i;
 const placeholder = /example|sample|placeholder|changeme|your[_-]|^x+$|^0+$|^test/i;
 
+// The user can be empty, as in redis://:password@host.
+const databaseUrl = /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|mssql|sqlserver)(?:\+\w+)?:\/\/[^:@\s/]*:([^@\s/"'`]+)@/gi;
+// ${name}, $name, $(name), #{name}, {name}, {{name}}, %s, %(name)s and %name% are filled in later.
+const passwordReference = /[$#]\{|^\$(?:\(|[a-z_]\w*$)|^\{.*\}$|^%(?:s|\(\w+\)s|\w+%)$/i;
+const passwordPlaceholder = /^(?:pass(?:word|wd)?|pwd|secret|example|sample|placeholder|changeme|your[_-](?:pass(?:word|wd)?|secret)|x+|0+|<.*>|\*+)$/i;
+
+function hasDatabasePassword(text) {
+  return [...text.matchAll(databaseUrl)].some(([, password]) =>
+    !passwordReference.test(password) && !passwordPlaceholder.test(password));
+}
+
 function shannonEntropy(value) {
   const counts = new Map();
   for (const character of value) counts.set(character, (counts.get(character) ?? 0) + 1);
@@ -67,7 +78,7 @@ export function secretRule(text, path) {
   if (/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(text))
     return "private-key";
   if (hasLiteralJwtKey(text)) return "credential";
-  if (providerToken.test(text) || /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s/]+:[^@\s/]+@/i.test(text))
+  if (providerToken.test(text) || hasDatabasePassword(text))
     return "credential";
   const match = namedSecret.exec(text);
   const configPath = /(?:^|\/)\.env[^/]*$|\.(?:json|ya?ml|toml|ini|cfg|conf|properties)$/i.test(path);

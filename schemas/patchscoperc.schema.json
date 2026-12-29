@@ -57,12 +57,14 @@
         "breaking-signature": { "$ref": "#/$defs/severity" },
         "breaking-route": { "$ref": "#/$defs/severity" },
         "breaking-schema": { "$ref": "#/$defs/severity" },
+        "graphql-debug": { "$ref": "#/$defs/severity" },
         "workflow-secret": { "$ref": "#/$defs/severity" },
         "ci-check-removed": { "$ref": "#/$defs/severity" },
         "critical-route": { "$ref": "#/$defs/severity" },
         "unpinned-action": { "$ref": "#/$defs/severity" },
         "dockerfile-root-user": { "$ref": "#/$defs/severity" },
         "dockerfile-latest-tag": { "$ref": "#/$defs/severity" },
+        "unpinned-dependency": { "$ref": "#/$defs/severity" },
         "localhost-config": { "$ref": "#/$defs/severity" },
         "world-writable": { "$ref": "#/$defs/severity" },
         "debug-leftover": { "$ref": "#/$defs/severity" },
@@ -79,7 +81,9 @@
         "unsafe-deserialization": { "$ref": "#/$defs/severity" },
         "gitignore-secret": { "$ref": "#/$defs/severity" },
         "path-traversal": { "$ref": "#/$defs/severity" },
-        "regex-backtracking": { "$ref": "#/$defs/severity" }
+        "regex-backtracking": { "$ref": "#/$defs/severity" },
+        "weak-crypto": { "$ref": "#/$defs/severity" },
+        "ssrf": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -142,12 +146,14 @@
         "breaking-signature",
         "breaking-route",
         "breaking-schema",
+        "graphql-debug",
         "workflow-secret",
         "ci-check-removed",
         "critical-route",
         "unpinned-action",
         "dockerfile-root-user",
         "dockerfile-latest-tag",
+        "unpinned-dependency",
         "localhost-config",
         "world-writable",
         "debug-leftover",
@@ -164,7 +170,9 @@
         "unsafe-deserialization",
         "gitignore-secret",
         "path-traversal",
-        "regex-backtracking"
+        "regex-backtracking",
+        "weak-crypto",
+        "ssrf"
       ]
     },
     "relativePath": {

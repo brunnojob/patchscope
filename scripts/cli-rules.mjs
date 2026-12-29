@@ -21,12 +21,14 @@ const catalog = {
   "breaking-signature": [["high"], "Changed public callable signature"],
   "breaking-route": [["high"], "Changed or removed HTTP route"],
   "breaking-schema": [["high"], "Changed GraphQL or OpenAPI schema"],
+  "graphql-debug": [["low", "medium"], "GraphQL introspection or browser IDE enabled on an added line"],
   "workflow-secret": [["high"], "Secret interpolated into a workflow run script"],
   "ci-check-removed": [["medium"], "Removed lint or typecheck command in a workflow"],
   "critical-route": [["high"], "Changed declaration of a configured critical route"],
   "unpinned-action": [["medium"], "Workflow action not pinned to a full commit SHA"],
   "dockerfile-root-user": [["medium"], "Added USER root in a Dockerfile"],
   "dockerfile-latest-tag": [["medium"], "Added FROM with a :latest tag"],
+  "unpinned-dependency": [["medium"], "Added npm, pip or Go dependency with a floating version"],
   "localhost-config": [["medium"], "Local endpoint in a production or deployment config"],
   "world-writable": [["medium"], "Added chmod that makes files world-writable"],
   "debug-leftover": [["low"], "Added debugger statement or console.log"],
@@ -44,6 +46,8 @@ const catalog = {
   "gitignore-secret": [["high"], "Removed .gitignore line that covered secret files"],
   "path-traversal": [["medium"], "Added file operation on a path built from request data"],
   "regex-backtracking": [["medium"], "Added regular expression with nested quantifiers that can match one text in many ways"],
+  "weak-crypto": [["medium"], "Added MD5 or SHA-1 hash, or Math.random() for a token, password, session or secret"],
+  "ssrf": [["medium"], "Added outbound HTTP request to a URL taken from request data"],
 };
 
 export const listRules = () => ruleIds.map((id) => {
@@ -57,4 +61,28 @@ export function renderRules(rules) {
   const widths = [0, 1].map((column) => Math.max(...rows.map((row) => row[column].length)));
   return rows.map(([id, severity, description]) =>
     `${id.padEnd(widths[0])}  ${severity.padEnd(widths[1])}  ${description}`).join("\n");
+}
+
+// Rule IDs from repeated or comma-separated --only and --skip values.
+export function parseRuleList(values, flag) {
+  if (!values) return undefined;
+  const ids = values.flatMap((value) => value.split(",")).map((id) => id.trim());
+  for (const id of ids) {
+    if (!id) throw new Error(`--${flag} expects rule IDs separated by commas.`);
+    if (!ruleIds.includes(id))
+      throw new Error(`Unknown rule ID "${id}" for --${flag}. Run patchscope --list-rules to see every rule ID.`);
+  }
+  return new Set(ids);
+}
+
+// Rules left out by --only or --skip are turned off for this scan, the same way "off" does in the configuration.
+// A rule named by --only runs even when the configuration turns it off.
+export function selectRules(config, { only, skip }) {
+  if (!only && !skip) return config;
+  const rules = { ...config.rules };
+  for (const id of ruleIds) {
+    if (skip?.has(id) || (only && !only.has(id))) rules[id] = "off";
+    else if (only && rules[id] === "off") delete rules[id];
+  }
+  return { ...config, rules };
 }

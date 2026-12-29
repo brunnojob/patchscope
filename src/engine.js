@@ -2,6 +2,7 @@ import { isTest, isWorkflow, movedTestFiles, workflowReview } from "./review-con
 import { validateConfig, configureFindings, matchesPath } from "./config.js";
 import { branchPoints, breakingChanges, criticalPath, moduleFor, secretRule, severityRank } from "./change-risk.js";
 import { dependencyMismatches } from "./dependencies.js";
+import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
 import { addsSlowRegex } from "./regex-backtracking.js";
 import { markdownLiteral, markdownText } from "./markdown.js";
@@ -35,6 +36,11 @@ function pathName(raw, prefix) {
     /[\r\n\x00-\x1f]/g,
     " ",
   );
+}
+// With diff.noprefix, the header repeats the same path. Prefixed sides always differ.
+function prefixlessPath(header) {
+  const half = (header.length - 1) / 2;
+  return header[half] === " " && header.slice(0, half) === header.slice(half + 1) ? header.slice(0, half) : null;
 }
 function gitPath(header, prefix) {
   // Git leaves spaces unquoted in some headers. Mode-only and binary changes
@@ -94,8 +100,9 @@ export function parseDiff(input) {
     if (line.startsWith("diff --git ")) {
       if (hunk) incomplete = true;
       const header = line.slice(11);
-      prefix = mnemonicHeader.test(header) ? mnemonicPrefix : defaultPrefix;
-      start(gitPath(header, prefix));
+      const repeated = prefixlessPath(header);
+      prefix = repeated ? null : mnemonicHeader.test(header) ? mnemonicPrefix : defaultPrefix;
+      start(repeated ? pathName(repeated, null) : gitPath(header, prefix));
       continue;
     }
     if (
@@ -107,13 +114,18 @@ export function parseDiff(input) {
         prefix = defaultPrefix;
         start();
       }
+      // The rename or copy headers already gave both paths, and Git never adds a prefix there.
+      if (current.previousPath) {
+        index++;
+        continue;
+      }
       const oldPath = pathName(line.slice(4), prefix),
         newPath = pathName(lines[++index].slice(4), prefix);
       current.path = newPath || oldPath || current.path;
       current.previousPath = oldPath;
       if (!oldPath) current.status = "added";
       else if (!newPath) current.status = "deleted";
-      else if (oldPath !== newPath) current.status = "renamed";
+      else if (oldPath !== newPath && current.status !== "copied") current.status = "renamed";
       continue;
     }
     if (!current) continue;
@@ -328,6 +340,10 @@ function writesEveryRow(text, path) {
 
 const localUrl = /\b[a-z][a-z\d+.-]*:\/\/(?:[^\s/@]+@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])/i;
 const localServiceHost = /(?:^|[\s"'`{,])[\w-]+_(?:HOST|HOSTNAME|ENDPOINT)["']?\s*[:=]\s*["']?(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])/i;
+// An nginx upstream member such as `server 127.0.0.1:8080;` names a backend
+// without a URL scheme. A `listen 127.0.0.1:8080;` bind address is not one.
+const localUpstream = /^\s*server\s+(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])(?::\d+)?(?:\s|;|$)/i;
+const nginxConfigPath = (path) => /(?:^|\/)nginx[^/]*\.conf$/i.test(path);
 const localConfigName = /(?:^|[._-])(?:dev|development|local|test|override)(?:[._-]|$)/i;
 function netlifyDevLines(file) {
   const lines = new Set();
@@ -351,7 +367,211 @@ const productionConfigPath = (path) =>
   (/^Dockerfile[^/]*$/i.test(path.split("/").pop()) ||
     isWorkflow(path) ||
     /(?:^|\/)(?:docker-)?compose[^/]*\.ya?ml$/i.test(path) ||
+    /(?:^|\/)\.env\.prod[^/]*$/i.test(path) ||
+    nginxConfigPath(path) ||
+    /(?:^|\/)(?:\.gitlab-ci|azure-pipelines)\.ya?ml$/i.test(path) ||
+    /(?:^|\/)\.circleci\/config\.ya?ml$/i.test(path) ||
     /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
+
+const graphqlFlagName = /^(?:GRAPHQL_)?(?:ENABLE_)?(?:INTROSPECTION|PLAYGROUND|GRAPHIQL)$/i;
+const graphqlProperty = /(?:^|[,{])\s*(?:(?:enable_?)?introspection|playground|graphiql)\s*:\s*true(?=\s*(?:[,}]|$))/i;
+function graphqlLiteralProperty(text, path) {
+  if (!/(?:introspection|playground|graphiql)["']?\s*:/i.test(text)) return false;
+  const yaml = /\.ya?ml$/i.test(path);
+  const python = /\.py$/i.test(path);
+  const tokens = yaml || python ? pythonPathTokens : jsPathTokens;
+  const code = text.replace(tokens, (token, offset) => {
+    if (token.startsWith("//") || token.startsWith("/*") || ((yaml || python) && token.startsWith("#"))) return " ";
+    if (/^(["'])(?:(?:enable_?)?introspection|playground|graphiql)\1$/i.test(token) &&
+        /^\s*:/.test(text.slice(offset + token.length))) return token.slice(1, -1);
+    return "_";
+  });
+  return graphqlProperty.test(code);
+}
+function graphqlDeploymentSetting(file) {
+  const yaml = /\.ya?ml$/i.test(file.path);
+  const dockerfile = /^Dockerfile[^/]*$/i.test(file.path.split("/").at(-1));
+  if (!yaml && !dockerfile) return null;
+  let envIndent = null;
+  let envItem = null;
+  let inConfigMap = false;
+  let configMapDataIndent = null;
+  const enabled = (name, value) =>
+    graphqlFlagName.test(name || "") &&
+    /^true$/i.test(String(value ?? "").replace(/^(['"])(.*)\1$/, "$2").trim());
+  const finishItem = () => envItem && enabled(envItem.name, envItem.value) &&
+    (envItem.nameAdded || envItem.valueAdded)
+    ? { line: envItem.nameAdded ? envItem.nameLine : envItem.valueLine }
+    : null;
+  if (dockerfile) {
+    for (const entry of file.lines) {
+      if (entry.kind !== "add") continue;
+      const instruction = /^\s*ENV\s+(.+?)\s*$/i.exec(entry.text);
+      if (!instruction) continue;
+      const value = instruction[1].replace(/\s+#.*$/, "");
+      const assignments = /(?:^|\s)([A-Z0-9_]+)=(?:"([^"]*)"|'([^']*)'|([^\s]+))/g;
+      for (const match of value.matchAll(assignments)) {
+        if (enabled(match[1], match[2] ?? match[3] ?? match[4]))
+          return { line: entry.new };
+      }
+      const legacy = /^([A-Z0-9_]+)\s+(?:"([^"]*)"|'([^']*)'|(\S+))$/.exec(value);
+      if (legacy && enabled(legacy[1], legacy[2] ?? legacy[3] ?? legacy[4]))
+        return { line: entry.new };
+    }
+    return null;
+  }
+  for (const entry of file.lines) {
+    if (entry.kind === "hunk") {
+      // Git may put the unchanged env: opener in the hunk heading when its
+      // three context lines no longer include the opener itself.
+      const heading = entry.text.slice(entry.text.lastIndexOf("@@") + 2).trim();
+      if (/^(?:env|environment):\s*$/i.test(heading)) envIndent = 0;
+      continue;
+    }
+    if (entry.kind === "remove") continue;
+    const { text } = entry;
+    const indent = text.search(/\S/);
+    if (indent < 0) continue;
+
+    if (/^\s*---\s*(?:#.*)?$/.test(text)) {
+      inConfigMap = false;
+      configMapDataIndent = null;
+    }
+    const kind = /^\s*kind:\s*["']?([A-Za-z]+)["']?\s*(?:#.*)?$/i.exec(text);
+    if (kind) {
+      inConfigMap = kind[1].toLowerCase() === "configmap";
+      configMapDataIndent = null;
+    }
+    if (inConfigMap && /^\s*data:\s*(?:#.*)?$/i.test(text)) {
+      configMapDataIndent = indent;
+      continue;
+    }
+    if (configMapDataIndent !== null && indent <= configMapDataIndent) {
+      configMapDataIndent = null;
+    }
+    if (inConfigMap && configMapDataIndent !== null) {
+      const dataEntry = /^\s*(["']?)([A-Z0-9_]+)\1\s*:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
+      if (entry.kind === "add" && dataEntry && enabled(dataEntry[2], dataEntry[3]))
+        return { line: entry.new };
+    }
+
+    const inline = /^\s*(?:env|environment)\s*:\s*([\[{])(.*)([\]}])\s*(?:#.*)?$/i.exec(text);
+    if (entry.kind === "add" && inline) {
+      if (inline[1] === "{") {
+        const settings = /(?:^|,)\s*["']?([A-Z0-9_]+)["']?\s*:\s*(["'][^"']*["']|[^,}]+)\s*(?=,|$)/ig;
+        for (const match of inline[2].matchAll(settings)) {
+          if (enabled(match[1], match[2])) return { line: entry.new };
+        }
+      } else {
+        for (const item of inline[2].split(",")) {
+          const scalar = item.trim().replace(/^(['"])(.*)\1$/, "$2");
+          const match = /^([A-Z0-9_]+)\s*=\s*(.+)$/.exec(scalar);
+          if (match && enabled(match[1], match[2])) return { line: entry.new };
+        }
+      }
+    }
+
+    if (/^\s*(?:env|environment):\s*(?:#.*)?$/i.test(text)) {
+      const prior = finishItem();
+      if (prior) return prior;
+      envIndent = indent;
+      envItem = null;
+      continue;
+    }
+    if (envIndent === null) continue;
+    if (indent <= envIndent) {
+      const prior = finishItem();
+      if (prior) return prior;
+      envIndent = null;
+      envItem = null;
+      continue;
+    }
+
+    const list = /^\s*-\s*(.*)$/.exec(text);
+    if (list) {
+      const prior = finishItem();
+      if (prior) return prior;
+      envItem = null;
+      const scalar = list[1].trim().replace(/^(['"])(.*)\1$/, "$2");
+      const compose = /^([A-Z0-9_]+)\s*=\s*(.+)$/.exec(scalar);
+      if (entry.kind === "add" && compose && enabled(compose[1], compose[2]))
+        return { line: entry.new };
+      const name = /^name:\s*["']?([A-Z0-9_]+)["']?\s*(?:#.*)?$/i.exec(scalar);
+      const value = /^value:\s*(.+?)\s*(?:#.*)?$/i.exec(scalar);
+      if (name || value) envItem = {
+        indent, name: name?.[1], value: value?.[1],
+        nameAdded: !!name && entry.kind === "add",
+        valueAdded: !!value && entry.kind === "add",
+        nameLine: name && entry.kind === "add" ? entry.new : null,
+        valueLine: value && entry.kind === "add" ? entry.new : null,
+      };
+      continue;
+    }
+
+    if (envItem && indent <= envItem.indent) {
+      const prior = finishItem();
+      if (prior) return prior;
+      envItem = null;
+    }
+    const itemName = /^\s*name:\s*["']?([A-Z0-9_]+)["']?\s*(?:#.*)?$/i.exec(text);
+    const itemValue = /^\s*value:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
+    if (envItem && itemName) {
+      envItem.name = itemName[1];
+      envItem.nameAdded = entry.kind === "add";
+      envItem.nameLine = entry.kind === "add" ? entry.new : null;
+    } else if (envItem && itemValue) {
+      envItem.value = itemValue[1];
+      envItem.valueAdded = entry.kind === "add";
+      envItem.valueLine = entry.kind === "add" ? entry.new : null;
+    }
+
+    const mapping = /^\s*(["']?)([A-Z0-9_]+)\1\s*:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
+    if (entry.kind === "add" && mapping && enabled(mapping[2], mapping[3]))
+      return { line: entry.new };
+  }
+  return finishItem();
+}
+function graphqlPythonViewSetting(file) {
+  if (!/\.py$/i.test(file.path)) return null;
+  let inCall = false;
+  let depth = 0;
+  let callWasAdded = false;
+  let callStartLine = null;
+  for (const entry of file.lines) {
+    if (entry.kind === "hunk") {
+      // Git may put the opening call in the hunk heading instead of the body.
+      inCall = /@@\s+[^#"'\n]*\bGraphQLView\s*\.\s*as_view\s*\(\s*$/.test(entry.text);
+      depth = inCall ? 1 : 0;
+      callWasAdded = false;
+      callStartLine = null;
+      continue;
+    }
+    if (entry.kind === "remove") continue;
+    const text = entry.text.replace(pythonPathTokens, (token) => token.startsWith("#") ? "" : "_");
+    if (!inCall) {
+      const start = /\bGraphQLView\s*\.\s*as_view\s*\(/i.exec(text);
+      if (!start) continue;
+      inCall = true;
+      callWasAdded = entry.kind === "add";
+      callStartLine = entry.new ?? null;
+      const call = text.slice(start.index + start[0].length - 1);
+      depth = (call.match(/\(/g) || []).length - (call.match(/\)/g) || []).length;
+    } else {
+      depth += (text.match(/\(/g) || []).length - (text.match(/\)/g) || []).length;
+    }
+    if (inCall && /\bgraphiql\s*=\s*True\b/i.test(text) &&
+        (entry.kind === "add" || callWasAdded)) {
+      return { line: entry.kind === "add" ? entry.new : callStartLine };
+    }
+    if (inCall && depth <= 0) {
+      inCall = false;
+      depth = 0;
+      callWasAdded = false;
+      callStartLine = null;
+    }
+  }
+  return null;
+}
 
 const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/;
 const curlArgumentOption = /^--(?:config|cookie(?:-jar)?|data(?:-ascii|-binary|-raw|-urlencode)?|form(?:-string)?|header|output|proxy|proxy-header|request|upload-file|url|user|user-agent|write-out)$/;
@@ -723,6 +943,27 @@ function unignoredSecret(file) {
   })?.line;
 }
 
+// Split the arguments of a call that starts right after its opening parenthesis.
+function callArguments(code, start) {
+  const call = code.slice(start, start + 2000);
+  const args = [];
+  let depth = 0;
+  let argumentStart = 0;
+  for (let index = 0; index <= call.length; index++) {
+    const char = call[index];
+    if (!char || (!depth && char === ")")) {
+      args.push(call.slice(argumentStart, index));
+      break;
+    }
+    if (!depth && char === ",") {
+      args.push(call.slice(argumentStart, index));
+      argumentStart = index + 1;
+    } else if ("([{".includes(char)) depth++;
+    else if (")]}".includes(char)) depth--;
+  }
+  return args;
+}
+
 // File calls whose first argument is a path. Short names such as open need the fs object in front.
 const fsNames = "readFile|writeFile|appendFile|createReadStream|createWriteStream|readdir|unlink|rmdir|mkdir|copyFile|readFileSync|writeFileSync|appendFileSync|readdirSync|unlinkSync|rmSync|rmdirSync|mkdirSync|copyFileSync|openSync";
 const jsFileCall = new RegExp(String.raw`(?<![\w$.])(?:(?:fs|fsp|fse|fsPromises)\s*\.\s*(?:promises\s*\.\s*)?(?:${fsNames}|open|rm|cp|rename)|(?:${fsNames})|(?:res|reply|response)\s*\.\s*(sendFile|download))\s*\(`, "g");
@@ -743,28 +984,73 @@ function opensRequestPath(text, path) {
     return values ? `(${values.map((value) => value.replace(/^\$?\{|\}$/g, "")).join("+")})` : '""';
   });
   for (const match of code.matchAll(python ? pythonFileCall : jsFileCall)) {
-    const start = match.index + match[0].length;
-    const call = code.slice(start, start + 2000);
-    const args = [];
-    let depth = 0;
-    let argumentStart = 0;
-    for (let index = 0; index <= call.length; index++) {
-      const char = call[index];
-      if (!char || (!depth && char === ")")) {
-        args.push(call.slice(argumentStart, index));
-        break;
-      }
-      if (!depth && char === ",") {
-        args.push(call.slice(argumentStart, index));
-        argumentStart = index + 1;
-      } else if ("([{".includes(char)) depth++;
-      else if (")]}".includes(char)) depth--;
-    }
+    const args = callArguments(code, match.index + match[0].length);
     const target = args[0].replace(plainName, "");
     if (!(python ? pythonRequestValue : jsRequestValue).test(target)) continue;
     // Express accepts an options object after the path or download name.
     if (match[1] && args.slice(1).some((arg) => /^\s*\{(?:[^{}]*?,\s*)?\s*root\s*[:,}]/.test(arg))) continue;
     return true;
+  }
+  return false;
+}
+
+// Matched per name style, so that "sessionId" and "API_TOKEN" count but "tokenizer" does not.
+const secretName = /(?:[Tt]oken|TOKEN|[Pp]assword|PASSWORD|[Ss]ession|SESSION|[Ss]ecret|SECRET)(?:s|S)?(?![a-z])/;
+
+function weakCryptoJs(text) {
+  if (!/createHash|Math/.test(text)) return false;
+  // Blank comments and strings, except a weak algorithm name and the code inside a template literal.
+  const code = text.replace(cookieCodeToken, (token) => {
+    if (token.startsWith("/")) return " ";
+    if (/^(["'`])(?:md5|sha-?1)\1$/i.test(token)) return "WEAK_HASH";
+    return token[0] === "`" ? ` ${(token.match(/\$\{[^}]*\}/g) ?? []).join(" ")} ` : '""';
+  });
+  return /\bcreateHash\s*\(\s*WEAK_HASH\s*[,)]/.test(code) ||
+    (/(?<![\w$.])Math\s*\.\s*random\s*\(/.test(code) && secretName.test(code));
+}
+
+function weakCryptoPython(text) {
+  if (!text.includes("hashlib")) return false;
+  const code = text.replace(pythonTokens, (token) => (token[0] === "#" ? "" : '""'));
+  return /(?<![\w.])hashlib\s*\.\s*(?:md5|sha1)\s*\(/.test(code) && !/\busedforsecurity\s*=\s*False\b/.test(code);
+}
+
+// Outbound HTTP calls. In request and stream calls of Python clients the URL is the second argument.
+const jsHttpCall = /(?<![\w$.])(?:fetch|(?:axios|got)(?:\s*\.\s*(?:get|post|put|patch|delete|head|options|request|stream))?|(?:superagent|needle)\s*\.\s*(?:get|post|put|patch|delete|head)|https?\s*\.\s*(?:get|request)|undici\s*\.\s*(?:fetch|request))\s*\(/g;
+const pythonHttpCall = /(?<![\w.])(?:(?:requests|httpx)\s*\.\s*(?:get|post|put|patch|delete|head|options|(request|stream))|(?:urllib\s*\.\s*request\s*\.\s*)?(?:urlopen|Request))\s*\(/g;
+// Match built-in encoders without assuming custom functions validate the URL.
+const encodedUrl = /\b(?:encodeURIComponent|quote_plus)\s*\([^()]*\)/g;
+// A literal that fixes the host: a full URL with a path, or a path of its own.
+const fixedUrlStart = /^(?:https?:\/\/[^/?#@\s]+[/?#]|\/(?!\/))/i;
+const fixedUrl = /^\s*\(*\s*(?:(?!(?:req|request|ctx)\b|self\s*\.\s*request\b)[\w$]+(?:\s*\.\s*[\w$]+)*\s*\+\s*)?"\/"/;
+
+// Blank comments and strings. A literal that fixes the host becomes "/", and
+// inserted values of template literals and f-strings are kept as concatenation.
+function urlCode(text, python) {
+  const literal = (part) => fixedUrlStart.test(part) ? '"/"' : '""';
+  return text.replace(python ? pythonPathTokens : jsPathTokens, (token) => {
+    if (/^(?:#|\/\/|\/\*)/.test(token)) return "";
+    const [, prefix, body] = /^([a-z]*)["'`]([\s\S]*?)["'`]?$/i.exec(token);
+    if (token[0] !== "`" && !(python && /f/i.test(prefix))) return literal(body);
+    const parts = body.split(token[0] === "`" ? /\$\{([^{}]*)\}/ : /\{([^{}]*)\}/);
+    return `(${parts.map((part, index) => index % 2 ? part : part && literal(part)).filter(Boolean).join("+")})`;
+  });
+}
+
+function requestsRequestUrl(text, path) {
+  const python = pythonPath(path);
+  if (!python && !dynamicCodePath(path)) return false;
+  if (!/\breq(?:uest)?\b|\bctx\b/.test(text)) return false;
+  const code = urlCode(text, python);
+  for (const match of code.matchAll(python ? pythonHttpCall : jsHttpCall)) {
+    const args = callArguments(code, match.index + match[0].length);
+    let target = (python && args.find((arg) => /^\s*url\s*=/.test(arg))?.replace(/^\s*url\s*=/, "")) ||
+      args[match[1] ? 1 : 0] || "";
+    // In an options object, only the keys that choose the server count.
+    if (/^\s*\{/.test(target))
+      target = /(?<![\w$])(?:url|baseURL|host|hostname)\s*(?::\s*([^,}]*)|(?=[,}]))/.exec(target)?.[1] ?? "";
+    target = target.replace(encodedUrl, "");
+    if (!fixedUrl.test(target) && (python ? pythonRequestValue : jsRequestValue).test(target)) return true;
   }
   return false;
 }
@@ -1183,7 +1469,10 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const paths = [file.path, file.previousPath].filter(Boolean);
     const configuredPath = paths.some((path) => matchesPath(path, config.criticalPaths));
     const builtInPath = paths.some(criticalPath);
-    const breaking = breakingChanges(file, config.criticalRoutes);
+    // The source of a copy stays as it was, so lines left out of the copy are not removals.
+    const reviewed = file.status !== "copied" ? file
+      : { ...file, deletions: 0, lines: file.lines.filter(({ kind }) => kind !== "remove") };
+    const breaking = breakingChanges(reviewed, config.criticalRoutes);
     file.critical = configuredPath || builtInPath || Boolean(breaking.criticalRoute);
     file.branchPoints = branchPoints(file);
     if (configuredPath || (builtInPath && !isWorkflow(file.path)))
@@ -1267,7 +1556,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         "Separate mechanical changes from behavior changes, or review the file in smaller passes.",
       );
     if (/(?:^|\/)\.gitignore$/.test(file.previousPath ?? file.path) && !isTest(file.path) && !documentationOrFixturePath(file.path)) {
-      const removedPattern = unignoredSecret(file);
+      const removedPattern = unignoredSecret(reviewed);
       if (removedPattern)
         emit(
           "gitignore-secret",
@@ -1279,7 +1568,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Restore the pattern or add an equivalent one, and check that no secret file is staged or already tracked.",
         );
     }
-    const workflowFindings = workflowReview(file, { checkActionPins: config.rules["unpinned-action"] !== "off" });
+    const workflowFindings = workflowReview(reviewed, { checkActionPins: config.rules["unpinned-action"] !== "off" });
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);
@@ -1318,6 +1607,12 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       for (const { severity, line, title, reason, action } of cloudExposure(file))
         emit("cloud-exposure", severity, file, line, title, reason, action);
     }
+    const unpinned = unpinnedDependency(file);
+    if (unpinned)
+      emit("unpinned-dependency", "medium", file, unpinned.line,
+        `A ${unpinned.ecosystem} dependency uses a floating version`,
+        `An added ${unpinned.ecosystem} dependency declaration or install command does not select a fixed version.`,
+        "Pin the dependency to an exact version, or use and commit the ecosystem's lockfile so CI installs a reviewed version.");
     for (const line of additions) {
       const text = line.text;
       const addOnce = (rule, severity, title, reason, action) => {
@@ -1377,9 +1672,28 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Name the rule being silenced and why on the same line, or fix the underlying problem.",
         );
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
+      const graphqlDebugSetting =
+        graphqlLiteralProperty(text, file.path) ||
+        (/(?:^|\/)\.env(?:[._-][^/]*)?$/i.test(file.path) &&
+          /^\s*(?:export\s+)?(?:graphql_)?(?:enable_)?(?:introspection|playground|graphiql)\s*=\s*["']?true["']?(?:\s*(?:#.*)?)?$/i.test(text));
+      if (nonTestSource && !debugOnlyPath.test(file.path) &&
+          !/(?:^|\/)(?:dev|development|local|examples?)(?:\/|$)/i.test(file.path) &&
+          !localConfigName.test(file.path.split("/").at(-1)) &&
+          graphqlDebugSetting) {
+        const productionGraphqlConfig = productionConfig ||
+          /(?:^|[._/-])(?:prod|production|release)(?:[._/-]|$)/i.test(file.path);
+        addOnce(
+          "graphql-debug",
+          productionGraphqlConfig ? "medium" : "low",
+          "GraphQL introspection or browser IDE is enabled",
+          "An added line explicitly enables schema introspection, GraphQL Playground or GraphiQL outside a test or development-only file.",
+          "Disable introspection and browser IDEs in production unless required; if they must remain enabled, protect the endpoint with authentication and network restrictions.",
+        );
+      }
       if (productionConfig && !devLines.has(line.new) &&
           !/^\s*(?:HEALTHCHECK\b|test\s*:)/i.test(text) &&
-          (localUrl.test(text) || localServiceHost.test(text)))
+          (localUrl.test(text) || localServiceHost.test(text) ||
+            (nginxConfigPath(file.path) && localUpstream.test(text))))
         addOnce(
           "localhost-config",
           "medium",
@@ -1479,6 +1793,22 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added pattern repeats a group that can match the same text in many ways, such as (a+)+, so a short input that does not match can block the process; context determines whether untrusted text reaches it.",
           "Rewrite the pattern so that each repeat starts or ends with a character the inner repeat cannot match, or limit the length of the input first.",
         );
+      if (nonTestSource && ((jsDynamicCode && weakCryptoJs(text)) || (pythonPath(file.path) && weakCryptoPython(text))))
+        addOnce(
+          "weak-crypto",
+          "medium",
+          "A weak hash or random source was added",
+          "An added line uses MD5 or SHA-1, or Math.random() beside a token, password, session or secret name; context determines whether it is unsafe.",
+          "Use SHA-256 for hashes, crypto.randomBytes() or crypto.randomUUID() for random values, and a password hash such as scrypt for passwords.",
+        );
+      if (nonTestSource && requestsRequestUrl(text, file.path))
+        addOnce(
+          "ssrf",
+          "medium",
+          "An outbound request URL comes from request data",
+          "An added line passes request input to an HTTP client, so a caller may make the server reach internal hosts (SSRF); a check on another line may already prevent it.",
+          "Parse the URL and compare its scheme and host with an allowlist before the request, including after redirects.",
+        );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(
           "sql-injection",
@@ -1504,6 +1834,39 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Remove it, or keep it only if the output or breakpoint is intentional.",
         );
     }
+    const deploymentGraphqlSetting = graphqlDeploymentSetting(file);
+    if (deploymentGraphqlSetting && nonTestSource && !debugOnlyPath.test(file.path) &&
+        !/(?:^|\/)(?:dev|development|local|examples?)(?:\/|$)/i.test(file.path) &&
+        !localConfigName.test(file.path.split("/").at(-1)) && !seen.has("graphql-debug")) {
+      const productionGraphqlConfig = productionConfig || kubernetesManifest(file) ||
+        /(?:^|[._/-])(?:prod|production|release)(?:[._/-]|$)/i.test(file.path);
+      emit(
+        "graphql-debug",
+        productionGraphqlConfig ? "medium" : "low",
+        file,
+        deploymentGraphqlSetting.line,
+        "GraphQL introspection or browser IDE is enabled",
+        "An added line explicitly enables schema introspection, GraphQL Playground or GraphiQL outside a test or development-only file.",
+        "Disable introspection and browser IDEs in production unless required; if they must remain enabled, protect the endpoint with authentication and network restrictions.",
+      );
+    }
+    const pythonGraphqlView = graphqlPythonViewSetting(file);
+    if (pythonGraphqlView && nonTestSource && !debugOnlyPath.test(file.path) &&
+        !/(?:^|\/)(?:dev|development|local|examples?)(?:\/|$)/i.test(file.path) &&
+        !localConfigName.test(file.path.split("/").at(-1)) && !seen.has("graphql-debug")) {
+      seen.add("graphql-debug");
+      const productionGraphqlConfig = productionConfig ||
+        /(?:^|[._/-])(?:prod|production|release)(?:[._/-]|$)/i.test(file.path);
+      emit(
+        "graphql-debug",
+        productionGraphqlConfig ? "medium" : "low",
+        file,
+        pythonGraphqlView.line,
+        "GraphQL introspection or browser IDE is enabled",
+        "An added line explicitly enables schema introspection, GraphQL Playground or GraphiQL outside a test or development-only file.",
+        "Disable introspection and browser IDEs in production unless required; if they must remain enabled, protect the endpoint with authentication and network restrictions.",
+      );
+    }
     if (isTest(file.path) && file.status !== "deleted" && !seen.has("test-scope")) {
       const assertionCall = /^\s*(?:assert\b)|\b(?:expect|assert(?:\.\w+)?|self\.assert\w*|pytest\.raises|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)|require\.\w+)\s*\(/;
       const isAssertionLine = (line) => !/^\s*(?:\/\/|#|\*)/.test(line.text) && assertionCall.test(line.text);
@@ -1527,7 +1890,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         return false;
       };
       let emitted = false;
-      for (const entry of file.lines) {
+      for (const entry of reviewed.lines) {
         if (entry.kind === "hunk") {
           if (flushHunk()) {
             emitted = true;

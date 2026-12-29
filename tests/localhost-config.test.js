@@ -33,6 +33,22 @@ test("added local endpoints in production and deployment configs are flagged", (
     ["Dockerfile.prod", "ENV API_HOST=127.0.0.1\\n", 1],
     ["netlify.toml", "[build.environment]\n  proxy = \"http://localhost:3000\"\n", 2],
     ["vercel.json", "{\n  \"destination\": \"http://127.0.0.1:3000\"\n}\n", 2],
+    [".env.prod", "API_URL=http://localhost:8080\n", 1],
+    ["deploy/.env.production", "DATABASE_HOST=127.0.0.1\n", 1],
+    [".env.prod.example", "REDIS_URL=redis://0.0.0.0:6379\n", 1],
+    [
+      "nginx.conf",
+      "server {\n  location / {\n    proxy_pass http://127.0.0.1:3000;\n  }\n}\n",
+      3,
+    ],
+    [
+      "deploy/nginx.prod.conf",
+      "upstream api {\n  server localhost:3000;\n}\n",
+      2,
+    ],
+    [".gitlab-ci.yml", "deploy:\n  script: curl http://localhost:8080/health\n", 2],
+    [".circleci/config.yml", "jobs:\n  deploy:\n    steps:\n      - run: curl http://127.0.0.1:8080\n", 4],
+    ["azure-pipelines.yml", "steps:\n  - script: curl http://0.0.0.0:8080/health\n", 2],
   ];
   for (const [path, text, line] of cases) {
     const findings = rule(analyzeDiff(added(path, text)), "localhost-config");
@@ -83,6 +99,16 @@ test("tests, docs, examples, comments and non-config paths are ignored", () => {
     ["docker-compose.yml", "    test: [\"CMD\", \"curl\", \"http://localhost/health\"]"],
     ["Dockerfile", "# ENV API_URL=http://localhost:3000"],
     ["Dockerfile", "FROM node:22\nENV API_URL=https://localhost.example.com\nENV HOST=10.0.0.0\nENV HOST=127.0.0.10"],
+    [".env", "API_URL=http://localhost:8080"],
+    [".env.dev", "API_URL=http://localhost:8080"],
+    [".env.prod.local", "API_URL=http://localhost:8080"],
+    ["docker-compose.dev.yml", "services:\n  api:\n    url: http://localhost:3000"],
+    ["docker-compose.override.yml", "services:\n  api:\n    url: http://127.0.0.1:3000"],
+    ["nginx.dev.conf", "location / {\n  proxy_pass http://localhost:3000;\n}"],
+    ["nginx.conf", "server {\n  listen 127.0.0.1:8080;\n  server_name example.com;\n}"],
+    ["nginx.conf", "# proxy_pass http://localhost:3000;"],
+    ["tests/nginx.conf", "location / {\n  proxy_pass http://localhost:3000;\n}"],
+    ["README", "Point the proxy at http://localhost:8080."],
   ];
   for (const [path, text] of ignored) {
     const findings = rule(analyzeDiff(added(path, text)), "localhost-config");
