@@ -14,6 +14,7 @@
 - Added `--format junit` and a `toJUnit` export, so that CI servers can show findings as failed tests (#146).
 - Added a configurable `path-traversal` review prompt for added JavaScript, TypeScript and Python lines that pass request parameters to a file operation (#134).
 - Added a configurable `regex-backtracking` review prompt for added JavaScript and TypeScript regular expressions with nested quantifiers, such as `(a+)+`, that can take exponential time (#135).
+- Read complete paths of renamed and edited files from patches made with Git's `diff.noprefix` setting or custom prefixes. A rename from `a/app.js` to `b/app.js` was shown as `app.js` on both sides.
 
 ## 2.5.0
 

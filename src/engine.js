@@ -113,6 +113,11 @@ export function parseDiff(input) {
         prefix = defaultPrefix;
         start();
       }
+      // The rename or copy headers already gave both paths, and Git never adds a prefix there.
+      if (current.previousPath) {
+        index++;
+        continue;
+      }
       const oldPath = pathName(line.slice(4), prefix),
         newPath = pathName(lines[++index].slice(4), prefix);
       current.path = newPath || oldPath || current.path;
