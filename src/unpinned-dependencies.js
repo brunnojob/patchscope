@@ -1,5 +1,5 @@
 const floatingTags = new Set([
-  "*", "x", "latest", "next", "canary", "nightly", "dev", "main", "master", "stable",
+  "*", "x", "latest", "next", "canary", "nightly", "dev", "main", "master", "stable", "upgrade",
 ]);
 
 function floatingTag(spec) {
@@ -9,6 +9,11 @@ function floatingTag(spec) {
 
 function floatingNpmSpec(spec) {
   const value = spec.trim();
+  if (value.startsWith("npm:")) {
+    const target = value.slice(4);
+    const at = target.lastIndexOf("@");
+    return at <= 0 || floatingNpmSpec(target.slice(at + 1));
+  }
   // Exact registry releases include prerelease and build labels. Local, Git and
   // protocol-based references need different evidence than a registry range.
   if (/^[v=]?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(value) ||
@@ -101,8 +106,9 @@ export function unpinnedDependency(file) {
   const requirements = /(?:^|\/)requirements[^/]*\.txt$/i.test(file.path);
   const workflow = /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(file.path);
   if (!manifest && !requirements && !workflow) return null;
-  let dependencies = false, runIndent = null;
+  let dependencies = false, runIndent = null, runFolded = false;
   let pendingCommand = "", pendingAddedLine = null;
+  let foldedCommand = "", foldedAddedLine = null;
   for (const line of file.lines) {
     if (line.kind === "hunk") continue;
     if (line.kind === "remove") continue;
@@ -120,10 +126,32 @@ export function unpinnedDependency(file) {
       if (added && requirementIsFloating(text)) return { line: line.new, ecosystem: "pip" };
     } else {
       const indent = text.search(/\S/);
-      if (indent < 0) continue;
+      if (indent < 0) {
+        if (runFolded && foldedCommand) {
+          const ecosystem = workflowInstallIsFloating(foldedCommand);
+          if (ecosystem && foldedAddedLine !== null)
+            return { line: foldedAddedLine, ecosystem };
+          foldedCommand = "";
+          foldedAddedLine = null;
+        }
+        continue;
+      }
+      if (runFolded && runIndent !== null && indent > runIndent) {
+        foldedCommand = foldedCommand ? `${foldedCommand} ${text.trim()}` : text.trim();
+        if (added && foldedAddedLine === null) foldedAddedLine = line.new;
+        continue;
+      }
+      if (runFolded && foldedCommand) {
+        const ecosystem = workflowInstallIsFloating(foldedCommand);
+        if (ecosystem && foldedAddedLine !== null)
+          return { line: foldedAddedLine, ecosystem };
+        foldedCommand = "";
+        foldedAddedLine = null;
+      }
       let command = text;
       if (runIndent === null || indent <= runIndent) {
         runIndent = null;
+        runFolded = false;
         const run = /^\s*(-\s+)?run:\s*(.*)$/.exec(text);
         if (!run) {
           pendingCommand = "";
@@ -133,6 +161,7 @@ export function unpinnedDependency(file) {
         command = run[2];
         if (/^[|>][+-]?\s*(?:#.*)?$/.test(command)) {
           runIndent = indent + (run[1]?.length ?? 0);
+          runFolded = command.startsWith(">");
           pendingCommand = "";
           pendingAddedLine = null;
           continue;
@@ -152,6 +181,11 @@ export function unpinnedDependency(file) {
       pendingCommand = "";
       pendingAddedLine = null;
     }
+  }
+  if (runFolded && foldedCommand) {
+    const ecosystem = workflowInstallIsFloating(foldedCommand);
+    if (ecosystem && foldedAddedLine !== null)
+      return { line: foldedAddedLine, ecosystem };
   }
   return null;
 }

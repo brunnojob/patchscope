@@ -26,6 +26,8 @@ test("package.json floating tags are flagged but exact versions and workspace re
 
 test("inline package.json dependency objects are checked without flagging exact pins", () => {
   assert.equal(findings("package.json", '{"dependencies":{"foo":"^1.2.3"}}').length, 1);
+  assert.equal(findings("package.json", '{"dependencies":{"alias":"npm:real@^1.2.3"}}').length, 1);
+  assert.equal(findings("package.json", '{"dependencies":{"alias":"npm:real@1.2.3"}}').length, 0);
   assert.equal(findings("package.json", '{"devDependencies":{"@scope/tool":"latest","stable":"1.2.3"}}').length, 1);
   assert.equal(findings("package.json", '{"dependencies":{"foo":"1.2.3","bar":"v2.0.0"}}').length, 0);
 });
@@ -70,7 +72,7 @@ test("workflow install commands flag floating npm, pip and Go versions", () => {
 });
 
 test("Go major and minor version queries are floating but full versions are fixed", () => {
-  for (const query of ["v1", "v1.2"]) {
+  for (const query of ["v1", "v1.2", "upgrade"]) {
     assert.equal(findings(".github/workflows/ci.yml", `  - run: go install example.com/tool@${query}`).length, 1, query);
   }
   assert.equal(findings(".github/workflows/ci.yml", "  - run: go install example.com/tool@v1.2.3").length, 0);
@@ -80,6 +82,35 @@ test("install option values are not mistaken for package names", () => {
   assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install --workspace app").length, 0);
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --target vendor pkg==1.2.3").length, 0);
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --target vendor requests").length, 1);
+});
+
+test("folded workflow run blocks join context and added YAML lines", () => {
+  const patch = [
+    "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml",
+    "--- a/.github/workflows/ci.yml",
+    "+++ b/.github/workflows/ci.yml",
+    "@@ -1,5 +1,6 @@",
+    " jobs:",
+    "   build:",
+    "     steps:",
+    "      - run: >-",
+    "          pip install",
+    "+          requests>=2.0",
+  ].join("\n");
+  const report = analyzeDiff(patch).findings.filter((item) => item.rule === "unpinned-dependency");
+  assert.equal(report.length, 1);
+  assert.equal(report[0].line, 6);
+  assert.equal(report[0].title.includes("pip"), true);
+
+  const pinned = findings(".github/workflows/ci.yml", [
+    "jobs:",
+    "  build:",
+    "    steps:",
+    "      - run: >-",
+    "          pip install",
+    "          requests==2.32.3",
+  ].join("\n"));
+  assert.equal(pinned.length, 0);
 });
 
 test("workflow install commands can continue across shell lines and diff hunks", () => {
@@ -179,10 +210,10 @@ test("pip wildcard pins can float while exact pins with hashes stay fixed", () =
 });
 
 test("npm distinguishes registry ranges from exact versions and local references", () => {
-  for (const spec of ["^1.2.3", "~1.2.3", "1", "1.2", "1.2.3 || 2.0.0", "beta"]) {
+  for (const spec of ["^1.2.3", "~1.2.3", "1", "1.2", "1.2.3 || 2.0.0", "beta", "npm:real@^1.2.3", "npm:@scope/real@~2.0.0"]) {
     assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install 'widget@" + spec + "'").length, 1, spec);
   }
-  for (const spec of ["1.2.3", "v1.2.3", "1.2.3-rc.1+build", "workspace:*", "file:../widget"]) {
+  for (const spec of ["1.2.3", "v1.2.3", "1.2.3-rc.1+build", "workspace:*", "file:../widget", "npm:real@1.2.3", "npm:@scope/real@v2.0.0"]) {
     assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install widget@" + spec).length, 0, spec);
   }
 });
