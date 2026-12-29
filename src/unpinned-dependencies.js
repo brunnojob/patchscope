@@ -53,7 +53,9 @@ function commandPackages(args, kind) {
   const valueOptions = new Set([
     "-r", "--requirement", "-c", "--constraint", "-f", "--find-links",
     "--index-url", "--extra-index-url", "--trusted-host",
-    "-t", "--target", "-w", "--workspace",
+    "--install-strategy", "--tag", "--registry", "--omit", "--include",
+    "--save-prefix", "--prefix", "--cache", "--userconfig", "--globalconfig",
+    "--script-shell", "--lockfile-version", "-t", "--target", "-w", "--workspace",
   ]);
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -78,7 +80,9 @@ function commandPackages(args, kind) {
     const at = pkg.lastIndexOf("@");
     if (at <= 0) return false;
     const query = pkg.slice(at + 1);
-    return floatingTag(query) || /^v?\d+(?:\.\d+)?$/i.test(query);
+    const exactVersion = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/i.test(query);
+    const commitHash = /^[0-9a-f]{7,40}$/i.test(query);
+    return !exactVersion && !commitHash;
   });
 }
 

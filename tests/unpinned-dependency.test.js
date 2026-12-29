@@ -72,14 +72,24 @@ test("workflow install commands flag floating npm, pip and Go versions", () => {
 });
 
 test("Go major and minor version queries are floating but full versions are fixed", () => {
-  for (const query of ["v1", "v1.2", "upgrade"]) {
+  for (const query of ["v1", "v1.2", "upgrade", "develop", "release-branch"]) {
     assert.equal(findings(".github/workflows/ci.yml", `  - run: go install example.com/tool@${query}`).length, 1, query);
   }
   assert.equal(findings(".github/workflows/ci.yml", "  - run: go install example.com/tool@v1.2.3").length, 0);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: go install example.com/tool@abcdef1234567890").length, 0);
 });
 
 test("install option values are not mistaken for package names", () => {
   assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install --workspace app").length, 0);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install --workspaces foo").length, 1);
+  for (const command of [
+    "npm install foo@1.2.3 --install-strategy nested",
+    "npm install --install-strategy nested foo@1.2.3",
+    "npm install foo@1.2.3 --tag latest",
+    "npm install foo@1.2.3 --registry https://registry.npmjs.org",
+  ]) {
+    assert.equal(findings(".github/workflows/ci.yml", `  - run: ${command}`).length, 0, command);
+  }
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --target vendor pkg==1.2.3").length, 0);
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --target vendor requests").length, 1);
 });
