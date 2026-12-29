@@ -7,8 +7,11 @@ function floatingTag(spec) {
   return floatingTags.has(value) || /^\d+(?:\.\d+)?\.(?:x|\*)$/.test(value);
 }
 
+const npmGitSpec = /^(?:(?:github|gitlab|bitbucket|gist|git(?:\+[a-z]+)?):|[\w.-]+\/[\w.-]+(?:#|$))/i;
+
 function floatingNpmSpec(spec) {
   const value = spec.trim();
+  if (npmGitSpec.test(value)) return !/#[0-9a-f]{7,40}$/i.test(value);
   if (value.startsWith("npm:")) {
     const target = value.slice(4);
     const at = target.lastIndexOf("@");
@@ -50,6 +53,8 @@ function requirementIsFloating(text) {
   const editable = /^(?:-e|--editable(?:=|\s+))\s*(.+)$/i.exec(line);
   if (editable) return vcsRequirementIsFloating(editable[1].trim()) === true;
   if (line.startsWith("-")) return false;
+  const bareVcs = vcsRequirementIsFloating(line);
+  if (bareVcs !== null) return bareVcs;
   const directArchive = /^(?:https?|file):\/\//i.test(line);
   const hasSha256 = /(?:^|\s)--hash(?:=|\s)sha256:[a-f0-9]{64}(?:\s|$)/i.test(line) ||
     /#sha256=[a-f0-9]{64}(?:&|$)/i.test(line);
@@ -90,6 +95,7 @@ function commandPackages(args, kind) {
   if (kind === "pip") return packages.some(requirementIsFloating);
   if (kind === "npm") {
     return packages.some((pkg) => {
+      if (npmGitSpec.test(pkg)) return floatingNpmSpec(pkg);
       if (!/^(?:@[\w.-]+\/)?[\w.-]+(?:@.*)?$/.test(pkg)) return false;
       const at = pkg.indexOf("@", 1);
       if (at < 0) return true;
