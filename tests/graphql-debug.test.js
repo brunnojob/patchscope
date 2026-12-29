@@ -59,6 +59,15 @@ test("Compose environment entries detect enabled GraphQL flags", () => {
   assert.equal(findings(added("compose.production.yml", "environment:\n      - GRAPHIQL=false")).length, 0);
 });
 
+test("Compose environment maps detect quoted GraphQL flags", () => {
+  for (const text of ['  GRAPHIQL: "true"', "  GRAPHQL_ENABLE_INTROSPECTION: 'true'"]) {
+    const report = findings(added("compose.production.yml", `environment:\n${text}`));
+    assert.equal(report.length, 1, text);
+    assert.equal(report[0].severity, "medium", text);
+  }
+  assert.equal(findings(added("compose.production.yml", 'environment:\n  GRAPHIQL: "false"')).length, 0);
+});
+
 test("Kubernetes name/value environment pairs are detected when either line changes", () => {
   const fromExistingName = [
     "diff --git a/deployment.yaml b/deployment.yaml",

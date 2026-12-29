@@ -388,6 +388,11 @@ function graphqlDeploymentSetting(file) {
         (envName.added || entry.kind === "add")) {
       return { line: entry.kind === "add" ? entry.new : envName.line };
     }
+    // Compose also supports environment maps (KEY: value), not only the
+    // list and Kubernetes name/value forms. YAML permits quoted scalars.
+    const mapping = /^\s*([A-Z0-9_]+)\s*:\s*["']?true["']?\s*(?:#.*)?$/i.exec(text);
+    if (entry.kind === "add" && mapping && graphqlFlagName.test(mapping[1]))
+      return { line: entry.new };
     const compose = /^\s*-\s*([A-Z0-9_]+)\s*=\s*["']?true["']?\s*(?:#.*)?$/i.exec(text);
     if (entry.kind === "add" && compose && graphqlFlagName.test(compose[1]))
       return { line: entry.new };
