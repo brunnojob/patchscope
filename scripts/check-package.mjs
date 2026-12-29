@@ -8,7 +8,12 @@ const scratch = await mkdtemp(join(tmpdir(), "patchscope-package-"));
 const options = {
   encoding: "utf8",
   timeout: 30_000,
-  env: { ...process.env, npm_config_cache: join(scratch, "npm-cache"), npm_config_update_notifier: "false" },
+  env: {
+    ...process.env,
+    npm_config_cache: join(scratch, "npm-cache"),
+    npm_config_update_notifier: "false",
+    npm_config_loglevel: "silent",
+  },
 };
 function run(command, args, cwd = scratch) {
   const result = spawnSync(command, args, { ...options, cwd });
@@ -22,7 +27,10 @@ try {
   const npm = process.env.npm_execpath;
   assert.ok(npm, "Run this script with npm run test:package.");
   const npx = join(dirname(npm), "npx-cli.js");
-  const [packed] = JSON.parse(run(process.execPath, [npm, "pack", "--json", "--pack-destination", scratch], process.cwd()));
+  const packResult = JSON.parse(run(process.execPath, [npm, "pack", "--json", "--pack-destination", scratch], process.cwd()));
+  // npm 10 returns an array; npm 12 returns an object keyed by package name.
+  const packed = Array.isArray(packResult) ? packResult[0] : Object.values(packResult)[0];
+  assert.ok(packed && Array.isArray(packed.files), "npm pack --json returned an unsupported result.");
   const tarball = join(scratch, packed.filename);
   const files = packed.files.map(({ path }) => path);
   assert.ok(files.includes("bin/patchscope.js"));

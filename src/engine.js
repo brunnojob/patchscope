@@ -372,6 +372,206 @@ const productionConfigPath = (path) =>
     /(?:^|\/)\.circleci\/config\.ya?ml$/i.test(path) ||
     /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
 
+const graphqlFlagName = /^(?:GRAPHQL_)?(?:ENABLE_)?(?:INTROSPECTION|PLAYGROUND|GRAPHIQL)$/i;
+const graphqlProperty = /(?:^|[,{])\s*(?:(?:enable_?)?introspection|playground|graphiql)\s*:\s*true(?=\s*(?:[,}]|$))/i;
+function graphqlLiteralProperty(text, path) {
+  if (!/(?:introspection|playground|graphiql)["']?\s*:/i.test(text)) return false;
+  const yaml = /\.ya?ml$/i.test(path);
+  const python = /\.py$/i.test(path);
+  const tokens = yaml || python ? pythonPathTokens : jsPathTokens;
+  const code = text.replace(tokens, (token, offset) => {
+    if (token.startsWith("//") || token.startsWith("/*") || ((yaml || python) && token.startsWith("#"))) return " ";
+    if (/^(["'])(?:(?:enable_?)?introspection|playground|graphiql)\1$/i.test(token) &&
+        /^\s*:/.test(text.slice(offset + token.length))) return token.slice(1, -1);
+    return "_";
+  });
+  return graphqlProperty.test(code);
+}
+function graphqlDeploymentSetting(file) {
+  const yaml = /\.ya?ml$/i.test(file.path);
+  const dockerfile = /^Dockerfile[^/]*$/i.test(file.path.split("/").at(-1));
+  if (!yaml && !dockerfile) return null;
+  let envIndent = null;
+  let envItem = null;
+  let inConfigMap = false;
+  let configMapDataIndent = null;
+  const enabled = (name, value) =>
+    graphqlFlagName.test(name || "") &&
+    /^true$/i.test(String(value ?? "").replace(/^(['"])(.*)\1$/, "$2").trim());
+  const finishItem = () => envItem && enabled(envItem.name, envItem.value) &&
+    (envItem.nameAdded || envItem.valueAdded)
+    ? { line: envItem.nameAdded ? envItem.nameLine : envItem.valueLine }
+    : null;
+  if (dockerfile) {
+    for (const entry of file.lines) {
+      if (entry.kind !== "add") continue;
+      const instruction = /^\s*ENV\s+(.+?)\s*$/i.exec(entry.text);
+      if (!instruction) continue;
+      const value = instruction[1].replace(/\s+#.*$/, "");
+      const assignments = /(?:^|\s)([A-Z0-9_]+)=(?:"([^"]*)"|'([^']*)'|([^\s]+))/g;
+      for (const match of value.matchAll(assignments)) {
+        if (enabled(match[1], match[2] ?? match[3] ?? match[4]))
+          return { line: entry.new };
+      }
+      const legacy = /^([A-Z0-9_]+)\s+(?:"([^"]*)"|'([^']*)'|(\S+))$/.exec(value);
+      if (legacy && enabled(legacy[1], legacy[2] ?? legacy[3] ?? legacy[4]))
+        return { line: entry.new };
+    }
+    return null;
+  }
+  for (const entry of file.lines) {
+    if (entry.kind === "hunk") {
+      // Git may put the unchanged env: opener in the hunk heading when its
+      // three context lines no longer include the opener itself.
+      const heading = entry.text.slice(entry.text.lastIndexOf("@@") + 2).trim();
+      if (/^(?:env|environment):\s*$/i.test(heading)) envIndent = 0;
+      continue;
+    }
+    if (entry.kind === "remove") continue;
+    const { text } = entry;
+    const indent = text.search(/\S/);
+    if (indent < 0) continue;
+
+    if (/^\s*---\s*(?:#.*)?$/.test(text)) {
+      inConfigMap = false;
+      configMapDataIndent = null;
+    }
+    const kind = /^\s*kind:\s*["']?([A-Za-z]+)["']?\s*(?:#.*)?$/i.exec(text);
+    if (kind) {
+      inConfigMap = kind[1].toLowerCase() === "configmap";
+      configMapDataIndent = null;
+    }
+    if (inConfigMap && /^\s*data:\s*(?:#.*)?$/i.test(text)) {
+      configMapDataIndent = indent;
+      continue;
+    }
+    if (configMapDataIndent !== null && indent <= configMapDataIndent) {
+      configMapDataIndent = null;
+    }
+    if (inConfigMap && configMapDataIndent !== null) {
+      const dataEntry = /^\s*(["']?)([A-Z0-9_]+)\1\s*:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
+      if (entry.kind === "add" && dataEntry && enabled(dataEntry[2], dataEntry[3]))
+        return { line: entry.new };
+    }
+
+    const inline = /^\s*(?:env|environment)\s*:\s*([\[{])(.*)([\]}])\s*(?:#.*)?$/i.exec(text);
+    if (entry.kind === "add" && inline) {
+      if (inline[1] === "{") {
+        const settings = /(?:^|,)\s*["']?([A-Z0-9_]+)["']?\s*:\s*(["'][^"']*["']|[^,}]+)\s*(?=,|$)/ig;
+        for (const match of inline[2].matchAll(settings)) {
+          if (enabled(match[1], match[2])) return { line: entry.new };
+        }
+      } else {
+        for (const item of inline[2].split(",")) {
+          const scalar = item.trim().replace(/^(['"])(.*)\1$/, "$2");
+          const match = /^([A-Z0-9_]+)\s*=\s*(.+)$/.exec(scalar);
+          if (match && enabled(match[1], match[2])) return { line: entry.new };
+        }
+      }
+    }
+
+    if (/^\s*(?:env|environment):\s*(?:#.*)?$/i.test(text)) {
+      const prior = finishItem();
+      if (prior) return prior;
+      envIndent = indent;
+      envItem = null;
+      continue;
+    }
+    if (envIndent === null) continue;
+    if (indent <= envIndent) {
+      const prior = finishItem();
+      if (prior) return prior;
+      envIndent = null;
+      envItem = null;
+      continue;
+    }
+
+    const list = /^\s*-\s*(.*)$/.exec(text);
+    if (list) {
+      const prior = finishItem();
+      if (prior) return prior;
+      envItem = null;
+      const scalar = list[1].trim().replace(/^(['"])(.*)\1$/, "$2");
+      const compose = /^([A-Z0-9_]+)\s*=\s*(.+)$/.exec(scalar);
+      if (entry.kind === "add" && compose && enabled(compose[1], compose[2]))
+        return { line: entry.new };
+      const name = /^name:\s*["']?([A-Z0-9_]+)["']?\s*(?:#.*)?$/i.exec(scalar);
+      const value = /^value:\s*(.+?)\s*(?:#.*)?$/i.exec(scalar);
+      if (name || value) envItem = {
+        indent, name: name?.[1], value: value?.[1],
+        nameAdded: !!name && entry.kind === "add",
+        valueAdded: !!value && entry.kind === "add",
+        nameLine: name && entry.kind === "add" ? entry.new : null,
+        valueLine: value && entry.kind === "add" ? entry.new : null,
+      };
+      continue;
+    }
+
+    if (envItem && indent <= envItem.indent) {
+      const prior = finishItem();
+      if (prior) return prior;
+      envItem = null;
+    }
+    const itemName = /^\s*name:\s*["']?([A-Z0-9_]+)["']?\s*(?:#.*)?$/i.exec(text);
+    const itemValue = /^\s*value:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
+    if (envItem && itemName) {
+      envItem.name = itemName[1];
+      envItem.nameAdded = entry.kind === "add";
+      envItem.nameLine = entry.kind === "add" ? entry.new : null;
+    } else if (envItem && itemValue) {
+      envItem.value = itemValue[1];
+      envItem.valueAdded = entry.kind === "add";
+      envItem.valueLine = entry.kind === "add" ? entry.new : null;
+    }
+
+    const mapping = /^\s*(["']?)([A-Z0-9_]+)\1\s*:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
+    if (entry.kind === "add" && mapping && enabled(mapping[2], mapping[3]))
+      return { line: entry.new };
+  }
+  return finishItem();
+}
+function graphqlPythonViewSetting(file) {
+  if (!/\.py$/i.test(file.path)) return null;
+  let inCall = false;
+  let depth = 0;
+  let callWasAdded = false;
+  let callStartLine = null;
+  for (const entry of file.lines) {
+    if (entry.kind === "hunk") {
+      // Git may put the opening call in the hunk heading instead of the body.
+      inCall = /@@\s+[^#"'\n]*\bGraphQLView\s*\.\s*as_view\s*\(\s*$/.test(entry.text);
+      depth = inCall ? 1 : 0;
+      callWasAdded = false;
+      callStartLine = null;
+      continue;
+    }
+    if (entry.kind === "remove") continue;
+    const text = entry.text.replace(pythonPathTokens, (token) => token.startsWith("#") ? "" : "_");
+    if (!inCall) {
+      const start = /\bGraphQLView\s*\.\s*as_view\s*\(/i.exec(text);
+      if (!start) continue;
+      inCall = true;
+      callWasAdded = entry.kind === "add";
+      callStartLine = entry.new ?? null;
+      const call = text.slice(start.index + start[0].length - 1);
+      depth = (call.match(/\(/g) || []).length - (call.match(/\)/g) || []).length;
+    } else {
+      depth += (text.match(/\(/g) || []).length - (text.match(/\)/g) || []).length;
+    }
+    if (inCall && /\bgraphiql\s*=\s*True\b/i.test(text) &&
+        (entry.kind === "add" || callWasAdded)) {
+      return { line: entry.kind === "add" ? entry.new : callStartLine };
+    }
+    if (inCall && depth <= 0) {
+      inCall = false;
+      depth = 0;
+      callWasAdded = false;
+      callStartLine = null;
+    }
+  }
+  return null;
+}
+
 const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/;
 const curlArgumentOption = /^--(?:config|cookie(?:-jar)?|data(?:-ascii|-binary|-raw|-urlencode)?|form(?:-string)?|header|output|proxy|proxy-header|request|upload-file|url|user|user-agent|write-out)$/;
 const curlShortOption = /^-[#012346aBfgGiIjJlLMnNOpqRsSvVZ]*([A-Za-z])(.*)$/;
@@ -1420,6 +1620,24 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Name the rule being silenced and why on the same line, or fix the underlying problem.",
         );
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
+      const graphqlDebugSetting =
+        graphqlLiteralProperty(text, file.path) ||
+        (/(?:^|\/)\.env(?:[._-][^/]*)?$/i.test(file.path) &&
+          /^\s*(?:export\s+)?(?:graphql_)?(?:enable_)?(?:introspection|playground|graphiql)\s*=\s*["']?true["']?(?:\s*(?:#.*)?)?$/i.test(text));
+      if (nonTestSource && !debugOnlyPath.test(file.path) &&
+          !/(?:^|\/)(?:dev|development|local|examples?)(?:\/|$)/i.test(file.path) &&
+          !localConfigName.test(file.path.split("/").at(-1)) &&
+          graphqlDebugSetting) {
+        const productionGraphqlConfig = productionConfig ||
+          /(?:^|[._/-])(?:prod|production|release)(?:[._/-]|$)/i.test(file.path);
+        addOnce(
+          "graphql-debug",
+          productionGraphqlConfig ? "medium" : "low",
+          "GraphQL introspection or browser IDE is enabled",
+          "An added line explicitly enables schema introspection, GraphQL Playground or GraphiQL outside a test or development-only file.",
+          "Disable introspection and browser IDEs in production unless required; if they must remain enabled, protect the endpoint with authentication and network restrictions.",
+        );
+      }
       if (productionConfig && !devLines.has(line.new) &&
           !/^\s*(?:HEALTHCHECK\b|test\s*:)/i.test(text) &&
           (localUrl.test(text) || localServiceHost.test(text) ||
@@ -1555,6 +1773,39 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line contains a debugger statement or console.log call that may be a leftover.",
           "Remove it, or keep it only if the output or breakpoint is intentional.",
         );
+    }
+    const deploymentGraphqlSetting = graphqlDeploymentSetting(file);
+    if (deploymentGraphqlSetting && nonTestSource && !debugOnlyPath.test(file.path) &&
+        !/(?:^|\/)(?:dev|development|local|examples?)(?:\/|$)/i.test(file.path) &&
+        !localConfigName.test(file.path.split("/").at(-1)) && !seen.has("graphql-debug")) {
+      const productionGraphqlConfig = productionConfig || kubernetesManifest(file) ||
+        /(?:^|[._/-])(?:prod|production|release)(?:[._/-]|$)/i.test(file.path);
+      emit(
+        "graphql-debug",
+        productionGraphqlConfig ? "medium" : "low",
+        file,
+        deploymentGraphqlSetting.line,
+        "GraphQL introspection or browser IDE is enabled",
+        "An added line explicitly enables schema introspection, GraphQL Playground or GraphiQL outside a test or development-only file.",
+        "Disable introspection and browser IDEs in production unless required; if they must remain enabled, protect the endpoint with authentication and network restrictions.",
+      );
+    }
+    const pythonGraphqlView = graphqlPythonViewSetting(file);
+    if (pythonGraphqlView && nonTestSource && !debugOnlyPath.test(file.path) &&
+        !/(?:^|\/)(?:dev|development|local|examples?)(?:\/|$)/i.test(file.path) &&
+        !localConfigName.test(file.path.split("/").at(-1)) && !seen.has("graphql-debug")) {
+      seen.add("graphql-debug");
+      const productionGraphqlConfig = productionConfig ||
+        /(?:^|[._/-])(?:prod|production|release)(?:[._/-]|$)/i.test(file.path);
+      emit(
+        "graphql-debug",
+        productionGraphqlConfig ? "medium" : "low",
+        file,
+        pythonGraphqlView.line,
+        "GraphQL introspection or browser IDE is enabled",
+        "An added line explicitly enables schema introspection, GraphQL Playground or GraphiQL outside a test or development-only file.",
+        "Disable introspection and browser IDEs in production unless required; if they must remain enabled, protect the endpoint with authentication and network restrictions.",
+      );
     }
     if (isTest(file.path) && file.status !== "deleted" && !seen.has("test-scope")) {
       const assertionCall = /^\s*(?:assert\b)|\b(?:expect|assert(?:\.\w+)?|self\.assert\w*|pytest\.raises|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)|require\.\w+)\s*\(/;
