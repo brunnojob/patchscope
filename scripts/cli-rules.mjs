@@ -28,6 +28,7 @@ const catalog = {
   "unpinned-action": [["medium"], "Workflow action not pinned to a full commit SHA"],
   "dockerfile-root-user": [["medium"], "Added USER root in a Dockerfile"],
   "dockerfile-latest-tag": [["medium"], "Added FROM with a :latest tag"],
+  "unpinned-dependency": [["medium"], "Added npm, pip or Go dependency with a floating version"],
   "localhost-config": [["medium"], "Local endpoint in a production or deployment config"],
   "world-writable": [["medium"], "Added chmod that makes files world-writable"],
   "debug-leftover": [["low"], "Added debugger statement or console.log"],

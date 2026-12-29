@@ -2,6 +2,7 @@ import { isTest, isWorkflow, movedTestFiles, workflowReview } from "./review-con
 import { validateConfig, configureFindings, matchesPath } from "./config.js";
 import { branchPoints, breakingChanges, criticalPath, moduleFor, secretRule, severityRank } from "./change-risk.js";
 import { dependencyMismatches } from "./dependencies.js";
+import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
 import { addsSlowRegex } from "./regex-backtracking.js";
 import { markdownLiteral, markdownText } from "./markdown.js";
@@ -1606,6 +1607,12 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       for (const { severity, line, title, reason, action } of cloudExposure(file))
         emit("cloud-exposure", severity, file, line, title, reason, action);
     }
+    const unpinned = unpinnedDependency(file);
+    if (unpinned)
+      emit("unpinned-dependency", "medium", file, unpinned.line,
+        `A ${unpinned.ecosystem} dependency uses a floating version`,
+        `An added ${unpinned.ecosystem} dependency declaration or install command does not select a fixed version.`,
+        "Pin the dependency to an exact version, or use and commit the ecosystem's lockfile so CI installs a reviewed version.");
     for (const line of additions) {
       const text = line.text;
       const addOnce = (rule, severity, title, reason, action) => {

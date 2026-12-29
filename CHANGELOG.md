@@ -6,6 +6,7 @@
 - Read complete paths from patches made with Git's `diff.noprefix` setting. Binary and mode-only changes lost the part of the path before a space, and paths in a top-level `a/` or `b/` folder lost that folder.
 - `credential` now reports `redis://:password@host` and passwords in `rediss`, `mariadb`, `mssql`, `sqlserver` and `scheme+driver` database URLs. Variables, template expressions and placeholders in the password position are no longer reported (#141).
 - Added the configurable `graphql-debug` review prompt for enabled introspection, GraphQL Playground and GraphiQL settings in production and other non-development changes (#137), including snake-case `enable_introspection` properties and multiline Graphene-Django `GraphQLView.as_view` calls.
+- Added the configurable `unpinned-dependency` review prompt for floating npm and pip requirements, and unpinned pip, npm and Go install commands in GitHub Actions workflows (#142).
 - Added a search box and a rule ID dropdown to the Workbench review prompts. The search matches file names, keywords and rule IDs, works offline, and combines with the severity filter. **Reset filters** clears all three (#147).
 - Added `--range BASE..HEAD` (also `BASE...HEAD`) to review a multi-commit branch range, with a clear error for an invalid range (#145).
 

@@ -216,6 +216,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `ci-check-removed` | Medium | Recognized lint or typecheck commands removed from a workflow without visible replacement |
 | `unpinned-action` | Medium | Added or changed workflow step `uses` reference not pinned to a full 40-character commit SHA |
 | `dockerfile-root-user`, `dockerfile-latest-tag` | Medium | Added `USER root` or `FROM <image>:latest` in a `Dockerfile*` |
+| `unpinned-dependency` | Medium | Added npm, pip or Go dependency declaration or workflow install command that uses a floating version or no version |
 | `world-writable` | Medium | Added `chmod 777`, `chmod 0777`, `chmod a+rwx`, or `chmod ugo+rwx` in a `*.sh` or `*.bash` script, `Dockerfile*`, or workflow, including through `find -exec` or `xargs` |
 | `localhost-config` | Medium | Added `localhost`, `127.0.0.1`, or `0.0.0.0` URL, service host, or nginx upstream in production or deployment config such as `.env.prod*`, `docker-compose.prod*`, `nginx*.conf`, and CI deploy configs (test and development files, README docs, bind addresses, and Docker health checks are excluded) |
 | `kubernetes-privileged` | Medium or high | Added `privileged: true`, `hostNetwork: true`, or `hostPID: true` (high), or `allowPrivilegeEscalation: true` or `runAsUser: 0` (medium), in a Kubernetes manifest or Helm template. See the `kubernetes-privileged` note below. |
