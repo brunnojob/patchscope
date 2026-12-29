@@ -2,6 +2,7 @@ import { analyzeDiff, parseDiff, toMarkdown, limits } from "./engine.js";
 import { toSarif } from "./sarif.js";
 import { decodeReview, encodeReview, isReviewLink, shareLimit } from "./share.js";
 import { validateConfig, configLimit } from "./config.js";
+import { filterFindings, ruleIds } from "./findings-filter.js";
 import { examples, productionHotfixPolicy } from "./examples.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -68,9 +69,11 @@ function inspectFile(index, finding) {
 }
 function renderFindings() {
   if (!report) return;
-  const findings = report.findings.filter(
-    (f) => $("filter").value === "all" || f.severity === $("filter").value,
-  );
+  const findings = filterFindings(report.findings, {
+    query: $("search").value,
+    severity: $("filter").value,
+    rule: $("ruleFilter").value,
+  });
   $("findings").innerHTML = findings.length
     ? findings
         .map(
@@ -78,7 +81,16 @@ function renderFindings() {
             `<article class="finding"><div class="finding-top"><span class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} <span aria-hidden="true">›</span></button></div><code class="finding-rule">${esc(f.rule)}</code><h4>${esc(f.title)}</h4><p>${esc(f.reason)}</p><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label></article>`,
         )
         .join("")
-    : `<div class="empty-state"><strong>${report.findings.length ? "No signals in this filter." : "A focused patch. No heuristic flags."}</strong><p>${report.findings.length ? "Choose another severity to see more prompts." : "Review the change and run the relevant tests as usual."}</p></div>`;
+    : `<div class="empty-state"><strong>${report.findings.length ? "No signals match these filters." : "A focused patch. No heuristic flags."}</strong><p>${report.findings.length ? "Change the search or filters to see more prompts." : "Review the change and run the relevant tests as usual."}</p></div>`;
+}
+function ruleOptionsHtml(rules) {
+  return '<option value="all">All rules</option>' +
+    rules.map((rule) => `<option value="${esc(rule)}">${esc(rule)}</option>`).join("");
+}
+function resetFilters() {
+  $("search").value = "";
+  $("filter").value = "all";
+  $("ruleFilter").value = "all";
 }
 function showError(error) {
   report = null;
@@ -147,7 +159,8 @@ function showReport() {
         `<option value="${index}">${esc(file.path)} · +${file.additions} / −${file.deletions}</option>`,
     )
     .join("");
-  $("filter").value = "all";
+  resetFilters();
+  $("ruleFilter").innerHTML = ruleOptionsHtml(ruleIds(report.findings));
   renderFindings();
   inspectFile(0);
 }
@@ -176,7 +189,12 @@ document
   .forEach(
     (button) => (button.onclick = () => example(button.dataset.example)),
   );
-$("filter").onchange = renderFindings;
+$("filter").onchange = $("ruleFilter").onchange = $("search").oninput = renderFindings;
+$("clearFilters").onclick = () => {
+  resetFilters();
+  renderFindings();
+  $("search").focus();
+};
 $("filePicker").onchange = () => inspectFile(Number($("filePicker").value));
 $("findings").onclick = (event) => {
   const id = event.target.closest("[data-finding]")?.dataset.finding;
@@ -191,7 +209,8 @@ $("clear").onclick = () => {
   configRead++;
   $("patch").value = "";
   $("fileInput").value = $("configInput").value = "";
-  $("filter").value = "all";
+  resetFilters();
+  $("ruleFilter").innerHTML = ruleOptionsHtml([]);
   for (const id of ["error", "warnings", "stats", "resultTitle", "resultSubtitle"]) $(id).replaceChildren();
   report = null;
   patchFiles = [];
