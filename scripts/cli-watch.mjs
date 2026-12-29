@@ -1,5 +1,5 @@
 import { readdirSync, statSync, watch } from "node:fs";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 const debounceDelay = 200;
 
@@ -13,6 +13,7 @@ export function watchRepository(root, review) {
     let running = false;
     let changed = false;
     const watchers = new Map();
+    const watcherIdentities = new Map();
     let failed = false;
     let poller;
     function fail(error) {
@@ -22,6 +23,7 @@ export function watchRepository(root, review) {
       clearInterval(poller);
       for (const watcher of watchers.values()) watcher.close();
       watchers.clear();
+      watcherIdentities.clear();
       reject(error);
     }
     function snapshot(directory, files = new Map()) {
@@ -45,6 +47,7 @@ export function watchRepository(root, review) {
     function startPolling() {
       for (const watcher of watchers.values()) watcher.close();
       watchers.clear();
+      watcherIdentities.clear();
       let previous = snapshot(root);
       poller = setInterval(() => {
         const current = snapshot(root);
@@ -55,8 +58,38 @@ export function watchRepository(root, review) {
         }
       }, 300);
     }
+    function isWithin(directory, candidate) {
+      const path = relative(directory, candidate);
+      return path === "" || (path !== ".." && !path.startsWith(".." + sep) && !isAbsolute(path));
+    }
+    function closeWatchersUnder(directory) {
+      for (const [path, watcher] of watchers) {
+        if (!isWithin(directory, path)) continue;
+        watcher.close();
+        watchers.delete(path);
+        watcherIdentities.delete(path);
+      }
+    }
     function watchDirectory(directory) {
-      if (watchers.has(directory) || isGitPath(relative(root, directory))) return;
+      if (isGitPath(relative(root, directory))) return;
+      let info;
+      try {
+        info = statSync(directory, { bigint: true });
+        if (!info.isDirectory()) {
+          closeWatchersUnder(directory);
+          return;
+        }
+      } catch {
+        // A rename event can mean deletion. Drop watchers for the removed
+        // directory so a later directory created at the same path is watched.
+        closeWatchersUnder(directory);
+        return;
+      }
+      const identity = info.dev + ":" + info.ino;
+      if (watchers.has(directory)) {
+        if (watcherIdentities.get(directory) === identity) return;
+        closeWatchersUnder(directory);
+      }
       let watcher;
       try {
         watcher = watch(directory, (event, filename) => {
@@ -69,15 +102,16 @@ export function watchRepository(root, review) {
           // Linux does not support fs.watch({ recursive: true }). Watch each
           // directory instead and attach a watcher when a new directory appears.
           if (event === "rename" && changedPath !== null) {
+            watchDirectory(changedPath);
             try {
               const entries = readdirSync(changedPath, { withFileTypes: true });
-              watchDirectory(changedPath);
               for (const entry of entries) {
                 if (entry.isDirectory() && entry.name !== ".git")
                   watchDirectory(join(changedPath, entry.name));
               }
             } catch {
-              // A rename event also reports deletions; there is nothing to add.
+              // A rename event also reports deletions; stale watchers were
+              // removed by watchDirectory above.
             }
           }
           clearTimeout(timer);
@@ -87,6 +121,7 @@ export function watchRepository(root, review) {
         throw error;
       }
       watchers.set(directory, watcher);
+      watcherIdentities.set(directory, identity);
       watcher.on("error", (error) => {
         if (error.code === "ENOSPC" || error.code === "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM") startPolling();
         else fail(error);
@@ -95,6 +130,7 @@ export function watchRepository(root, review) {
       try {
         entries = readdirSync(directory, { withFileTypes: true });
       } catch {
+        closeWatchersUnder(directory);
         return;
       }
       for (const entry of entries) {

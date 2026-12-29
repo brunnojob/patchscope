@@ -309,14 +309,22 @@ test("watch rejects targets and formats that it cannot follow", async (t) => {
 test("watch reviews again after a change, ignores .git and survives an invalid policy", { timeout: 30_000 }, async (t) => {
   const { directory, git } = await fixture(t);
   const file = join(directory, "a.js");
+  const watchedDirectory = join(directory, "watched");
+  const watchedFile = join(watchedDirectory, "nested.js");
+  await mkdir(watchedDirectory);
   await writeFile(file, "const a = 1;\n");
+  await writeFile(watchedFile, "const nested = 1;\n");
   git("add", ".");
   const child = spawn(process.execPath, [cli, "--watch"], { cwd: directory, windowsHide: true });
   const closed = once(child, "close");
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (text) => { output += text; });
   const until = async (pattern) => {
-    while (!pattern.test(output)) await delay(20, undefined, { signal: t.signal });
+    const started = Date.now();
+    while (!pattern.test(output)) {
+      if (Date.now() - started > 8_000) throw new Error(`Timed out waiting for ${pattern}; output: ${output}`);
+      await delay(20, undefined, { signal: t.signal });
+    }
     const seen = output;
     output = "";
     return seen;
@@ -327,6 +335,12 @@ test("watch reviews again after a change, ignores .git and survives an invalid p
     await writeFile(file, "const a = 1;\nconst b = 2;\n");
     await until(/1 files {2}\+1 \/ -0/);
 
+    await rm(watchedDirectory, { recursive: true });
+    await mkdir(watchedDirectory);
+    await delay(400);
+    await writeFile(watchedFile, "const nested = 2;\n");
+    await until(/nested\.js\s+\+1 \/ -1/);
+
     await writeFile(join(directory, ".git", "churn"), "x");
     await writeFile(join(directory, "untracked.txt"), "x");
     await delay(1000);
@@ -335,7 +349,7 @@ test("watch reviews again after a change, ignores .git and survives an invalid p
     await writeFile(join(directory, ".patchscoperc.json"), "{");
     await until(/PatchScope: /);
     await rm(join(directory, ".patchscoperc.json"));
-    await until(/1 files {2}\+1 \/ -0/);
+    await until(/PatchScope \[LOW\]/);
 
     // Windows cannot deliver SIGINT to another process: kill() ends it at once.
     if (process.platform === "win32") return;

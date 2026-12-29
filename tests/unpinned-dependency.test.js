@@ -24,6 +24,36 @@ test("package.json floating tags are flagged but exact versions and workspace re
   assert.match(report[0].action, /exact version|lockfile/i);
 });
 
+test("shell output redirections are not treated as package arguments", () => {
+  for (const command of [
+    "npm install foo@1.2.3 > log",
+    "npm install foo@1.2.3 >> log",
+    "npm install foo@1.2.3 2> errors.log",
+    "npm install foo@1.2.3 2>&1",
+    "npm install foo@1.2.3 &> combined.log",
+    "npm install foo@1.2.3 < packages.txt",
+  ]) assert.equal(findings(".github/workflows/ci.yml", "  - run: " + command).length, 0, command);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install foo > log").length, 1);
+});
+
+test("editable VCS requirements distinguish moving refs from commit pins", () => {
+  for (const line of [
+    "-e git+https://github.com/example/demo.git@main#egg=demo",
+    "--editable git+https://github.com/example/demo.git@main#egg=demo",
+    "--editable=git+https://github.com/example/demo.git#egg=demo",
+  ]) assert.equal(findings("requirements.txt", line).length, 1, line);
+  assert.equal(findings("requirements.txt", "-e git+https://github.com/example/demo.git@0123456789abcdef0123456789abcdef01234567#egg=demo").length, 0);
+  assert.equal(findings("requirements.txt", "-e ../local-package").length, 0);
+});
+
+test("named direct archive requirements honor SHA-256 URL fragments and options", () => {
+  const hash = "a".repeat(64);
+  const url = "demo @ https://example.invalid/wheels/demo.whl";
+  assert.equal(findings("requirements.txt", url).length, 1);
+  assert.equal(findings("requirements.txt", url + "#sha256=" + hash).length, 0);
+  assert.equal(findings("requirements.txt", url + "#sha256=" + hash + " --hash=sha256:" + hash).length, 0);
+});
+
 test("pip report output paths are options, not package requirements", () => {
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --report report.json requests==2.32.3").length, 0);
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --report=report.json requests==2.32.3").length, 0);
@@ -107,6 +137,10 @@ test("install option values are not mistaken for package names", () => {
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --target vendor requests").length, 1);
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --platform manylinux2014_x86_64 requests==2.32.3").length, 0);
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --platform manylinux2014_x86_64 requests").length, 1);
+  for (const option of ["--cpu x64", "--os linux", "--libc glibc"]) {
+    assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install foo@1.2.3 " + option).length, 0, option);
+    assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install foo " + option).length, 1, option);
+  }
 });
 
 test("folded workflow run blocks join context and added YAML lines", () => {

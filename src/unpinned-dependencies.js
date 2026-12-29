@@ -37,9 +37,19 @@ function dependencyObjectContent(text) {
   };
 }
 
+function vcsRequirementIsFloating(url) {
+  if (!/^(?:git|hg|svn|bzr)\+/i.test(url)) return null;
+  const withoutFragment = url.split("#", 1)[0];
+  const revision = withoutFragment.match(/@([^/@]+)$/);
+  return !revision || !/^[a-f0-9]{7,40}$/i.test(revision[1]);
+}
+
 function requirementIsFloating(text) {
   const line = text.replace(/\s+#.*$/, "").trim();
-  if (!line || line.startsWith("#") || line.startsWith("-") || line.startsWith(".")) return false;
+  if (!line || line.startsWith("#") || line.startsWith(".")) return false;
+  const editable = /^(?:-e|--editable(?:=|\s+))\s*(.+)$/i.exec(line);
+  if (editable) return vcsRequirementIsFloating(editable[1].trim()) === true;
+  if (line.startsWith("-")) return false;
   const directArchive = /^(?:https?|file):\/\//i.test(line);
   const hasSha256 = /(?:^|\s)--hash(?:=|\s)sha256:[a-f0-9]{64}(?:\s|$)/i.test(line) ||
     /#sha256=[a-f0-9]{64}(?:&|$)/i.test(line);
@@ -49,10 +59,9 @@ function requirementIsFloating(text) {
   const spec = match[1].trim().split(/\s+--hash[= ]|\s+\\$/)[0];
   if (spec.startsWith("@")) {
     const directUrl = spec.slice(1).split(/\s*;/, 1)[0].trim();
-    if (!/^(?:git|hg|svn|bzr)\+/i.test(directUrl)) return true;
-    const urlWithoutFragment = directUrl.split("#", 1)[0];
-    const revision = urlWithoutFragment.match(/@([^/@]+)$/);
-    return !revision || !/^[a-f0-9]{7,40}$/i.test(revision[1]);
+    const vcsFloating = vcsRequirementIsFloating(directUrl);
+    if (vcsFloating !== null) return vcsFloating;
+    return !hasSha256;
   }
   return !/^(?:===|==)\s*[^\s;*]+(?:\s*;.*)?$/.test(spec);
 }
@@ -65,6 +74,7 @@ function commandPackages(args, kind) {
     "--install-strategy", "--tag", "--registry", "--omit", "--include",
     "--save-prefix", "--prefix", "--cache", "--userconfig", "--globalconfig",
     "--script-shell", "--lockfile-version", "--report", "-t", "--target", "-w", "--workspace",
+    "--cpu", "--os", "--libc",
   ]);
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -97,9 +107,16 @@ function commandPackages(args, kind) {
 }
 
 function workflowInstallIsFloating(text) {
-  const tokens = text.match(/(?:[^\s;&|"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+|[;&|]+/g) ?? [];
+  const tokens = text.match(/[0-9]*(?:>>?|<<?)|&>>?|(?:[^\s;&|<>"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+|[;&|]+/g) ?? [];
   let args = [];
-  for (const token of [...tokens, ";"]) {
+  for (let index = 0; index <= tokens.length; index++) {
+    const token = tokens[index] ?? ";";
+    if (/^(?:\d*(?:>>?|<<?)|&>>?)$/.test(token)) {
+      // Redirection destinations are shell syntax, not package arguments.
+      if (tokens[index + 1] === "&") index += 2;
+      else if (tokens[index + 1] !== undefined) index++;
+      continue;
+    }
     if (token.startsWith("#") || /^[;&|]+$/.test(token)) {
       if (/^python(?:3(?:\.\d+)?)?$/.test(args[0]) && args[1] === "-m") args = args.slice(2);
       const [tool, action, ...packages] = args;
