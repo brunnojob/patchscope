@@ -84,6 +84,37 @@ test("a blank context line may lack its leading space", () => {
   assert.deepEqual(parseDiff(patch("app.js", body.replace(/^ $/gm, ""))), expected);
   assert.equal(parseDiff(patch("app.js", "@@ -1,2 +1,2 @@\n-old\n+new\n")).incomplete, true);
 });
+test("renames and copies keep complete paths with any prefix setting", () => {
+  // Headers as git diff -M -C writes them with each prefix setting.
+  const moves = [
+    ["rename", "a/one.js", "lib/one.js"],
+    ["rename", "b/two.js", "a/two.js"],
+    ["rename", "lib/three.js", "b/three.js"],
+    ["rename", "a/five.js", "b/five.js"],
+    ["rename", "my dir/four.js", "a/four new.js"],
+    ["copy", "a/six.js", "b/six.js"],
+  ];
+  const tab = (path) => path.includes(" ") ? "\t" : "";
+  for (const [source, destination] of [["", ""], ["a/", "b/"], ["i/", "w/"], ["old/", "new/"]]) {
+    const { files, incomplete } = parseDiff(moves.map(([operation, from, to]) => [
+      `diff --git ${source}${from} ${destination}${to}`,
+      "similarity index 98%",
+      `${operation} from ${from}`,
+      `${operation} to ${to}`,
+      "index 024a7ae..41ffe70 100644",
+      `--- ${source}${from}${tab(from)}`,
+      `+++ ${destination}${to}${tab(to)}`,
+      "@@ -30 +30,2 @@",
+      " last",
+      "+extra",
+    ].join("\n")).join("\n"));
+    assert.equal(incomplete, false);
+    assert.deepEqual(
+      files.map(({ status, previousPath, path, additions }) => [status, previousPath, path, additions]),
+      moves.map(([operation, from, to]) => [operation === "copy" ? "copied" : "renamed", from, to, 1]),
+    );
+  }
+});
 test("a one-letter directory in a patch without prefixes is kept", () => {
   const file = parseDiff("diff --git i/app.js i/app.js\n--- i/app.js\n+++ i/app.js\n@@ -1 +1 @@\n-a\n+b").files[0];
   assert.equal(file.path, "i/app.js");
