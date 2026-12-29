@@ -113,7 +113,7 @@ export function parseDiff(input) {
       current.previousPath = oldPath;
       if (!oldPath) current.status = "added";
       else if (!newPath) current.status = "deleted";
-      else if (oldPath !== newPath) current.status = "renamed";
+      else if (oldPath !== newPath && current.status !== "copied") current.status = "renamed";
       continue;
     }
     if (!current) continue;
@@ -1183,7 +1183,10 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const paths = [file.path, file.previousPath].filter(Boolean);
     const configuredPath = paths.some((path) => matchesPath(path, config.criticalPaths));
     const builtInPath = paths.some(criticalPath);
-    const breaking = breakingChanges(file, config.criticalRoutes);
+    // The source of a copy stays as it was, so lines left out of the copy are not removals.
+    const reviewed = file.status !== "copied" ? file
+      : { ...file, deletions: 0, lines: file.lines.filter(({ kind }) => kind !== "remove") };
+    const breaking = breakingChanges(reviewed, config.criticalRoutes);
     file.critical = configuredPath || builtInPath || Boolean(breaking.criticalRoute);
     file.branchPoints = branchPoints(file);
     if (configuredPath || (builtInPath && !isWorkflow(file.path)))
@@ -1267,7 +1270,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         "Separate mechanical changes from behavior changes, or review the file in smaller passes.",
       );
     if (/(?:^|\/)\.gitignore$/.test(file.previousPath ?? file.path) && !isTest(file.path) && !documentationOrFixturePath(file.path)) {
-      const removedPattern = unignoredSecret(file);
+      const removedPattern = unignoredSecret(reviewed);
       if (removedPattern)
         emit(
           "gitignore-secret",
@@ -1279,7 +1282,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Restore the pattern or add an equivalent one, and check that no secret file is staged or already tracked.",
         );
     }
-    const workflowFindings = workflowReview(file, { checkActionPins: config.rules["unpinned-action"] !== "off" });
+    const workflowFindings = workflowReview(reviewed, { checkActionPins: config.rules["unpinned-action"] !== "off" });
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);
@@ -1527,7 +1530,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         return false;
       };
       let emitted = false;
-      for (const entry of file.lines) {
+      for (const entry of reviewed.lines) {
         if (entry.kind === "hunk") {
           if (flushHunk()) {
             emitted = true;

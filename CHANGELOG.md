@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Files that Git reports as copied and then edited keep the `copied` status. They counted as renamed, so lines left out of the copy were reported as removed from the original file, for example by `gitignore-secret`, `breaking-signature` and `lockfile`.
 - Added a search box and a rule ID dropdown to the Workbench review prompts. The search matches file names, keywords and rule IDs, works offline, and combines with the severity filter. **Reset filters** clears all three (#147).
 - Added a configurable `gitignore-secret` review prompt for patches that remove a `.gitignore` pattern for `.env` files, private keys or credentials without a pattern that still covers them (#138).
 - Added a configurable `unsafe-deserialization` review prompt for added Python lines that call `pickle.load`, `pickle.loads`, or `yaml.load` without `SafeLoader` (#139).
