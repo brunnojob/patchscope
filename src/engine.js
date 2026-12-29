@@ -3,6 +3,7 @@ import { validateConfig, configureFindings, matchesPath } from "./config.js";
 import { branchPoints, breakingChanges, criticalPath, moduleFor, secretRule, severityRank } from "./change-risk.js";
 import { dependencyMismatches } from "./dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
+import { addsSlowRegex } from "./regex-backtracking.js";
 import { markdownLiteral, markdownText } from "./markdown.js";
 
 export const limits = Object.freeze({
@@ -1623,6 +1624,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A file path is built from request data",
           "An added line passes request parameters to a file operation, so a value such as ../../ can reach files outside the intended directory; a check on another line may already prevent it.",
           "Resolve the path with path.resolve() or os.path.realpath() and verify that it stays inside the base directory, or accept only a plain file name.",
+        );
+      if (nonTestSource && jsDynamicCode && !seen.has("regex-backtracking") && addsSlowRegex(text))
+        addOnce(
+          "regex-backtracking",
+          "medium",
+          "A regular expression may backtrack for a very long time",
+          "An added pattern repeats a group that can match the same text in many ways, such as (a+)+, so a short input that does not match can block the process; context determines whether untrusted text reaches it.",
+          "Rewrite the pattern so that each repeat starts or ends with a character the inner repeat cannot match, or limit the length of the input first.",
         );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(
