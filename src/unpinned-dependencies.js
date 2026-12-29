@@ -121,11 +121,16 @@ export function unpinnedDependency(file) {
       if (added && inlinePackageJsonDependency(text)) return { line: line.new, ecosystem: "npm" };
       const dependencyStart = /^\s*"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*\{(.*)$/.exec(text);
       if (dependencyStart) {
-        dependencies = true;
-        if (added && packageJsonDependency(dependencyStart[1])) return { line: line.new, ecosystem: "npm" };
-        if (dependencyStart[1].includes("}")) dependencies = false;
-      } else if (/^\s*}/.test(text)) dependencies = false;
-      else if (dependencies && added && packageJsonDependency(text)) return { line: line.new, ecosystem: "npm" };
+        const close = dependencyStart[1].indexOf("}");
+        const content = close === -1 ? dependencyStart[1] : dependencyStart[1].slice(0, close);
+        dependencies = close === -1;
+        if (added && packageJsonDependency(content)) return { line: line.new, ecosystem: "npm" };
+      } else if (dependencies) {
+        const close = text.indexOf("}");
+        const content = close === -1 ? text : text.slice(0, close);
+        if (added && packageJsonDependency(content)) return { line: line.new, ecosystem: "npm" };
+        if (close !== -1) dependencies = false;
+      }
     } else if (requirements) {
       if (added && requirementIsFloating(text)) return { line: line.new, ecosystem: "pip" };
     } else {

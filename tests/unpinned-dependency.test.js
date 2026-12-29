@@ -195,6 +195,30 @@ test("the new rule supports severity overrides and can be disabled", () => {
   assert.ok(!analyzeDiff(patch, { rules: { "unpinned-dependency": "off" } }).findings.some((item) => item.rule === "unpinned-dependency"));
 });
 
+test("package scripts after a closed dependency object are not scanned as dependencies", () => {
+  const sameLine = [
+    "{",
+    '  "dependencies":{"foo":"1.2.3"},"scripts":{"channel":"latest"}',
+    "}",
+  ].join("\n");
+  assert.equal(findings("package.json", sameLine).length, 0);
+
+  const multiline = [
+    "{",
+    '  "dependencies": {',
+    '    "foo": "1.2.3"},"scripts":{"channel":"latest"}',
+    "}",
+  ].join("\n");
+  assert.equal(findings("package.json", multiline).length, 0);
+
+  const floatingDependency = [
+    "{",
+    '  "dependencies": {"foo":"^1.2.3"},"scripts":{"channel":"latest"}',
+    "}",
+  ].join("\n");
+  assert.equal(findings("package.json", floatingDependency).length, 1);
+});
+
 test("package metadata and scripts are not dependency declarations", () => {
   const text = '{\n  "scripts": {\n    "channel": "latest"\n  }\n}';
   assert.equal(findings("package.json", text).length, 0);
