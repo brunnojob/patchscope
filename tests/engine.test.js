@@ -89,6 +89,24 @@ test("a one-letter directory in a patch without prefixes is kept", () => {
   assert.equal(file.path, "i/app.js");
   assert.equal(file.status, "modified");
 });
+test("diff.noprefix headers give complete repository paths", () => {
+  const { files } = parseDiff([
+    "diff --git docs/my logo.png docs/my logo.png\nnew file mode 100644\nBinary files /dev/null and docs/my logo.png differ",
+    "diff --git my run.sh my run.sh\nold mode 100644\nnew mode 100755",
+    'diff --git "caf\\303\\251 1.sh" "caf\\303\\251 1.sh"\nold mode 100644\nnew mode 100755',
+    "diff --git a/app.js a/app.js\n--- a/app.js\n+++ a/app.js\n@@ -1 +1 @@\n-a\n+b",
+    "diff --git b/new.js b/new.js\nnew file mode 100644\n--- /dev/null\n+++ b/new.js\n@@ -0,0 +1 @@\n+a",
+    "diff --git a/app.js b/app.js\n--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-a\n+b",
+  ].join("\n"));
+  assert.deepEqual(files.map(({ path, previousPath, status }) => [path, previousPath, status]), [
+    ["docs/my logo.png", null, "added"],
+    ["my run.sh", null, "modified"],
+    ["café 1.sh", null, "modified"],
+    ["a/app.js", "a/app.js", "modified"],
+    ["b/new.js", null, "added"],
+    ["app.js", "app.js", "modified"],
+  ]);
+});
 test("quoted filenames with spaces and UTF-8 octal escapes are decoded", () => {
   const file = parseDiff(
     'diff --git "a/caf\\303\\251 file.txt" "b/caf\\303\\251 file.txt"\n--- "a/caf\\303\\251 file.txt"\n+++ "b/caf\\303\\251 file.txt"\n@@ -1 +1 @@\n-a\n+b',

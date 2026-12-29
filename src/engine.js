@@ -36,6 +36,11 @@ function pathName(raw, prefix) {
     " ",
   );
 }
+// With diff.noprefix, the header repeats the same path. Prefixed sides always differ.
+function prefixlessPath(header) {
+  const half = (header.length - 1) / 2;
+  return header[half] === " " && header.slice(0, half) === header.slice(half + 1) ? header.slice(0, half) : null;
+}
 function gitPath(header, prefix) {
   // Git leaves spaces unquoted in some headers. Mode-only and binary changes
   // may have no ---/+++ lines, so recover the repeated path from the header.
@@ -94,8 +99,9 @@ export function parseDiff(input) {
     if (line.startsWith("diff --git ")) {
       if (hunk) incomplete = true;
       const header = line.slice(11);
-      prefix = mnemonicHeader.test(header) ? mnemonicPrefix : defaultPrefix;
-      start(gitPath(header, prefix));
+      const repeated = prefixlessPath(header);
+      prefix = repeated ? null : mnemonicHeader.test(header) ? mnemonicPrefix : defaultPrefix;
+      start(repeated ? pathName(repeated, null) : gitPath(header, prefix));
       continue;
     }
     if (
