@@ -325,6 +325,10 @@ function writesEveryRow(text, path) {
 
 const localUrl = /\b[a-z][a-z\d+.-]*:\/\/(?:[^\s/@]+@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])/i;
 const localServiceHost = /(?:^|[\s"'`{,])[\w-]+_(?:HOST|HOSTNAME|ENDPOINT)["']?\s*[:=]\s*["']?(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])/i;
+// An nginx upstream member such as `server 127.0.0.1:8080;` names a backend
+// without a URL scheme. A `listen 127.0.0.1:8080;` bind address is not one.
+const localUpstream = /^\s*server\s+(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![.\w-])(?::\d+)?(?:\s|;|$)/i;
+const nginxConfigPath = (path) => /(?:^|\/)nginx[^/]*\.conf$/i.test(path);
 const localConfigName = /(?:^|[._-])(?:dev|development|local|test|override)(?:[._-]|$)/i;
 function netlifyDevLines(file) {
   const lines = new Set();
@@ -348,6 +352,10 @@ const productionConfigPath = (path) =>
   (/^Dockerfile[^/]*$/i.test(path.split("/").pop()) ||
     isWorkflow(path) ||
     /(?:^|\/)(?:docker-)?compose[^/]*\.ya?ml$/i.test(path) ||
+    /(?:^|\/)\.env\.prod[^/]*$/i.test(path) ||
+    nginxConfigPath(path) ||
+    /(?:^|\/)(?:\.gitlab-ci|azure-pipelines)\.ya?ml$/i.test(path) ||
+    /(?:^|\/)\.circleci\/config\.ya?ml$/i.test(path) ||
     /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
 
 const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/;
@@ -1265,7 +1273,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
       if (productionConfig && !devLines.has(line.new) &&
           !/^\s*(?:HEALTHCHECK\b|test\s*:)/i.test(text) &&
-          (localUrl.test(text) || localServiceHost.test(text)))
+          (localUrl.test(text) || localServiceHost.test(text) ||
+            (nginxConfigPath(file.path) && localUpstream.test(text))))
         addOnce(
           "localhost-config",
           "medium",
