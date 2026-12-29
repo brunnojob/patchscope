@@ -21,6 +21,8 @@ test("added database URLs with a literal password are flagged", () => {
     ["src/db.js", 'const url = "sqlserver://app:dummy-pw-1@db.internal";'],
     ["src/db.js", 'const url = `postgres://${user}:dummy-pw-1@db.internal/shop`;'],
     ["src/db.js", 'const urls = [`mysql://app:${pass}@a.internal`, "mysql://app:dummy-pw-1@b.internal"];'],
+    ["src/db.js", 'connect("postgres://app:test-lab-only-42@db.invalid/app");'],
+    ["src/db.js", 'connect("mysql://user:sample-mix-42@db.invalid/app");'],
   ];
   for (const [path, text] of cases) {
     const findings = credentials(path, text);

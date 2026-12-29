@@ -33,11 +33,11 @@ const placeholder = /example|sample|placeholder|changeme|your[_-]|^x+$|^0+$|^tes
 const databaseUrl = /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|mssql|sqlserver)(?:\+\w+)?:\/\/[^:@\s/]*:([^@\s/"'`]+)@/gi;
 // ${name}, $name, $(name), #{name}, {name}, {{name}}, %s, %(name)s and %name% are filled in later.
 const passwordReference = /[$#]\{|^\$(?:\(|[a-z_]\w*$)|^\{.*\}$|^%(?:s|\(\w+\)s|\w+%)$/i;
-const passwordPlaceholder = /^(?:pass(?:word|wd)?|pwd|secret|<.*>|\*+)$/i;
+const passwordPlaceholder = /^(?:pass(?:word|wd)?|pwd|secret|example|sample|placeholder|changeme|your[_-](?:pass(?:word|wd)?|secret)|x+|0+|<.*>|\*+)$/i;
 
 function hasDatabasePassword(text) {
   return [...text.matchAll(databaseUrl)].some(([, password]) =>
-    !passwordReference.test(password) && !passwordPlaceholder.test(password) && !placeholder.test(password));
+    !passwordReference.test(password) && !passwordPlaceholder.test(password));
 }
 
 function shannonEntropy(value) {
