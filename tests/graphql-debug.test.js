@@ -85,6 +85,45 @@ test("inline Compose flow maps detect only explicitly enabled GraphQL flags", ()
   ]) assert.equal(findings(added("compose.production.yml", text)).length, 0, text);
 });
 
+test("Compose inline flow sequences and quoted block scalars detect enabled flags", () => {
+  for (const text of [
+    "environment: [GRAPHIQL=true]",
+    'environment: ["GRAPHIQL=true"]',
+    'environment:\n  - "GRAPHIQL=true"',
+  ]) {
+    const report = findings(added("compose.production.yml", text));
+    assert.equal(report.length, 1, text);
+    assert.equal(report[0].severity, "medium", text);
+  }
+  for (const text of [
+    "environment: [GRAPHIQL=false]",
+    'environment: ["OTHER_SETTING=true"]',
+  ]) assert.equal(findings(added("compose.production.yml", text)).length, 0, text);
+});
+
+test("Kubernetes name/value environment pairs are detected in either field order", () => {
+  const valueFirst = [
+    "diff --git a/deployment.yaml b/deployment.yaml",
+    "--- a/deployment.yaml",
+    "+++ b/deployment.yaml",
+    "@@ -1,3 +1,4 @@",
+    " env:",
+    '+  - value: "true"',
+    '+    name: GRAPHIQL',
+  ].join("\n");
+  const nameFirst = [
+    "diff --git a/deployment.yaml b/deployment.yaml",
+    "--- a/deployment.yaml",
+    "+++ b/deployment.yaml",
+    "@@ -1,3 +1,4 @@",
+    " env:",
+    '+  - name: GRAPHIQL',
+    '+    value: "true"',
+  ].join("\n");
+  assert.equal(findings(valueFirst).length, 1);
+  assert.equal(findings(nameFirst).length, 1);
+});
+
 test("Kubernetes name/value environment pairs are detected when either line changes", () => {
   const fromExistingName = [
     "diff --git a/deployment.yaml b/deployment.yaml",

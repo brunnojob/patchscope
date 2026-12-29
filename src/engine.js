@@ -355,58 +355,98 @@ const productionConfigPath = (path) =>
 const graphqlFlagName = /^(?:GRAPHQL_)?(?:ENABLE_)?(?:INTROSPECTION|PLAYGROUND|GRAPHIQL)$/i;
 function graphqlDeploymentSetting(file) {
   if (!/\.ya?ml$/i.test(file.path)) return null;
-  let envIndent = null, envName = null;
+  let envIndent = null;
+  let envItem = null;
+  const enabled = (name, value) =>
+    graphqlFlagName.test(name || "") &&
+    /^true$/i.test(String(value ?? "").replace(/^(['"])(.*)\1$/, "$2").trim());
+  const finishItem = () => envItem && enabled(envItem.name, envItem.value) &&
+    (envItem.nameAdded || envItem.valueAdded)
+    ? { line: envItem.nameAdded ? envItem.nameLine : envItem.valueLine }
+    : null;
+
   for (const entry of file.lines) {
     if (entry.kind === "hunk" || entry.kind === "remove") continue;
     const { text } = entry;
-    const inlineEnvironment = /^\s*(?:env|environment)\s*:\s*\{([^}]*)\}\s*(?:#.*)?$/i.exec(text);
-    if (entry.kind === "add" && inlineEnvironment) {
-      const settings = /(?:^|,)\s*["']?([A-Z0-9_]+)["']?\s*:\s*["']?true["']?\s*(?=,|$)/ig;
-      for (const match of inlineEnvironment[1].matchAll(settings)) {
-        if (graphqlFlagName.test(match[1])) return { line: entry.new };
-      }
-    }
     const indent = text.search(/\S/);
     if (indent < 0) continue;
+
+    const inline = /^\s*(?:env|environment)\s*:\s*([\[{])(.*)([\]}])\s*(?:#.*)?$/i.exec(text);
+    if (entry.kind === "add" && inline) {
+      if (inline[1] === "{") {
+        const settings = /(?:^|,)\s*["']?([A-Z0-9_]+)["']?\s*:\s*(["'][^"']*["']|[^,}]+)\s*(?=,|$)/ig;
+        for (const match of inline[2].matchAll(settings)) {
+          if (enabled(match[1], match[2])) return { line: entry.new };
+        }
+      } else {
+        for (const item of inline[2].split(",")) {
+          const scalar = item.trim().replace(/^(['"])(.*)\1$/, "$2");
+          const match = /^([A-Z0-9_]+)\s*=\s*(.+)$/.exec(scalar);
+          if (match && enabled(match[1], match[2])) return { line: entry.new };
+        }
+      }
+    }
+
     if (/^\s*(?:env|environment):\s*(?:#.*)?$/i.test(text)) {
+      const prior = finishItem();
+      if (prior) return prior;
       envIndent = indent;
-      envName = null;
+      envItem = null;
       continue;
     }
     if (envIndent === null) continue;
     if (indent <= envIndent) {
+      const prior = finishItem();
+      if (prior) return prior;
       envIndent = null;
-      envName = null;
+      envItem = null;
       continue;
     }
-    const name = /^\s*(?:-\s*)?name:\s*["']?([A-Z0-9_]+)["']?\s*(?:#.*)?$/i.exec(text);
-    if (name) {
-      envName = {
-        matches: graphqlFlagName.test(name[1]),
-        indent,
-        added: entry.kind === "add",
-        line: entry.new,
+
+    const list = /^\s*-\s*(.*)$/.exec(text);
+    if (list) {
+      const prior = finishItem();
+      if (prior) return prior;
+      envItem = null;
+      const scalar = list[1].trim().replace(/^(['"])(.*)\1$/, "$2");
+      const compose = /^([A-Z0-9_]+)\s*=\s*(.+)$/.exec(scalar);
+      if (entry.kind === "add" && compose && enabled(compose[1], compose[2]))
+        return { line: entry.new };
+      const name = /^name:\s*["']?([A-Z0-9_]+)["']?\s*(?:#.*)?$/i.exec(scalar);
+      const value = /^value:\s*(.+?)\s*(?:#.*)?$/i.exec(scalar);
+      if (name || value) envItem = {
+        indent, name: name?.[1], value: value?.[1],
+        nameAdded: !!name && entry.kind === "add",
+        valueAdded: !!value && entry.kind === "add",
+        nameLine: name && entry.kind === "add" ? entry.new : null,
+        valueLine: value && entry.kind === "add" ? entry.new : null,
       };
       continue;
     }
-    if (envName && indent <= envName.indent) envName = null;
-    if (envName?.matches && indent > envName.indent &&
-        /^\s*value:\s*["']?true["']?\s*(?:#.*)?$/i.test(text) &&
-        (envName.added || entry.kind === "add")) {
-      return { line: entry.kind === "add" ? entry.new : envName.line };
+
+    if (envItem && indent <= envItem.indent) {
+      const prior = finishItem();
+      if (prior) return prior;
+      envItem = null;
     }
-    // Compose also supports environment maps (KEY: value), not only the
-    // list and Kubernetes name/value forms. YAML permits quoted scalars.
-    const mapping = /^\s*([A-Z0-9_]+)\s*:\s*["']?true["']?\s*(?:#.*)?$/i.exec(text);
-    if (entry.kind === "add" && mapping && graphqlFlagName.test(mapping[1]))
-      return { line: entry.new };
-    const compose = /^\s*-\s*([A-Z0-9_]+)\s*=\s*["']?true["']?\s*(?:#.*)?$/i.exec(text);
-    if (entry.kind === "add" && compose && graphqlFlagName.test(compose[1]))
+    const itemName = /^\s*name:\s*["']?([A-Z0-9_]+)["']?\s*(?:#.*)?$/i.exec(text);
+    const itemValue = /^\s*value:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
+    if (envItem && itemName) {
+      envItem.name = itemName[1];
+      envItem.nameAdded = entry.kind === "add";
+      envItem.nameLine = entry.kind === "add" ? entry.new : null;
+    } else if (envItem && itemValue) {
+      envItem.value = itemValue[1];
+      envItem.valueAdded = entry.kind === "add";
+      envItem.valueLine = entry.kind === "add" ? entry.new : null;
+    }
+
+    const mapping = /^\s*([A-Z0-9_]+)\s*:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
+    if (entry.kind === "add" && mapping && enabled(mapping[1], mapping[2]))
       return { line: entry.new };
   }
-  return null;
+  return finishItem();
 }
-
 function graphqlPythonViewSetting(file) {
   if (!/\.py$/i.test(file.path)) return null;
   let inCall = false;
