@@ -2,23 +2,24 @@ const floatingTags = new Set([
   "*", "x", "latest", "next", "canary", "nightly", "dev", "main", "master", "stable",
 ]);
 
-const packageMetadata = new Set([
-  "name", "version", "description", "private", "license", "author", "homepage", "bugs",
-  "repository", "keywords", "main", "module", "types", "typings", "type", "exports",
-  "imports", "bin", "files", "scripts", "engines", "packageManager", "workspaces",
-  "publishConfig", "funding", "os", "cpu", "sideEffects", "overrides", "resolutions",
-  "node", "npm", "pnpm", "yarn", "bun",
-]);
-
 function floatingTag(spec) {
   const value = spec.trim().toLowerCase();
   return floatingTags.has(value) || /^\d+(?:\.\d+)?\.(?:x|\*)$/.test(value);
 }
 
+function floatingNpmSpec(spec) {
+  const value = spec.trim();
+  // Exact registry releases include prerelease and build labels. Local, Git and
+  // protocol-based references need different evidence than a registry range.
+  if (/^[v=]?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(value) ||
+      /[:/\\#]/.test(value)) return false;
+  return floatingTag(value) || /^[A-Za-z][\w.-]*$/.test(value) || /^[v=~^<>*\d]/.test(value);
+}
+
 function packageJsonDependency(text) {
   const match = text.match(/^\s*"((?:@[^/"\s]+\/)?[^"\s]+)"\s*:\s*"([^"]+)"\s*,?\s*$/);
-  if (!match || packageMetadata.has(match[1])) return false;
-  return floatingTag(match[2]);
+  if (!match) return false;
+  return floatingNpmSpec(match[2]);
 }
 
 function requirementIsFloating(text) {
@@ -26,11 +27,12 @@ function requirementIsFloating(text) {
   if (!line || line.startsWith("#") || line.startsWith("-") || line.startsWith(".")) return false;
   const match = line.match(/^[A-Za-z0-9][A-Za-z0-9_.-]*(?:\[[^\]]+\])?\s*(.*)$/);
   if (!match) return false;
-  return !/^(?:===|==)\s*[^\s;]+(?:\s*;.*)?$/.test(match[1].trim());
+  const spec = match[1].trim().split(/\s+--hash[= ]|\s+\\$/)[0];
+  if (spec.startsWith("@")) return false;
+  return !/^(?:===|==)\s*[^\s;*]+(?:\s*;.*)?$/.test(spec);
 }
 
-function commandPackages(command, kind) {
-  const args = command.trim().split(/\s+/).filter(Boolean);
+function commandPackages(args, kind) {
   const packages = [];
   const valueOptions = new Set(["-r", "--requirement", "-c", "--constraint", "-f", "--find-links", "--index-url", "--extra-index-url", "--trusted-host"]);
   for (let index = 0; index < args.length; index++) {
@@ -46,10 +48,10 @@ function commandPackages(command, kind) {
   if (kind === "pip") return packages.some(requirementIsFloating);
   if (kind === "npm") {
     return packages.some((pkg) => {
-      const at = pkg.lastIndexOf("@");
-      if (pkg.startsWith("@") && at === 0) return true;
+      if (!/^(?:@[\w.-]+\/)?[\w.-]+(?:@.*)?$/.test(pkg)) return false;
+      const at = pkg.indexOf("@", 1);
       if (at < 0) return true;
-      return floatingTag(pkg.slice(at + 1));
+      return floatingNpmSpec(pkg.slice(at + 1));
     });
   }
   return packages.some((pkg) => {
@@ -59,27 +61,56 @@ function commandPackages(command, kind) {
 }
 
 function workflowInstallIsFloating(text) {
-  const pip = text.match(/\bpip(?:3(?:\.\d+)?)?\s+install\s+(.+?)(?:\s+#.*)?$/i);
-  if (pip && commandPackages(pip[1], "pip")) return "pip";
-  const npm = text.match(/\bnpm\s+(?:install|i|add)\s+(.+?)(?:\s+#.*)?$/i);
-  if (npm && commandPackages(npm[1], "npm")) return "npm";
-  const go = text.match(/\bgo\s+install\s+(.+?)(?:\s+#.*)?$/i);
-  if (go && commandPackages(go[1], "go")) return "go";
+  const tokens = text.match(/(?:[^\s;&|"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+|[;&|]+/g) ?? [];
+  let args = [];
+  for (const token of [...tokens, ";"]) {
+    if (token.startsWith("#") || /^[;&|]+$/.test(token)) {
+      if (/^python(?:3(?:\.\d+)?)?$/.test(args[0]) && args[1] === "-m") args = args.slice(2);
+      const [tool, action, ...packages] = args;
+      if (/^pip(?:3(?:\.\d+)?)?$/.test(tool) && action === "install" && commandPackages(packages, "pip")) return "pip";
+      if (tool === "npm" && ["install", "i", "add"].includes(action) && commandPackages(packages, "npm")) return "npm";
+      if (tool === "go" && action === "install" && commandPackages(packages, "go")) return "go";
+      if (token.startsWith("#")) break;
+      args = [];
+    } else {
+      args.push(token.replace(/^(["'])(.*)\1$/, "$2"));
+    }
+  }
   return null;
 }
 
 export function unpinnedDependency(file) {
-  const path = file.path;
+  const manifest = /(?:^|\/)package\.json$/i.test(file.path);
+  const requirements = /(?:^|\/)requirements[^/]*\.txt$/i.test(file.path);
+  const workflow = /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(file.path);
+  if (!manifest && !requirements && !workflow) return null;
+  let dependencies = false, runIndent = null;
   for (const line of file.lines) {
-    if (line.kind !== "add") continue;
-    if (/(?:^|\/)package\.json$/i.test(path) && packageJsonDependency(line.text)) {
-      return { line: line.new, ecosystem: "npm" };
-    }
-    if (/(?:^|\/)requirements[^/]*\.txt$/i.test(path) && requirementIsFloating(line.text)) {
-      return { line: line.new, ecosystem: "pip" };
-    }
-    if (/^\.github\/workflows\/.*\.ya?ml$/i.test(path)) {
-      const ecosystem = workflowInstallIsFloating(line.text);
+    if (line.kind === "hunk") { dependencies = false; runIndent = null; continue; }
+    if (line.kind === "remove") continue;
+    const added = line.kind === "add", text = line.text;
+    if (manifest) {
+      if (/^\s*"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*\{\s*$/.test(text)) dependencies = true;
+      else if (/^\s*}/.test(text)) dependencies = false;
+      else if (dependencies && added && packageJsonDependency(text)) return { line: line.new, ecosystem: "npm" };
+    } else if (requirements) {
+      if (added && requirementIsFloating(text)) return { line: line.new, ecosystem: "pip" };
+    } else {
+      const indent = text.search(/\S/);
+      if (indent < 0) continue;
+      let command = text;
+      if (runIndent === null || indent <= runIndent) {
+        runIndent = null;
+        const run = /^\s*(-\s+)?run:\s*(.*)$/.exec(text);
+        if (!run) continue;
+        command = run[2];
+        if (/^[|>][+-]?\s*(?:#.*)?$/.test(command)) {
+          runIndent = indent + (run[1]?.length ?? 0);
+          continue;
+        }
+        command = command.replace(/^(["'])(.*)\1$/, "$2");
+      }
+      const ecosystem = added && workflowInstallIsFloating(command);
       if (ecosystem) return { line: line.new, ecosystem };
     }
   }

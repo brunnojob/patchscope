@@ -72,3 +72,36 @@ test("the new rule supports severity overrides and can be disabled", () => {
   assert.equal(analyzeDiff(patch, { rules: { "unpinned-dependency": "high" } }).findings[0].severity, "high");
   assert.ok(!analyzeDiff(patch, { rules: { "unpinned-dependency": "off" } }).findings.some((item) => item.rule === "unpinned-dependency"));
 });
+
+test("package metadata and scripts are not dependency declarations", () => {
+  const text = '{\n  "scripts": {\n    "channel": "latest"\n  }\n}';
+  assert.equal(findings("package.json", text).length, 0);
+  assert.equal(findings("package.json", text.replace('"scripts"', '"dependencies"').replace('"channel"', '"npm"')).length, 1);
+});
+
+test("workflow descriptions, comments and quoted messages do not install packages", () => {
+  const path = ".github/workflows/ci.yml";
+  const text = [
+    "  - name: npm install example",
+    "    run: |",
+    "      # pip install example",
+    "      echo 'npm install example'",
+    "      npm install example@1.2.3 && npm test",
+  ].join("\n");
+  assert.equal(findings(path, text).length, 0);
+  assert.equal(findings(path, text + "\n      pip install example")[0].line, 6);
+});
+
+test("pip wildcard pins can float while exact pins with hashes stay fixed", () => {
+  assert.equal(findings("requirements.txt", "flask==3.*").length, 1);
+  assert.equal(findings("requirements.txt", "flask==3.0 --hash=sha256:" + "a".repeat(64)).length, 0);
+});
+
+test("npm distinguishes registry ranges from exact versions and local references", () => {
+  for (const spec of ["^1.2.3", "~1.2.3", "1", "1.2", "1.2.3 || 2.0.0", "beta"]) {
+    assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install 'widget@" + spec + "'").length, 1, spec);
+  }
+  for (const spec of ["1.2.3", "v1.2.3", "1.2.3-rc.1+build", "workspace:*", "file:../widget"]) {
+    assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install widget@" + spec).length, 0, spec);
+  }
+});
