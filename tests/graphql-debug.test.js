@@ -262,3 +262,14 @@ test("findings reach Markdown and SARIF without exposing configuration values", 
   assert.match(toMarkdown(report), /GraphQL introspection or browser IDE is enabled/);
   assert.equal(toSarif(report).runs[0].results[0].ruleId, "graphql-debug");
 });
+
+test("comments, example strings and conditional values do not explicitly enable GraphQL", () => {
+  for (const text of [
+    'const info = "{ introspection: true }";',
+    'const opts = {}; // { playground: true }',
+    'const opts = { graphiql: true && isDevelopment };',
+  ]) assert.equal(findings(added("src/server.js", text)).length, 0, text);
+  assert.equal(findings(added("server/views.py", 'example = "GraphQLView.as_view(graphiql=True)"')).length, 0);
+  assert.equal(findings(added("config/prod.yml", 'playground: true-ish')).length, 0);
+  assert.equal(findings(added("src/server.js", 'const opts = { "introspection": true }; // enabled')).length, 1);
+});
