@@ -51,6 +51,69 @@ test("workflow install commands flag floating npm, pip and Go versions", () => {
   }
 });
 
+test("Go major and minor version queries are floating but full versions are fixed", () => {
+  for (const query of ["v1", "v1.2"]) {
+    assert.equal(findings(".github/workflows/ci.yml", `  - run: go install example.com/tool@${query}`).length, 1, query);
+  }
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: go install example.com/tool@v1.2.3").length, 0);
+});
+
+test("install option values are not mistaken for package names", () => {
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install --workspace app").length, 0);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --target vendor pkg==1.2.3").length, 0);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --target vendor requests").length, 1);
+});
+
+test("workflow install commands can continue across shell lines and diff hunks", () => {
+  const patch = [
+    "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml",
+    "--- a/.github/workflows/ci.yml",
+    "+++ b/.github/workflows/ci.yml",
+    "@@ -1,4 +1,4 @@",
+    " jobs:",
+    "   build:",
+    "     steps:",
+    "       - run: |",
+    "@@ -10,0 +11,2 @@",
+    "+          npm install " + String.fromCharCode(92),
+    "+            left-pad@latest",
+  ].join("\n");
+  const report = analyzeDiff(patch).findings.filter((item) => item.rule === "unpinned-dependency");
+  assert.equal(report.length, 1);
+  assert.equal(report[0].line, 12);
+  assert.match(report[0].title, /npm/i);
+});
+
+test("unchanged workflow commands do not trigger on an unrelated added line", () => {
+  const patch = [
+    "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml",
+    "--- a/.github/workflows/ci.yml",
+    "+++ b/.github/workflows/ci.yml",
+    "@@ -1,3 +1,4 @@",
+    "       - run: |",
+    "         npm install left-pad@latest",
+    "+        echo done",
+  ].join("\n");
+  assert.equal(analyzeDiff(patch).findings.filter((item) => item.rule === "unpinned-dependency").length, 0);
+});
+
+test("package dependency scope survives a diff hunk boundary", () => {
+  const patch = [
+    "diff --git a/package.json b/package.json",
+    "--- a/package.json",
+    "+++ b/package.json",
+    "@@ -1,3 +1,3 @@",
+    " {",
+    '   "dependencies": {',
+    '     "stable": "1.2.3"',
+    "@@ -20,0 +21,1 @@",
+    '+    "floating": "latest"',
+  ].join("\n");
+  const report = analyzeDiff(patch).findings.filter((item) => item.rule === "unpinned-dependency");
+  assert.equal(report.length, 1);
+  assert.equal(report[0].line, 21);
+});
+
 test("workflow lockfile installs and exact Go versions are not flagged", () => {
   const report = findings(".github/workflows/ci.yml", [
     "      - run: pip install -r requirements.txt",

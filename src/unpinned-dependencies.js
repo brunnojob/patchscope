@@ -34,7 +34,11 @@ function requirementIsFloating(text) {
 
 function commandPackages(args, kind) {
   const packages = [];
-  const valueOptions = new Set(["-r", "--requirement", "-c", "--constraint", "-f", "--find-links", "--index-url", "--extra-index-url", "--trusted-host"]);
+  const valueOptions = new Set([
+    "-r", "--requirement", "-c", "--constraint", "-f", "--find-links",
+    "--index-url", "--extra-index-url", "--trusted-host",
+    "-t", "--target", "-w", "--workspace",
+  ]);
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (valueOptions.has(arg)) {
@@ -56,7 +60,9 @@ function commandPackages(args, kind) {
   }
   return packages.some((pkg) => {
     const at = pkg.lastIndexOf("@");
-    return at > 0 && floatingTag(pkg.slice(at + 1));
+    if (at <= 0) return false;
+    const query = pkg.slice(at + 1);
+    return floatingTag(query) || /^v?\d+(?:\.\d+)?$/i.test(query);
   });
 }
 
@@ -85,8 +91,9 @@ export function unpinnedDependency(file) {
   const workflow = /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(file.path);
   if (!manifest && !requirements && !workflow) return null;
   let dependencies = false, runIndent = null;
+  let pendingCommand = "", pendingAddedLine = null;
   for (const line of file.lines) {
-    if (line.kind === "hunk") { dependencies = false; runIndent = null; continue; }
+    if (line.kind === "hunk") continue;
     if (line.kind === "remove") continue;
     const added = line.kind === "add", text = line.text;
     if (manifest) {
@@ -102,16 +109,32 @@ export function unpinnedDependency(file) {
       if (runIndent === null || indent <= runIndent) {
         runIndent = null;
         const run = /^\s*(-\s+)?run:\s*(.*)$/.exec(text);
-        if (!run) continue;
+        if (!run) {
+          pendingCommand = "";
+          pendingAddedLine = null;
+          continue;
+        }
         command = run[2];
         if (/^[|>][+-]?\s*(?:#.*)?$/.test(command)) {
           runIndent = indent + (run[1]?.length ?? 0);
+          pendingCommand = "";
+          pendingAddedLine = null;
           continue;
         }
-        command = command.replace(/^(["'])(.*)\1$/, "$2");
+        command = command.replace(/^(["\'])(.*)\1$/, "$2");
       }
-      const ecosystem = added && workflowInstallIsFloating(command);
-      if (ecosystem) return { line: line.new, ecosystem };
+      if (pendingCommand) command = `${pendingCommand} ${command}`;
+      const addedLine = added ? line.new : null;
+      if (/\\\s*$/.test(command)) {
+        pendingCommand = command.replace(/\\\s*$/, "");
+        pendingAddedLine = addedLine ?? pendingAddedLine;
+        continue;
+      }
+      const ecosystem = workflowInstallIsFloating(command);
+      if (ecosystem && (addedLine !== null || pendingAddedLine !== null))
+        return { line: addedLine ?? pendingAddedLine, ecosystem };
+      pendingCommand = "";
+      pendingAddedLine = null;
     }
   }
   return null;
