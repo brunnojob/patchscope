@@ -253,6 +253,14 @@ test("scan --range reviews a multi-commit range and rejects invalid ranges", asy
   assert.deepEqual(files(directory, "--range", "base..HEAD"), ["second.md", "third.md"]);
   assert.deepEqual(files(root, "--repo", directory, "--range=base...HEAD"), ["second.md", "third.md"]);
   assert.deepEqual(files(directory, "--range", "HEAD..HEAD"), []);
+  assert.deepEqual(files(directory, "--range", "base@{1 second ago}..HEAD"), ["second.md", "third.md"]);
+  git("branch", "feature");
+  git("checkout", "-qb", "other", "base");
+  await writeFile(join(directory, "other.md"), "other");
+  git("add", ".");
+  git("commit", "-qm", "divergent tip");
+  assert.deepEqual(files(directory, "--range", "HEAD..feature"), ["other.md", "second.md", "third.md"]);
+  assert.deepEqual(files(directory, "--range", "HEAD...feature"), ["second.md", "third.md"]);
   for (const flags of [
     ["--range"], ["--range", "HEAD"], ["--range", "..HEAD"], ["--range", "base.."],
     ["--range", "no-such-ref..HEAD"], ["--range", "base..no-such-ref"],
