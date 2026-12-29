@@ -24,6 +24,12 @@ test("package.json floating tags are flagged but exact versions and workspace re
   assert.match(report[0].action, /exact version|lockfile/i);
 });
 
+test("inline package.json dependency objects are checked without flagging exact pins", () => {
+  assert.equal(findings("package.json", '{"dependencies":{"foo":"^1.2.3"}}').length, 1);
+  assert.equal(findings("package.json", '{"devDependencies":{"@scope/tool":"latest","stable":"1.2.3"}}').length, 1);
+  assert.equal(findings("package.json", '{"dependencies":{"foo":"1.2.3","bar":"v2.0.0"}}').length, 0);
+});
+
 test("requirements files flag bare and ranged packages but accept exact pins and options", () => {
   const report = findings("requirements-prod.txt", [
     "# generated requirements",

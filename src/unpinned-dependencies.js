@@ -22,6 +22,15 @@ function packageJsonDependency(text) {
   return floatingNpmSpec(match[2]);
 }
 
+function inlinePackageJsonDependency(text) {
+  const section = text.match(/^\s*\{?\s*"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*\{([^}]*)\}/);
+  if (!section) return false;
+  for (const match of section[1].matchAll(/"((?:@[^/"\s]+\/)?[^"\s]+)"\s*:\s*"([^"]+)"/g)) {
+    if (floatingNpmSpec(match[2])) return true;
+  }
+  return false;
+}
+
 function requirementIsFloating(text) {
   const line = text.replace(/\s+#.*$/, "").trim();
   if (!line || line.startsWith("#") || line.startsWith("-") || line.startsWith(".")) return false;
@@ -97,6 +106,7 @@ export function unpinnedDependency(file) {
     if (line.kind === "remove") continue;
     const added = line.kind === "add", text = line.text;
     if (manifest) {
+      if (added && inlinePackageJsonDependency(text)) return { line: line.new, ecosystem: "npm" };
       if (/^\s*"(?:dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*\{\s*$/.test(text)) dependencies = true;
       else if (/^\s*}/.test(text)) dependencies = false;
       else if (dependencies && added && packageJsonDependency(text)) return { line: line.new, ecosystem: "npm" };
