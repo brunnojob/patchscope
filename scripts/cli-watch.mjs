@@ -13,7 +13,6 @@ export function watchRepository(root, review) {
     let running = false;
     let changed = false;
     const watchers = new Map();
-    const watcherIdentities = new Map();
     let failed = false;
     let poller;
     function fail(error) {
@@ -23,7 +22,6 @@ export function watchRepository(root, review) {
       clearInterval(poller);
       for (const watcher of watchers.values()) watcher.close();
       watchers.clear();
-      watcherIdentities.clear();
       reject(error);
     }
     function snapshot(directory, files = new Map()) {
@@ -52,7 +50,6 @@ export function watchRepository(root, review) {
     function startPolling() {
       for (const watcher of watchers.values()) watcher.close();
       watchers.clear();
-      watcherIdentities.clear();
       let previous = snapshot(root);
       poller = setInterval(() => {
         const current = snapshot(root);
@@ -72,14 +69,13 @@ export function watchRepository(root, review) {
         if (!isWithin(directory, path)) continue;
         watcher.close();
         watchers.delete(path);
-        watcherIdentities.delete(path);
       }
     }
     function watchDirectory(directory) {
       if (isGitPath(relative(root, directory))) return;
       let info;
       try {
-        info = lstatSync(directory, { bigint: true });
+        info = lstatSync(directory);
         if (!info.isDirectory()) {
           closeWatchersUnder(directory);
           return;
@@ -90,17 +86,15 @@ export function watchRepository(root, review) {
         closeWatchersUnder(directory);
         return;
       }
-      const identity = info.dev + ":" + info.ino;
-      if (watchers.has(directory)) {
-        if (watcherIdentities.get(directory) === identity) return;
-        closeWatchersUnder(directory);
-      }
+      if (watchers.has(directory)) return;
       const watcher = watch(directory, (event, filename) => {
-        if (failed || poller) return;
+        if (failed || poller || watchers.get(directory) !== watcher) return;
         const changedPath = filename === null ? null : join(directory, filename.toString());
         if (changedPath !== null && isGitPath(relative(root, changedPath))) return;
         if (event === "rename" && changedPath !== null) {
           try {
+            // A recreated directory can immediately reuse the previous inode.
+            if (watchers.has(changedPath)) closeWatchersUnder(changedPath);
             watchDirectory(changedPath);
           } catch (error) {
             handleWatchError(error);
@@ -111,7 +105,6 @@ export function watchRepository(root, review) {
         timer = setTimeout(() => run().catch(fail), debounceDelay);
       });
       watchers.set(directory, watcher);
-      watcherIdentities.set(directory, identity);
       watcher.on("error", handleWatchError);
       let entries;
       try {

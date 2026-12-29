@@ -362,3 +362,14 @@ test("npm distinguishes registry ranges from exact versions and local references
     assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install widget@" + spec).length, 0, spec);
   }
 });
+
+test("npm Git dependencies and bare pip VCS URLs distinguish moving refs from commits", () => {
+  const commit = "a".repeat(40);
+  for (const [ref, count] of [["main", 1], [commit, 0]]) {
+    const spec = "github:example/tool#" + ref;
+    assert.equal(findings("package.json", JSON.stringify({dependencies: {tool: spec}})).length, count);
+    for (const arg of [spec, "tool@" + spec])
+      assert.equal(findings(".github/workflows/ci.yml", "- run: npm install " + arg).length, count);
+    assert.equal(findings("requirements.txt", "git+https://example.invalid/tool.git@" + ref + "#egg=tool").length, count);
+  }
+});
