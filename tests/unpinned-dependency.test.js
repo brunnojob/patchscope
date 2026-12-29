@@ -296,6 +296,17 @@ test("pip wildcard pins can float while exact pins with hashes stay fixed", () =
   assert.equal(findings("requirements.txt", "flask==3.0 --hash=sha256:" + "a".repeat(64)).length, 0);
 });
 
+test("hash-pinned direct archive URLs are fixed requirements", () => {
+  const hash = "a".repeat(64);
+  const url = "https://example.invalid/wheels/pkg-1.2.3-py3-none-any.whl";
+  assert.equal(findings("requirements.txt", url).length, 1);
+  assert.equal(findings("requirements.txt", url + " --hash=sha256:" + hash).length, 0);
+  assert.equal(findings("requirements.txt", url + "#sha256=" + hash).length, 0);
+
+  const continued = [url + " " + String.fromCharCode(92), "  --hash=sha256:" + hash].join("\n");
+  assert.equal(findings("requirements.txt", continued).length, 0);
+});
+
 test("npm distinguishes registry ranges from exact versions and local references", () => {
   for (const spec of ["^1.2.3", "~1.2.3", "1", "1.2", "1.2.3 || 2.0.0", "beta", "npm:real@^1.2.3", "npm:@scope/real@~2.0.0"]) {
     assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install 'widget@" + spec + "'").length, 1, spec);

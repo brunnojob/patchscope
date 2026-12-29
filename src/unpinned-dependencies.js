@@ -40,6 +40,10 @@ function dependencyObjectContent(text) {
 function requirementIsFloating(text) {
   const line = text.replace(/\s+#.*$/, "").trim();
   if (!line || line.startsWith("#") || line.startsWith("-") || line.startsWith(".")) return false;
+  const directArchive = /^(?:https?|file):\/\//i.test(line);
+  const hasSha256 = /(?:^|\s)--hash(?:=|\s)sha256:[a-f0-9]{64}(?:\s|$)/i.test(line) ||
+    /#sha256=[a-f0-9]{64}(?:&|$)/i.test(line);
+  if (directArchive && hasSha256) return false;
   const match = line.match(/^[A-Za-z0-9][A-Za-z0-9_.-]*(?:\[[^\]]+\])?\s*(.*)$/);
   if (!match) return false;
   const spec = match[1].trim().split(/\s+--hash[= ]|\s+\\$/)[0];
