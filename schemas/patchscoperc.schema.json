@@ -78,7 +78,8 @@
         "insecure-cookie": { "$ref": "#/$defs/severity" },
         "unsafe-deserialization": { "$ref": "#/$defs/severity" },
         "gitignore-secret": { "$ref": "#/$defs/severity" },
-        "path-traversal": { "$ref": "#/$defs/severity" }
+        "path-traversal": { "$ref": "#/$defs/severity" },
+        "regex-backtracking": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -162,7 +163,8 @@
         "insecure-cookie",
         "unsafe-deserialization",
         "gitignore-secret",
-        "path-traversal"
+        "path-traversal",
+        "regex-backtracking"
       ]
     },
     "relativePath": {

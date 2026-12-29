@@ -11,6 +11,7 @@
 - Read patches made with Git's `diff.suppressBlankEmpty` setting. A blank context line without its leading space ended the hunk, so the lines after it were not reviewed.
 - Added `--format junit` and a `toJUnit` export, so that CI servers can show findings as failed tests (#146).
 - Added a configurable `path-traversal` review prompt for added JavaScript, TypeScript and Python lines that pass request parameters to a file operation (#134).
+- Added a configurable `regex-backtracking` review prompt for added JavaScript and TypeScript regular expressions with nested quantifiers, such as `(a+)+`, that can take exponential time (#135).
 
 ## 2.5.0
 
