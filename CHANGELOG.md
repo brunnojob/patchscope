@@ -7,6 +7,7 @@
 - Added a configurable `insecure-cookie` review prompt for `res.cookie` and `Set-Cookie` lines that disable HttpOnly or Secure, or use SameSite=None without Secure.
 - Added a configurable `prototype-pollution` review prompt for added JavaScript and TypeScript lines that write `__proto__` or `constructor.prototype`, or merge request data into an object (#131).
 - Read patches made with Git's `diff.mnemonicPrefix` setting. Paths such as `i/` and `w/` kept their prefix, so path-based rules missed the files and each file counted as renamed.
+- Read patches made with Git's `diff.suppressBlankEmpty` setting. A blank context line without its leading space ended the hunk, so the lines after it were not reviewed.
 - Added `--format junit` and a `toJUnit` export, so that CI servers can show findings as failed tests (#146).
 - Added a configurable `path-traversal` review prompt for added JavaScript, TypeScript and Python lines that pass request parameters to a file operation (#134).
 

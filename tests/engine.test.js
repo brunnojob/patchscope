@@ -77,6 +77,13 @@ test("diff.mnemonicPrefix headers give repository paths", () => {
     ["my run.sh", null, "modified"],
   ]);
 });
+test("a blank context line may lack its leading space", () => {
+  const body = "@@ -1,4 +1,4 @@\n one\n \n-old\n+new\n \n";
+  const expected = parseDiff(patch("app.js", body));
+  assert.equal(expected.incomplete, false);
+  assert.deepEqual(parseDiff(patch("app.js", body.replace(/^ $/gm, ""))), expected);
+  assert.equal(parseDiff(patch("app.js", "@@ -1,2 +1,2 @@\n-old\n+new\n")).incomplete, true);
+});
 test("a one-letter directory in a patch without prefixes is kept", () => {
   const file = parseDiff("diff --git i/app.js i/app.js\n--- i/app.js\n+++ i/app.js\n@@ -1 +1 @@\n-a\n+b").files[0];
   assert.equal(file.path, "i/app.js");
