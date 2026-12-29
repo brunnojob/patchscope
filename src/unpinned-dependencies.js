@@ -75,7 +75,7 @@ function commandPackages(args, kind) {
   const packages = [];
   const valueOptions = new Set([
     "-r", "--requirement", "-c", "--constraint", "-f", "--find-links",
-    "--index-url", "--extra-index-url", "--trusted-host", "--platform",
+    "--index-url", "--extra-index-url", "--trusted-host", "--platform", "--group",
     "--install-strategy", "--tag", "--registry", "--omit", "--include",
     "--save-prefix", "--prefix", "--cache", "--userconfig", "--globalconfig",
     "--script-shell", "--lockfile-version", "--report", "-t", "--target", "-w", "--workspace",

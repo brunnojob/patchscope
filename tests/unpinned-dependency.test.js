@@ -137,6 +137,10 @@ test("install option values are not mistaken for package names", () => {
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --target vendor requests").length, 1);
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --platform manylinux2014_x86_64 requests==2.32.3").length, 0);
   assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --platform manylinux2014_x86_64 requests").length, 1);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --group dev").length, 0);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --group dev requests==2.32.3").length, 0);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --group dev requests").length, 1);
+  assert.equal(findings(".github/workflows/ci.yml", "  - run: pip install --group=dev").length, 0);
   for (const option of ["--cpu x64", "--os linux", "--libc glibc"]) {
     assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install foo@1.2.3 " + option).length, 0, option);
     assert.equal(findings(".github/workflows/ci.yml", "  - run: npm install foo " + option).length, 1, option);
