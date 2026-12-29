@@ -354,6 +354,19 @@ const productionConfigPath = (path) =>
     /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
 
 const graphqlFlagName = /^(?:GRAPHQL_)?(?:ENABLE_)?(?:INTROSPECTION|PLAYGROUND|GRAPHIQL)$/i;
+const graphqlProperty = /(?:^|[,{])\s*(?:(?:enable_?)?introspection|playground|graphiql)\s*:\s*true(?=\s*(?:[,}]|$))/i;
+function graphqlLiteralProperty(text, path) {
+  if (!/(?:introspection|playground|graphiql)["']?\s*:/i.test(text)) return false;
+  const yaml = /\.ya?ml$/i.test(path);
+  const tokens = yaml ? pythonPathTokens : jsPathTokens;
+  const code = text.replace(tokens, (token, offset) => {
+    if (token.startsWith("//") || token.startsWith("/*") || (yaml && token.startsWith("#"))) return " ";
+    if (/^(["'])(?:(?:enable_?)?introspection|playground|graphiql)\1$/i.test(token) &&
+        /^\s*:/.test(text.slice(offset + token.length))) return token.slice(1, -1);
+    return "_";
+  });
+  return graphqlProperty.test(code);
+}
 function graphqlDeploymentSetting(file) {
   if (!/\.ya?ml$/i.test(file.path)) return null;
   let envIndent = null;
@@ -442,8 +455,8 @@ function graphqlDeploymentSetting(file) {
       envItem.valueLine = entry.kind === "add" ? entry.new : null;
     }
 
-    const mapping = /^\s*([A-Z0-9_]+)\s*:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
-    if (entry.kind === "add" && mapping && enabled(mapping[1], mapping[2]))
+    const mapping = /^\s*(["']?)([A-Z0-9_]+)\1\s*:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
+    if (entry.kind === "add" && mapping && enabled(mapping[2], mapping[3]))
       return { line: entry.new };
   }
   return finishItem();
@@ -456,14 +469,15 @@ function graphqlPythonViewSetting(file) {
   let callStartLine = null;
   for (const entry of file.lines) {
     if (entry.kind === "hunk") {
-      inCall = false;
-      depth = 0;
+      // Git may put the opening call in the hunk heading instead of the body.
+      inCall = /@@\s+[^#"'\n]*\bGraphQLView\s*\.\s*as_view\s*\(\s*$/.test(entry.text);
+      depth = inCall ? 1 : 0;
       callWasAdded = false;
       callStartLine = null;
       continue;
     }
     if (entry.kind === "remove") continue;
-    const text = entry.text.replace(/#.*$/, "");
+    const text = entry.text.replace(pythonPathTokens, (token) => token.startsWith("#") ? "" : "_");
     if (!inCall) {
       const start = /\bGraphQLView\s*\.\s*as_view\s*\(/i.exec(text);
       if (!start) continue;
@@ -1514,7 +1528,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         );
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
       const graphqlDebugSetting =
-        /(?:^\s*|[,{]\s*)["']?(?:(?:enable_?)?introspection|playground|graphiql)["']?\s*:\s*true\b/i.test(text) ||
+        graphqlLiteralProperty(text, file.path) ||
         (/(?:^|\/)\.env(?:[._-][^/]*)?$/i.test(file.path) &&
           /^\s*(?:export\s+)?(?:graphql_)?(?:enable_)?(?:introspection|playground|graphiql)\s*=\s*["']?true["']?(?:\s*(?:#.*)?)?$/i.test(text));
       if (nonTestSource && !debugOnlyPath.test(file.path) &&
