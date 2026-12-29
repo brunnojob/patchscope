@@ -68,7 +68,16 @@ async function workingDiff(root, args) {
   return git(root, args, { overrides });
 }
 
-async function localPatch(root, { revision, staged, unstaged, base, commit }) {
+async function localPatch(root, { revision, staged, unstaged, base, commit, range }) {
+  if (range) {
+    const match = /^(.+?)(\.\.\.?)(.+)$/.exec(range);
+    try {
+      await Promise.all([commitAt(root, match[1]), commitAt(root, match[3])]);
+    } catch {
+      throw new Error(`Invalid --range "${range}": both sides must resolve to Git commits.`);
+    }
+    return git(root, ["diff", ...diffOptions, range, "--"]);
+  }
   const diff = ["diff", ...diffOptions];
   if (revision?.startsWith("-")) throw new Error("A Git revision cannot start with '-'.");
   if (revision?.includes("..")) return git(root, [...diff, revision, "--"]);
@@ -153,9 +162,9 @@ async function pathStatus(path) {
   }
 }
 
-export async function selectInput({ target, repo, pr, staged, unstaged, base, commit, demo }) {
+export async function selectInput({ target, repo, pr, staged, unstaged, base, commit, range, demo }) {
   if (demo) return { kind: "demo", read: async () => (await import("../src/examples.js")).examples.release };
-  const localMode = staged || unstaged || base || commit;
+  const localMode = staged || unstaged || base || commit || range;
   const repoPath = repo && resolve(repo);
   const repoStatus = repoPath && await pathStatus(repoPath);
   const remote = repo && !/\/\.{1,2}$/.test(repo) && repositoryName.test(repo) && !repoStatus;
@@ -184,5 +193,5 @@ export async function selectInput({ target, repo, pr, staged, unstaged, base, co
   if (revision && /\.(?:diff|patch)$/i.test(revision))
     throw new Error("Patch file not found. Check the path.");
   const root = await gitRoot(repoPath ?? (targetStatus?.isDirectory() ? targetPath : process.cwd()));
-  return { kind: "local", root, read: () => localPatch(root, { revision, staged, unstaged, base, commit }) };
+  return { kind: "local", root, read: () => localPatch(root, { revision, staged, unstaged, base, commit, range }) };
 }
