@@ -102,6 +102,7 @@ Use Git and Node.js 22 or newer. These commands install the `v2.5.0` release fro
 | Review all tracked local changes | `npx --yes github:brunnojob/patchscope#v2.5.0` |
 | Review only staged changes | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --staged` |
 | Review a single commit | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --commit <sha>` |
+| Review a whole branch range from this checkout | `node bin/patchscope.js scan --range main..HEAD` |
 | Review the unstaged working-tree diff | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --unstaged` |
 | Compare the working tree to the merge base with `main` | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --base main --format table` |
 | Write a JSON report and fail on critical findings | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --format json --fail-on critical > review.json` |

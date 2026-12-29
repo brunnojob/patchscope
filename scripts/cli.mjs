@@ -28,6 +28,7 @@ Pass - to read a unified diff from stdin.
   --demo                   Review a built-in sample diff, offline and outside Git
   --staged                 Review only changes staged for commit
   --commit SHA             Review the patch introduced by a single commit
+  --range BASE..HEAD       Review the diff between two Git refs (also BASE...HEAD)
   --unstaged               Review only tracked changes outside the index
   --watch                  Review unstaged changes again whenever a file changes
   --base REF               Review changes between the merge base with REF and the working tree
@@ -57,6 +58,7 @@ const optionTypes = {
   version: { type: "boolean", short: "v" },
   staged: { type: "boolean" },
   commit: { type: "string" },
+  range: { type: "string" },
   unstaged: { type: "boolean" },
   watch: { type: "boolean" },
   base: { type: "string" },
@@ -111,11 +113,11 @@ function parseOptions() {
   if (values["list-rules"] && (positionals.length || [...seen].some((option) => !["help", "list-rules", "format", "json"].includes(option)) ||
       (values.format && !["table", "json"].includes(values.format))))
     throw new Error("--list-rules can only be combined with --json or --format table or json.");
-  if (values.demo && (positionals.length || [values.repo, values.pr, values.base, values.commit, values.staged, values.unstaged, values.watch].some(Boolean)))
+  if (values.demo && (positionals.length || [values.repo, values.pr, values.base, values.commit, values.range, values.staged, values.unstaged, values.watch].some(Boolean)))
     throw new Error("--demo cannot be combined with a target, --repo, --pr, or local diff options (including --watch).");
   if (positionals.length > 1) throw new Error("Specify one revision, range, path, or stdin target.");
-  if ([values.base, values.commit, values.staged, values.unstaged].filter(Boolean).length > 1)
-    throw new Error("Choose one of --base, --commit, --staged, or --unstaged.");
+  if ([values.base, values.commit, values.range, values.staged, values.unstaged].filter(Boolean).length > 1)
+    throw new Error("Choose one of --base, --commit, --range, --staged, or --unstaged.");
   if (values.commit && !/^[a-f\d]{4,64}$/i.test(values.commit))
     throw new Error("--commit expects a full or abbreviated Git commit SHA.");
   if ([values.json, values.markdown, values.format].filter(Boolean).length > 1)
@@ -135,7 +137,7 @@ function parseOptions() {
   if (values.interactive && (!process.stdin.isTTY || !process.stdout.isTTY || positionals[0] === "-"))
     throw new Error("--interactive requires a terminal with stdin available.");
   if (values.watch) {
-    if (values.base || values.commit || values.staged || values.pr || positionals[0] === "-")
+    if (values.base || values.commit || values.range || values.staged || values.pr || positionals[0] === "-")
       throw new Error("--watch reviews unstaged local changes only.");
     if (values.interactive || values.copy || values["fail-on"] || (values.format && values.format !== "table"))
       throw new Error("--watch requires terminal output without --interactive, --copy or --fail-on.");

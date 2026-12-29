@@ -79,6 +79,7 @@ test("help and version work outside Git", async (t) => {
   assert.match(help.stdout, /^Usage: patchscope/);
   assert.match(help.stdout, /--staged/);
   assert.match(help.stdout, /--commit SHA/);
+  assert.match(help.stdout, /--range BASE\.\.HEAD/);
   const version = invoke(root, ["--version"]);
   assert.equal(version.status, 0, version.stderr);
   assert.equal(version.stdout.trim(), pkg.version);
@@ -234,6 +235,44 @@ test("scan --commit selects only the commit's patch, not the index or working tr
     ["--commit", second, "--base", "HEAD"], ["--commit", second, "HEAD"],
     ["--commit", second, "-"], ["--commit", second, "--repo", "some-owner/some-repo"],
   ]) assert.equal(invoke(directory, ["scan", ...flags]).status, 1, flags.join(" "));
+});
+
+test("scan --range reviews a multi-commit range and rejects invalid ranges", async (t) => {
+  const { root, directory, git } = await fixture(t);
+  await writeFile(join(directory, "first.md"), "first\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+  git("branch", "base");
+  await writeFile(join(directory, "second.md"), "second\n");
+  git("add", ".");
+  git("commit", "-qm", "second");
+  await writeFile(join(directory, "third.md"), "third\n");
+  git("add", ".");
+  git("commit", "-qm", "third");
+  const files = (cwd, ...flags) => json(invoke(cwd, ["scan", "--json", ...flags])).files.map((file) => file.path);
+  assert.deepEqual(files(directory, "--range", "base..HEAD"), ["second.md", "third.md"]);
+  assert.deepEqual(files(root, "--repo", directory, "--range=base...HEAD"), ["second.md", "third.md"]);
+  assert.deepEqual(files(directory, "--range", "HEAD..HEAD"), []);
+  assert.deepEqual(files(directory, "--range", "base@{1 second ago}..HEAD"), ["second.md", "third.md"]);
+  git("branch", "feature");
+  git("checkout", "-qb", "other", "base");
+  await writeFile(join(directory, "other.md"), "other");
+  git("add", ".");
+  git("commit", "-qm", "divergent tip");
+  assert.deepEqual(files(directory, "--range", "HEAD..feature"), ["other.md", "second.md", "third.md"]);
+  assert.deepEqual(files(directory, "--range", "HEAD...feature"), ["second.md", "third.md"]);
+  for (const flags of [
+    ["--range"], ["--range", "HEAD"], ["--range", "..HEAD"], ["--range", "base.."],
+    ["--range", "no-such-ref..HEAD"], ["--range", "base..no-such-ref"],
+    ["--range", "base..HEAD", "--staged"], ["--range", "base..HEAD", "--commit", "abcdef"],
+    ["--range", "base..HEAD", "HEAD"], ["--range", "--help..HEAD"],
+  ]) {
+    const run = invoke(directory, ["scan", ...flags]);
+    assert.equal(run.status, 1, flags.join(" "));
+    assert.match(run.stderr, /PatchScope:/);
+    assert.equal(run.stdout, "");
+  }
+  assert.match(invoke(directory, ["scan", "--range", "no-such-ref..HEAD"]).stderr, /Invalid --range/);
 });
 
 test("init installs a least-privilege workflow and never replaces existing files", async (t) => {
