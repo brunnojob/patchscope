@@ -17,6 +17,32 @@ const changed = (path, before, after) =>
   ].join("\n");
 const findings = (patch, options) => analyzeDiff(patch, options).findings.filter(({ rule }) => rule === "graphql-debug");
 
+test("Dockerfile ENV instructions detect enabled GraphQL flags", () => {
+  for (const text of [
+    "ENV GRAPHIQL=true",
+    'ENV GRAPHQL_ENABLE_INTROSPECTION "true"',
+    "ENV OTHER_SETTING=value GRAPHIQL=true",
+  ]) {
+    const report = findings(added("Dockerfile", text));
+    assert.equal(report.length, 1, text);
+    assert.equal(report[0].severity, "medium", text);
+  }
+  for (const text of [
+    "ENV GRAPHIQL=false",
+    'ENV GRAPHIQL="trueish"',
+    "ENV OTHER_SETTING=true",
+    "# ENV GRAPHIQL=true",
+  ]) assert.equal(findings(added("Dockerfile", text)).length, 0, text);
+});
+
+test("Python inline comments and strings containing GraphQL examples stay quiet", () => {
+  for (const text of [
+    "opts = None  # old config { graphiql: true }",
+    "example = 'old config { enable_introspection: true }'",
+    "# old config { playground: true }",
+  ]) assert.equal(findings(added("settings.py", text)).length, 0, text);
+});
+
 test("production paths flag added introspection, Playground and GraphiQL settings", () => {
   const cases = [
     ["config/production.yml", "graphql:\n  introspection: true", 2],

@@ -358,9 +358,10 @@ const graphqlProperty = /(?:^|[,{])\s*(?:(?:enable_?)?introspection|playground|g
 function graphqlLiteralProperty(text, path) {
   if (!/(?:introspection|playground|graphiql)["']?\s*:/i.test(text)) return false;
   const yaml = /\.ya?ml$/i.test(path);
-  const tokens = yaml ? pythonPathTokens : jsPathTokens;
+  const python = /\.py$/i.test(path);
+  const tokens = yaml || python ? pythonPathTokens : jsPathTokens;
   const code = text.replace(tokens, (token, offset) => {
-    if (token.startsWith("//") || token.startsWith("/*") || (yaml && token.startsWith("#"))) return " ";
+    if (token.startsWith("//") || token.startsWith("/*") || ((yaml || python) && token.startsWith("#"))) return " ";
     if (/^(["'])(?:(?:enable_?)?introspection|playground|graphiql)\1$/i.test(token) &&
         /^\s*:/.test(text.slice(offset + token.length))) return token.slice(1, -1);
     return "_";
@@ -368,7 +369,9 @@ function graphqlLiteralProperty(text, path) {
   return graphqlProperty.test(code);
 }
 function graphqlDeploymentSetting(file) {
-  if (!/\.ya?ml$/i.test(file.path)) return null;
+  const yaml = /\.ya?ml$/i.test(file.path);
+  const dockerfile = /^Dockerfile[^/]*$/i.test(file.path.split("/").at(-1));
+  if (!yaml && !dockerfile) return null;
   let envIndent = null;
   let envItem = null;
   let inConfigMap = false;
@@ -380,6 +383,23 @@ function graphqlDeploymentSetting(file) {
     (envItem.nameAdded || envItem.valueAdded)
     ? { line: envItem.nameAdded ? envItem.nameLine : envItem.valueLine }
     : null;
+  if (dockerfile) {
+    for (const entry of file.lines) {
+      if (entry.kind !== "add") continue;
+      const instruction = /^\s*ENV\s+(.+?)\s*$/i.exec(entry.text);
+      if (!instruction) continue;
+      const value = instruction[1].replace(/\s+#.*$/, "");
+      const assignments = /(?:^|\s)([A-Z0-9_]+)=(?:"([^"]*)"|'([^']*)'|([^\s]+))/g;
+      for (const match of value.matchAll(assignments)) {
+        if (enabled(match[1], match[2] ?? match[3] ?? match[4]))
+          return { line: entry.new };
+      }
+      const legacy = /^([A-Z0-9_]+)\s+(?:"([^"]*)"|'([^']*)'|(\S+))$/.exec(value);
+      if (legacy && enabled(legacy[1], legacy[2] ?? legacy[3] ?? legacy[4]))
+        return { line: entry.new };
+    }
+    return null;
+  }
   for (const entry of file.lines) {
     if (entry.kind === "hunk") {
       // Git may put the unchanged env: opener in the hunk heading when its
