@@ -11,6 +11,7 @@
   color: #242335;
   background: #f6f5f1;
   --purple: #6852cc;
+  --focus: #6852cc;
   --line: #e2e0da;
   --muted: #7c7a88;
   --green: #27866a;
@@ -36,6 +37,9 @@ button,
 a,
 select {
   outline-offset: 5px;
+}
+input {
+  outline-offset: 2px;
 }
 button,
 a {
@@ -70,8 +74,16 @@ button:disabled {
 button:focus-visible,
 a:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
-  outline: 3px solid #a499e7;
+input:focus-visible,
+textarea:focus-visible,
+#diff:focus-visible,
+.finding:focus-visible,
+.diff-line.is-target:focus-visible {
+  outline: 3px solid var(--focus);
+}
+#diff:focus-visible,
+.finding:focus-visible {
+  outline-offset: -3px;
 }
 [hidden] {
   display: none !important;
@@ -596,6 +608,9 @@ h1 em {
   padding: 18px;
   border-bottom: 1px solid #eeeaf3;
 }
+.finding:focus-visible {
+  background: #f8f5ff;
+}
 .finding-top {
   display: flex;
   gap: 10px;
@@ -984,6 +999,7 @@ html[data-theme="dark"] {
   color: #e7e5ef;
   background: #08090a;
   --purple: #8a7df5;
+  --focus: #a499e7;
   --line: #2b2c33;
   --muted: #a7a4b3;
   --green: #6fd68d;
@@ -1044,5 +1060,6 @@ html[data-theme="dark"] .diff-line.remove { background: #2b1618; }
 html[data-theme="dark"] :is(.diff-line.remove > code, .diff-line.remove > b) { color: #ff9e9e; }
 html[data-theme="dark"] .diff-line.hunk { background: #1b1c26; }
 html[data-theme="dark"] .diff-line.hunk code { color: #a9a3c0; }
+html[data-theme="dark"] .finding:focus-visible { background: #181924; }
 html[data-theme="dark"] .diff-line.is-target { background: #2a2450; outline-color: #8a7df5; }
 html[data-theme="dark"] :is(.diff-line.is-target > span, .diff-line.is-target > b, .diff-line.is-target > code) { color: #f0ecff; }
