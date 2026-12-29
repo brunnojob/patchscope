@@ -55,6 +55,23 @@ test("stdin patches give the same review with diff.mnemonicPrefix", async (t) =>
   }
 });
 
+test("stdin patches give the same review with diff.suppressBlankEmpty", async (t) => {
+  const { directory, git } = await fixture(t);
+  const source = (value) => `const https = require("node:https");\n\nconst options = {\n  rejectUnauthorized: ${value},\n};\n`;
+  await writeFile(join(directory, "client.js"), source(true));
+  git("add", ".");
+  git("commit", "-qm", "Initial");
+  await writeFile(join(directory, "client.js"), source(false));
+  const review = (suppress) => {
+    const input = git("-c", `diff.suppressBlankEmpty=${suppress}`, "diff");
+    assert.match(input, suppress ? /;\n\n const/ : /;\n \n const/);
+    return json(spawnSync(process.execPath, [cli, "-", "--json"], { cwd: directory, input, encoding: "utf8", timeout: 15_000 }));
+  };
+  const report = review(true);
+  assert.ok(report.findings.some(({ rule, line }) => rule === "tls" && line === 4));
+  assert.deepEqual(report, review(false));
+});
+
 test("help and version work outside Git", async (t) => {
   const { root } = await fixture(t);
   const help = invoke(root, ["--help"]);

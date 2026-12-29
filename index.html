@@ -169,6 +169,13 @@
                   </select></label
                 >
               </div>
+              <div class="finding-tools">
+                <label class="sr-only" for="search">Search review prompts</label>
+                <input id="search" type="search" placeholder="Search file, keyword or rule ID" autocomplete="off" spellcheck="false" />
+                <label class="sr-only" for="ruleFilter">Filter by rule ID</label>
+                <select id="ruleFilter"><option value="all">All rules</option></select>
+                <button id="clearFilters" class="mini-button" type="button">Reset filters</button>
+              </div>
               <div id="findings"></div>
               <div class="scope-note">
                 Use these prompts to guide human review and testing.

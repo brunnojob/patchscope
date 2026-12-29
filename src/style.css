@@ -70,6 +70,7 @@ button:disabled {
 button:focus-visible,
 a:focus-visible,
 select:focus-visible,
+input:focus-visible,
 textarea:focus-visible {
   outline: 3px solid #a499e7;
 }
@@ -592,6 +593,33 @@ h1 em {
   border-radius: 4px;
   padding: 5px;
 }
+.finding-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 18px;
+  border-bottom: 1px solid #ebe9ed;
+}
+.finding-tools input[type="search"] {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: 10px;
+  color: #85738f;
+  background: #faf8fc;
+  border: 1px solid #e5dfed;
+  border-radius: 4px;
+  padding: 5px;
+}
+.finding-tools select {
+  flex: 0 1 140px;
+  min-width: 0;
+  font-size: 10px;
+  color: #85738f;
+  background: #faf8fc;
+  border: 1px solid #e5dfed;
+  border-radius: 4px;
+  padding: 5px;
+}
 .finding {
   padding: 18px;
   border-bottom: 1px solid #eeeaf3;
@@ -868,6 +896,9 @@ footer > div > span {
   }
 }
 @media (max-width: 720px) {
+  .finding-tools > * {
+    flex: 1 1 100%;
+  }
   main,
   .nav {
     padding-inline: 18px;
@@ -1016,8 +1047,9 @@ html[data-theme="dark"] .examples-panel button { border-color: var(--line); }
 html[data-theme="dark"] :is(.text-button, .mini-button, .path-button, .examples-panel button):hover { border-color: transparent; background: transparent; color: var(--purple); }
 html[data-theme="dark"] .theme-toggle { border-color: var(--line); background: transparent; color: #e7e5ef; }
 html[data-theme="dark"] .theme-toggle:hover { border-color: #5e6ad2; background: #1d1f2a; color: #e7e5ef; }
-html[data-theme="dark"] :is(.input-panel textarea, select) { border-color: var(--line); background: #0c0d0f; color: #c6c3d2; }
-html[data-theme="dark"] .input-panel textarea::placeholder { color: #6f6c7b; }
+html[data-theme="dark"] .finding-tools { border-color: var(--line); }
+html[data-theme="dark"] :is(.input-panel textarea, select, .finding-tools input[type="search"]) { border-color: var(--line); background: #0c0d0f; color: #c6c3d2; }
+html[data-theme="dark"] :is(.input-panel textarea, .finding-tools input)::placeholder { color: #6f6c7b; }
 html[data-theme="dark"] :is(.error, .warning) { border-color: #5b2b2e; background: #33191a; color: #ffb3b3; }
 html[data-theme="dark"] .warning { border-color: #57451f; background: #2b2416; color: #e3c06b; }
 html[data-theme="dark"] :is(.card-top > code, .severity.critical) { border-color: #4a3a75; background: #2a2140; color: #d6c1ff; }
