@@ -101,6 +101,50 @@ test("Compose inline flow sequences and quoted block scalars detect enabled flag
   ]) assert.equal(findings(added("compose.production.yml", text)).length, 0, text);
 });
 
+test("YAML hunk headings preserve omitted environment context for quoted flag mappings", () => {
+  const report = findings([
+    "diff --git a/deployment.yaml b/deployment.yaml",
+    "--- a/deployment.yaml",
+    "+++ b/deployment.yaml",
+    "@@ -12,1 +12,2 @@ env:",
+    "   OTHER_SETTING: false",
+    '+  GRAPHIQL: "true"',
+  ].join("\n"));
+  assert.equal(report.length, 1);
+  assert.equal(report[0].line, 13);
+
+  for (const value of ["false", '"false"', '"trueish"']) {
+    const patch = [
+      "diff --git a/deployment.yaml b/deployment.yaml",
+      "--- a/deployment.yaml",
+      "+++ b/deployment.yaml",
+      "@@ -12,1 +12,2 @@ env:",
+      "   OTHER_SETTING: false",
+      "+" + "  GRAPHIQL: " + value,
+    ].join("\n");
+    assert.equal(findings(patch).length, 0, value);
+  }
+});
+
+test("Kubernetes env name/value pairs are found when the env opener is outside the hunk", () => {
+  for (const lines of [
+    ["       - name: GRAPHIQL", '+        value: "true"'],
+    ['       - value: "true"', "+        name: GRAPHIQL"],
+  ]) {
+    const patch = [
+      "diff --git a/deployment.yaml b/deployment.yaml",
+      "--- a/deployment.yaml",
+      "+++ b/deployment.yaml",
+      "@@ -20,2 +20,3 @@ env:",
+      lines[0],
+      lines[1],
+    ].join("\n");
+    const report = findings(patch);
+    assert.equal(report.length, 1, lines.join(" / "));
+    assert.equal(report[0].severity, "medium");
+  }
+});
+
 test("Kubernetes ConfigMap data detects quoted GraphQL environment flags", () => {
   const report = findings(added("k8s/graphql-config.yaml", [
     "apiVersion: v1",

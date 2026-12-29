@@ -380,9 +380,15 @@ function graphqlDeploymentSetting(file) {
     (envItem.nameAdded || envItem.valueAdded)
     ? { line: envItem.nameAdded ? envItem.nameLine : envItem.valueLine }
     : null;
-
   for (const entry of file.lines) {
-    if (entry.kind === "hunk" || entry.kind === "remove") continue;
+    if (entry.kind === "hunk") {
+      // Git may put the unchanged env: opener in the hunk heading when its
+      // three context lines no longer include the opener itself.
+      const heading = entry.text.slice(entry.text.lastIndexOf("@@") + 2).trim();
+      if (/^(?:env|environment):\s*$/i.test(heading)) envIndent = 0;
+      continue;
+    }
+    if (entry.kind === "remove") continue;
     const { text } = entry;
     const indent = text.search(/\S/);
     if (indent < 0) continue;
