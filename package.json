@@ -32,6 +32,7 @@
     "src/dependencies.js",
     "src/unpinned-dependencies.js",
     "src/cloud-exposure.js",
+    "src/regex-backtracking.js",
     "src/markdown.js",
     "src/sarif.js",
     "src/github.js",
