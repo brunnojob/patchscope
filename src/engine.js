@@ -2,6 +2,7 @@ import { isTest, isWorkflow, movedTestFiles, workflowReview } from "./review-con
 import { validateConfig, configureFindings, matchesPath } from "./config.js";
 import { branchPoints, breakingChanges, criticalPath, moduleFor, secretRule, severityRank } from "./change-risk.js";
 import { dependencyMismatches } from "./dependencies.js";
+import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
 import { markdownLiteral, markdownText } from "./markdown.js";
 
@@ -1324,6 +1325,15 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         seen.add(rule);
         emit(rule, severity, file, line.new, title, reason, action);
       };
+      const unpinned = unpinnedDependency({ path: file.path, lines: [line] });
+      if (unpinned)
+        addOnce(
+          "unpinned-dependency",
+          "medium",
+          `A ${unpinned.ecosystem} dependency uses a floating version`,
+          `An added ${unpinned.ecosystem} dependency declaration or install command does not select a fixed version.`,
+          "Pin the dependency to an exact version, or use and commit the ecosystem's lockfile so CI installs a reviewed version.",
+        );
       const secret = secretRule(text, file.path);
       if (secret === "private-key")
         addOnce(
