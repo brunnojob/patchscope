@@ -47,7 +47,13 @@ function requirementIsFloating(text) {
   const match = line.match(/^[A-Za-z0-9][A-Za-z0-9_.-]*(?:\[[^\]]+\])?\s*(.*)$/);
   if (!match) return false;
   const spec = match[1].trim().split(/\s+--hash[= ]|\s+\\$/)[0];
-  if (spec.startsWith("@")) return false;
+  if (spec.startsWith("@")) {
+    const directUrl = spec.slice(1).split(/\s*;/, 1)[0].trim();
+    if (!/^(?:git|hg|svn|bzr)\+/i.test(directUrl)) return true;
+    const urlWithoutFragment = directUrl.split("#", 1)[0];
+    const revision = urlWithoutFragment.match(/@([^/@]+)$/);
+    return !revision || !/^[a-f0-9]{7,40}$/i.test(revision[1]);
+  }
   return !/^(?:===|==)\s*[^\s;*]+(?:\s*;.*)?$/.test(spec);
 }
 
@@ -58,10 +64,11 @@ function commandPackages(args, kind) {
     "--index-url", "--extra-index-url", "--trusted-host", "--platform",
     "--install-strategy", "--tag", "--registry", "--omit", "--include",
     "--save-prefix", "--prefix", "--cache", "--userconfig", "--globalconfig",
-    "--script-shell", "--lockfile-version", "-t", "--target", "-w", "--workspace",
+    "--script-shell", "--lockfile-version", "--report", "-t", "--target", "-w", "--workspace",
   ]);
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
+    if (arg.startsWith("--report=")) continue;
     if (valueOptions.has(arg)) {
       index++;
       continue;
