@@ -101,6 +101,35 @@ test("Compose inline flow sequences and quoted block scalars detect enabled flag
   ]) assert.equal(findings(added("compose.production.yml", text)).length, 0, text);
 });
 
+test("Kubernetes ConfigMap data detects quoted GraphQL environment flags", () => {
+  const report = findings(added("k8s/graphql-config.yaml", [
+    "apiVersion: v1",
+    "kind: ConfigMap",
+    "metadata:",
+    "  name: graphql-config",
+    "data:",
+    '  GRAPHIQL: "true"',
+  ].join("\n")));
+  assert.equal(report.length, 1);
+  assert.equal(report[0].line, 6);
+  assert.equal(report[0].severity, "medium");
+
+  for (const text of [
+    [
+      "apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: graphql-config",
+      "data:", '  GRAPHIQL: "false"',
+    ].join("\n"),
+    [
+      "apiVersion: v1", "kind: Deployment", "metadata:", "  name: app",
+      "data:", '  GRAPHIQL: "true"',
+    ].join("\n"),
+    [
+      "apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: graphql-config",
+      "data:", '  OTHER_SETTING: "true"',
+    ].join("\n"),
+  ]) assert.equal(findings(added("k8s/graphql-config.yaml", text)).length, 0, text);
+});
+
 test("Kubernetes name/value environment pairs are detected in either field order", () => {
   const valueFirst = [
     "diff --git a/deployment.yaml b/deployment.yaml",

@@ -371,6 +371,8 @@ function graphqlDeploymentSetting(file) {
   if (!/\.ya?ml$/i.test(file.path)) return null;
   let envIndent = null;
   let envItem = null;
+  let inConfigMap = false;
+  let configMapDataIndent = null;
   const enabled = (name, value) =>
     graphqlFlagName.test(name || "") &&
     /^true$/i.test(String(value ?? "").replace(/^(['"])(.*)\1$/, "$2").trim());
@@ -384,6 +386,28 @@ function graphqlDeploymentSetting(file) {
     const { text } = entry;
     const indent = text.search(/\S/);
     if (indent < 0) continue;
+
+    if (/^\s*---\s*(?:#.*)?$/.test(text)) {
+      inConfigMap = false;
+      configMapDataIndent = null;
+    }
+    const kind = /^\s*kind:\s*["']?([A-Za-z]+)["']?\s*(?:#.*)?$/i.exec(text);
+    if (kind) {
+      inConfigMap = kind[1].toLowerCase() === "configmap";
+      configMapDataIndent = null;
+    }
+    if (inConfigMap && /^\s*data:\s*(?:#.*)?$/i.test(text)) {
+      configMapDataIndent = indent;
+      continue;
+    }
+    if (configMapDataIndent !== null && indent <= configMapDataIndent) {
+      configMapDataIndent = null;
+    }
+    if (inConfigMap && configMapDataIndent !== null) {
+      const dataEntry = /^\s*(["']?)([A-Z0-9_]+)\1\s*:\s*(.+?)\s*(?:#.*)?$/i.exec(text);
+      if (entry.kind === "add" && dataEntry && enabled(dataEntry[2], dataEntry[3]))
+        return { line: entry.new };
+    }
 
     const inline = /^\s*(?:env|environment)\s*:\s*([\[{])(.*)([\]}])\s*(?:#.*)?$/i.exec(text);
     if (entry.kind === "add" && inline) {
