@@ -159,7 +159,9 @@ export function parseDiff(input) {
           old: oldLine++,
           new: null,
         });
-      } else if (line.startsWith(" ")) {
+      } else if (line.startsWith(" ") || (line === "" && index < lines.length - 1)) {
+        // With diff.suppressBlankEmpty, Git writes a blank context line without
+        // its space. The last item only marks the end of the input.
         oldRemaining--;
         newRemaining--;
         current.lines.push({
