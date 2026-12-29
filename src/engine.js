@@ -788,6 +788,27 @@ function opensRequestPath(text, path) {
   return false;
 }
 
+// Matched per name style, so that "sessionId" and "API_TOKEN" count but "tokenizer" does not.
+const secretName = /(?:[Tt]oken|TOKEN|[Pp]assword|PASSWORD|[Ss]ession|SESSION|[Ss]ecret|SECRET)(?:s|S)?(?![a-z])/;
+
+function weakCryptoJs(text) {
+  if (!/createHash|Math/.test(text)) return false;
+  // Blank comments and strings, except a weak algorithm name and the code inside a template literal.
+  const code = text.replace(cookieCodeToken, (token) => {
+    if (token.startsWith("/")) return " ";
+    if (/^(["'`])(?:md5|sha-?1)\1$/i.test(token)) return "WEAK_HASH";
+    return token[0] === "`" ? ` ${(token.match(/\$\{[^}]*\}/g) ?? []).join(" ")} ` : '""';
+  });
+  return /\bcreateHash\s*\(\s*WEAK_HASH\s*[,)]/.test(code) ||
+    (/(?<![\w$.])Math\s*\.\s*random\s*\(/.test(code) && secretName.test(code));
+}
+
+function weakCryptoPython(text) {
+  if (!text.includes("hashlib")) return false;
+  const code = text.replace(pythonTokens, (token) => (token[0] === "#" ? "" : '""'));
+  return /(?<![\w.])hashlib\s*\.\s*(?:md5|sha1)\s*\(/.test(code) && !/\busedforsecurity\s*=\s*False\b/.test(code);
+}
+
 // Languages that join strings with +. Template literals are read in JS and TS only.
 const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
 const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
@@ -1501,6 +1522,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A regular expression may backtrack for a very long time",
           "An added pattern repeats a group that can match the same text in many ways, such as (a+)+, so a short input that does not match can block the process; context determines whether untrusted text reaches it.",
           "Rewrite the pattern so that each repeat starts or ends with a character the inner repeat cannot match, or limit the length of the input first.",
+        );
+      if (nonTestSource && ((jsDynamicCode && weakCryptoJs(text)) || (pythonPath(file.path) && weakCryptoPython(text))))
+        addOnce(
+          "weak-crypto",
+          "medium",
+          "A weak hash or random source was added",
+          "An added line uses MD5 or SHA-1, or Math.random() beside a token, password, session or secret name; context determines whether it is unsafe.",
+          "Use SHA-256 for hashes, crypto.randomBytes() or crypto.randomUUID() for random values, and a password hash such as scrypt for passwords.",
         );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(

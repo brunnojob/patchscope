@@ -44,6 +44,7 @@ const catalog = {
   "gitignore-secret": [["high"], "Removed .gitignore line that covered secret files"],
   "path-traversal": [["medium"], "Added file operation on a path built from request data"],
   "regex-backtracking": [["medium"], "Added regular expression with nested quantifiers that can match one text in many ways"],
+  "weak-crypto": [["medium"], "Added MD5 or SHA-1 hash, or Math.random() for a token, password, session or secret"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

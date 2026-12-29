@@ -79,7 +79,8 @@
         "unsafe-deserialization": { "$ref": "#/$defs/severity" },
         "gitignore-secret": { "$ref": "#/$defs/severity" },
         "path-traversal": { "$ref": "#/$defs/severity" },
-        "regex-backtracking": { "$ref": "#/$defs/severity" }
+        "regex-backtracking": { "$ref": "#/$defs/severity" },
+        "weak-crypto": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -164,7 +165,8 @@
         "unsafe-deserialization",
         "gitignore-secret",
         "path-traversal",
-        "regex-backtracking"
+        "regex-backtracking",
+        "weak-crypto"
       ]
     },
     "relativePath": {

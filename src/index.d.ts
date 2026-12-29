@@ -11,7 +11,7 @@ export const ruleIds: readonly [
   "dockerfile-root-user", "dockerfile-latest-tag", "localhost-config", "world-writable", "debug-leftover", "untracked-todo",
   "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html", "mobile-config", "kubernetes-privileged",
   "cloud-exposure", "prototype-pollution", "insecure-cookie", "unsafe-deserialization",
-  "gitignore-secret", "path-traversal", "regex-backtracking",
+  "gitignore-secret", "path-traversal", "regex-backtracking",, "weak-crypto"
 ];
 export type RuleId = typeof ruleIds[number];
 
