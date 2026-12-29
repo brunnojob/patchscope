@@ -229,9 +229,9 @@ function isSlowPattern(source, flags = "") {
 
 // Comments, strings, regular expressions and the code between them. The limits
 // keep a line with many unclosed brackets fast.
-const tokens = /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)|\/((?:\\.|\[(?:\\.|[^\]\\]){0,1000}\]|[^\\/[]){1,1000})\/([a-z]*)|[\w$]+|\S/g;
+const tokens = /\/\/[^]*|\/\*[^]*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)|\/((?:\\.|\[(?:\\.|[^\]\\]){0,1000}\]|[^\\/[]){1,1000})\/([a-z]*)|[\w$]+|=>|\S/g;
 // A slash starts a regular expression where a value is expected, and divides after one.
-const beforeRegex = /^(?:[(,=:[!&|?{;+\-*%~^>]|return|typeof|case|in|of|do|else|void|delete|throw|new|await|yield|default)$/;
+const beforeRegex = /^(?:[(,=:[!&|?{;+\-*%~^]|=>|return|typeof|case|in|of|do|else|void|delete|throw|new|await|yield|default)$/;
 const escapes = { n: "\n", r: "\r", t: "\t", v: "\v", f: "\f", b: "\b", 0: "\0" };
 
 // The value of a complete string without inserted values.

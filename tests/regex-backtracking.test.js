@@ -99,6 +99,7 @@ test("comments, strings and divisions are not read as patterns", () => {
     "const ratio = sum(x) /(a+b)+count/ 2;",
     "const ratio = list[0] /(a+b)+(+count)/ 2;",
     "return <b>(a+)+</b>;",
+    "return <code>/(a+)+/</code>;",
     "const broken = /(a+)+",
     "const broken = /(a+)+)/;",
     "const broken = /((a+)+/;",
@@ -144,6 +145,7 @@ test("hostile lines are read quickly", () => {
     "(".repeat(60_000) + ")+", "a/[/".repeat(15_000) + ")+", "/[/]".repeat(15_000) + ")+", "(a{9}){9}".repeat(6000),
     "= /" + "(".repeat(450) + "a+" + ")+b".repeat(180) + "/", "= /((((a{9}){9}){9}){9}b?)+/,".repeat(2000),
     `= ${wide},`.repeat(80), "RegExp('".repeat(7000) + ")+",
+    "/* ".repeat(20_000) + "\u2028 )+",
   ]) found(text);
   assert.ok(performance.now() - start < 3000);
 });
