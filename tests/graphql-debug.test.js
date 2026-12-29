@@ -112,6 +112,14 @@ test("unrelated Kubernetes environment variables and unchanged pairs stay quiet"
   ].join("\n"))).length, 0);
 });
 
+test("Graphene-Django GraphQLView.as_view enables GraphiQL through Python keyword arguments", () => {
+  const report = findings(added("app/graphql/views.py", "urlpatterns = GraphQLView.as_view(graphiql=True)"));
+  assert.equal(report.length, 1);
+  assert.equal(report[0].severity, "low");
+  assert.equal(findings(added("app/graphql/views.py", "urlpatterns = GraphQLView.as_view(graphiql=False)")).length, 0);
+  assert.equal(findings(added("app/graphql/views.py", "other_view.as_view(graphiql=True)")).length, 0);
+});
+
 test("other non-development source settings are reported at low severity", () => {
   for (const text of [
     "const options = { introspection: true };",

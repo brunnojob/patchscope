@@ -1426,6 +1426,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
       const graphqlDebugSetting =
         /(?:^\s*|[,{]\s*)["']?(?:(?:enable)?introspection|playground|graphiql)["']?\s*:\s*true\b/i.test(text) ||
+        /\bGraphQLView\s*\.\s*as_view\s*\([^)]*\bgraphiql\s*=\s*True\b/i.test(text) ||
         (/(?:^|\/)\.env(?:[._-][^/]*)?$/i.test(file.path) &&
           /^\s*(?:export\s+)?(?:graphql_)?(?:enable_)?(?:introspection|playground|graphiql)\s*=\s*["']?true["']?(?:\s*(?:#.*)?)?$/i.test(text));
       if (nonTestSource && !debugOnlyPath.test(file.path) &&
