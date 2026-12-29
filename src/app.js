@@ -18,7 +18,8 @@ let report = null,
   patchFiles = [],
   config,
   hotfixDemo = false,
-  sharedReview = false;
+  sharedReview = false,
+  findingIndex = -1;
 function notify(message, duration = 3500) {
   $("toast").textContent = message;
   $("toast").classList.add("show");
@@ -31,7 +32,7 @@ function sizeLabel() {
 }
 const previewLimit = 1500;
 
-function inspectFile(index, finding) {
+function inspectFile(index, finding, { moveFocus = true } = {}) {
   const file = patchFiles[index];
   if (!file) return;
   $("filePicker").value = String(index);
@@ -60,15 +61,20 @@ function inspectFile(index, finding) {
   diff.scrollTop = 0;
   diff.scrollLeft = 0;
   if (!finding) return;
-  const target = diff.querySelector(".is-target");
-  (target ?? diff).focus({ preventScroll: true });
-  (target ?? diff).scrollIntoView({ block: "nearest", inline: "nearest" });
-  notify(target
-    ? `Showing ${file.path}, new line ${finding.line}.`
-    : `Showing ${file.path}. No exact diff line is available for this prompt.`);
+  const target = diff.querySelector?.(".is-target");
+  if (moveFocus) {
+    (target ?? diff).focus({ preventScroll: true });
+    (target ?? diff).scrollIntoView({ block: "nearest", inline: "nearest" });
+    notify(target
+      ? `Showing ${file.path}, new line ${finding.line}.`
+      : `Showing ${file.path}. No exact diff line is available for this prompt.`);
+  } else if (target) {
+    diff.scrollTop = Math.max(0, (target.offsetTop ?? 0) - (diff.clientHeight ?? 0) / 3);
+  }
 }
 function renderFindings() {
   if (!report) return;
+  findingIndex = -1;
   const findings = filterFindings(report.findings, {
     query: $("search").value,
     severity: $("filter").value,
@@ -77,8 +83,8 @@ function renderFindings() {
   $("findings").innerHTML = findings.length
     ? findings
         .map(
-          (f) =>
-            `<article class="finding"><div class="finding-top"><span class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} <span aria-hidden="true">›</span></button></div><code class="finding-rule">${esc(f.rule)}</code><h4>${esc(f.title)}</h4><p>${esc(f.reason)}</p><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label></article>`,
+          (f, i) =>
+            `<article class="finding" data-finding-id="${esc(f.id)}" tabindex="-1" aria-labelledby="finding-sev-${i} finding-title-${i}"><div class="finding-top"><span id="finding-sev-${i}" class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} <span aria-hidden="true">›</span></button></div><code class="finding-rule">${esc(f.rule)}</code><h4 id="finding-title-${i}">${esc(f.title)}</h4><p>${esc(f.reason)}</p><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label></article>`,
         )
         .join("")
     : `<div class="empty-state"><strong>${report.findings.length ? "No signals match these filters." : "A focused patch. No heuristic flags."}</strong><p>${report.findings.length ? "Change the search or filters to see more prompts." : "Review the change and run the relevant tests as usual."}</p></div>`;
@@ -95,6 +101,7 @@ function resetFilters() {
 function showError(error) {
   report = null;
   patchFiles = [];
+  findingIndex = -1;
   $("results").hidden = true;
   $("error").hidden = false;
   $("error").textContent = error.message;
@@ -200,10 +207,90 @@ $("findings").onclick = (event) => {
   const id = event.target.closest("[data-finding]")?.dataset.finding;
   const finding = report?.findings.find((item) => item.id === id);
   if (finding) {
+    const card = event.target.closest(".finding");
+    const cards = [...($("findings").querySelectorAll?.(".finding") ?? [])];
+    if (card) findingIndex = cards.indexOf(card);
     const index = patchFiles.findIndex((file) => file.path === finding.path);
     inspectFile(index, finding);
   }
 };
+function isTypingTarget(target) {
+  if (!target || typeof target !== "object") return false;
+  if (target.isContentEditable || target.closest?.('[contenteditable]:not([contenteditable="false"])')) return true;
+  const tag = target.tagName?.toUpperCase?.();
+  if (tag === "TEXTAREA") return true;
+  if (tag === "INPUT") {
+    const type = target.type?.toLowerCase?.();
+    return !type || !["checkbox", "radio", "button", "submit", "reset", "file"].includes(type);
+  }
+  return false;
+}
+function searchBox() {
+  return $("search") ?? document.querySelector?.('#results input[type="search"]');
+}
+function clearActiveFilters() {
+  let changed = false;
+  for (const id of ["filter", "ruleFilter"]) {
+    const select = $(id);
+    if (select?.value && select.value !== "all") {
+      select.value = "all";
+      changed = true;
+    }
+  }
+  const search = searchBox();
+  if (search?.value) {
+    search.value = "";
+    changed = true;
+  }
+  if (changed) renderFindings();
+  return changed;
+}
+function jumpFinding(step) {
+  const cards = [...($("findings")?.querySelectorAll?.(".finding") ?? [])];
+  if (!cards.length) return false;
+  const activeCard = document.activeElement?.closest?.(".finding");
+  const activeIdx = activeCard ? cards.indexOf(activeCard) : -1;
+  const base = activeIdx !== -1 ? activeIdx : findingIndex;
+  const next = base < 0 ? 0 : Math.min(cards.length - 1, Math.max(0, base + step));
+  findingIndex = next;
+  const card = cards[next];
+  card.focus?.({ preventScroll: true });
+  card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  const id = card.dataset?.findingId ?? card.querySelector?.("[data-finding]")?.dataset?.finding;
+  const finding = report?.findings.find((item) => item.id === id);
+  if (finding) {
+    const fileIndex = patchFiles.findIndex((file) => file.path === finding.path);
+    inspectFile(fileIndex, finding, { moveFocus: false });
+  }
+  return true;
+}
+document.addEventListener("keydown", (event) => {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    isTypingTarget(event.target) ||
+    isTypingTarget(document.activeElement) ||
+    !report ||
+    $("results")?.hidden
+  ) {
+    return;
+  }
+  if (event.key === "j" || event.key === "k") {
+    if (jumpFinding(event.key === "j" ? 1 : -1)) event.preventDefault();
+  } else if (event.key === "/") {
+    const input = searchBox();
+    if (input && !input.hidden && !input.disabled) {
+      event.preventDefault();
+      input.focus();
+      input.select?.();
+    }
+  } else if (event.key === "Escape") {
+    if (clearActiveFilters()) event.preventDefault();
+  }
+});
 $("clear").onclick = () => {
   patchRead++;
   configRead++;
@@ -214,6 +301,7 @@ $("clear").onclick = () => {
   for (const id of ["error", "warnings", "stats", "resultTitle", "resultSubtitle"]) $(id).replaceChildren();
   report = null;
   patchFiles = [];
+  findingIndex = -1;
   config = undefined;
   hotfixDemo = false;
   leaveSharedReview();

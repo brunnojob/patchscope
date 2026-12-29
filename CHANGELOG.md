@@ -8,6 +8,7 @@
 - Added a search box and a rule ID dropdown to the Workbench review prompts. The search matches file names, keywords and rule IDs, works offline, and combines with the severity filter. **Reset filters** clears all three (#147).
 - Added `--range BASE..HEAD` (also `BASE...HEAD`) to review a multi-commit branch range, with a clear error for an invalid range (#145).
 
+- Added Workbench keyboard shortcuts: `j` and `k` move through visible review prompts and sync the diff view, `/` focuses the search input when available, and `Esc` resets active filters while ignoring typing inside inputs and textareas (#148).
 - Added a configurable `gitignore-secret` review prompt for patches that remove a `.gitignore` pattern for `.env` files, private keys or credentials without a pattern that still covers them (#138).
 - Added a configurable `weak-crypto` review prompt for added JavaScript, TypeScript and Python lines that use MD5 or SHA-1, or `Math.random()` for a token, password, session or secret (#132).
 - Added a configurable `unsafe-deserialization` review prompt for added Python lines that call `pickle.load`, `pickle.loads`, or `yaml.load` without `SafeLoader` (#139).
