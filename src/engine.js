@@ -1376,10 +1376,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Name the rule being silenced and why on the same line, or fix the underlying problem.",
         );
       if (/^\s*(?:#|\/\/|\*)/.test(text)) continue;
+      const graphqlDebugSetting =
+        /(?:^\s*|[,{]\s*)["']?(?:(?:enable)?introspection|playground|graphiql)["']?\s*:\s*true\b/i.test(text) ||
+        (/(?:^|\/)\.env(?:[._-][^/]*)?$/i.test(file.path) &&
+          /^\s*(?:export\s+)?(?:graphql_)?(?:enable_)?(?:introspection|playground|graphiql)\s*=\s*["']?true["']?(?:\s*(?:#.*)?)?$/i.test(text));
       if (nonTestSource && !debugOnlyPath.test(file.path) &&
           !/(?:^|\/)(?:dev|development|local|examples?)(?:\/|$)/i.test(file.path) &&
           !localConfigName.test(file.path.split("/").at(-1)) &&
-          /(?:^\s*|[,{]\s*)["']?(?:(?:enable)?introspection|playground|graphiql)["']?\s*:\s*true\b/i.test(text)) {
+          graphqlDebugSetting) {
         const productionGraphqlConfig = productionConfig ||
           /(?:^|[._/-])(?:prod|production|release)(?:[._/-]|$)/i.test(file.path);
         addOnce(

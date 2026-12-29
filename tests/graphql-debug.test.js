@@ -21,7 +21,7 @@ test("production paths flag added introspection, Playground and GraphiQL setting
   const cases = [
     ["config/production.yml", "graphql:\n  introspection: true", 2],
     ["config/prod.json", '{\n  "playground": true\n}', 2],
-    [".env.production", "graphiql: true", 1],
+    [".env.production", "GRAPHIQL=true", 1],
   ];
   for (const [path, text, line] of cases) {
     const report = findings(added(path, text));
@@ -30,6 +30,24 @@ test("production paths flag added introspection, Playground and GraphiQL setting
     assert.equal(report[0].severity, "medium", path);
     assert.match(report[0].action, /authentication|network restrictions/i);
   }
+});
+
+test("dotenv assignments enable the rule only for supported GraphQL flags", () => {
+  for (const text of [
+    "GRAPHIQL=true",
+    "ENABLE_INTROSPECTION=true",
+    'export GRAPHQL_PLAYGROUND = "true" # intentionally enabled',
+  ]) {
+    const report = findings(added(".env.production", text));
+    assert.equal(report.length, 1, text);
+    assert.equal(report[0].severity, "medium", text);
+  }
+  for (const text of [
+    "GRAPHIQL=false",
+    "GRAPHIQL= trueish",
+    "# GRAPHIQL=true",
+    "OTHER_SETTING=true",
+  ]) assert.equal(findings(added(".env.production", text)).length, 0, text);
 });
 
 test("other non-development source settings are reported at low severity", () => {
