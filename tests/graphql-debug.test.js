@@ -50,6 +50,59 @@ test("dotenv assignments enable the rule only for supported GraphQL flags", () =
   ]) assert.equal(findings(added(".env.production", text)).length, 0, text);
 });
 
+test("Compose environment entries detect enabled GraphQL flags", () => {
+  for (const text of ["      - GRAPHIQL=true", '      - GRAPHQL_ENABLE_INTROSPECTION="true"']) {
+    const report = findings(added("compose.production.yml", `environment:\n${text}`));
+    assert.equal(report.length, 1, text);
+    assert.equal(report[0].severity, "medium", text);
+  }
+  assert.equal(findings(added("compose.production.yml", "environment:\n      - GRAPHIQL=false")).length, 0);
+});
+
+test("Kubernetes name/value environment pairs are detected when either line changes", () => {
+  const fromExistingName = [
+    "diff --git a/deployment.yaml b/deployment.yaml",
+    "--- a/deployment.yaml",
+    "+++ b/deployment.yaml",
+    "@@ -1,2 +1,3 @@",
+    " env:",
+    "   - name: GRAPHIQL",
+    '+      value: "true"',
+  ].join("\n");
+  const fromExistingValue = [
+    "diff --git a/deployment.yaml b/deployment.yaml",
+    "--- a/deployment.yaml",
+    "+++ b/deployment.yaml",
+    "@@ -1,2 +1,3 @@",
+    " env:",
+    "+   - name: GRAPHIQL",
+    '       value: "true"',
+  ].join("\n");
+  assert.equal(findings(fromExistingName).length, 1);
+  assert.equal(findings(fromExistingName)[0].line, 3);
+  assert.equal(findings(fromExistingName)[0].severity, "medium");
+  assert.equal(findings(fromExistingValue).length, 1);
+  assert.equal(findings(fromExistingValue)[0].line, 2);
+});
+
+test("unrelated Kubernetes environment variables and unchanged pairs stay quiet", () => {
+  const unrelated = [
+    "diff --git a/deployment.yaml b/deployment.yaml",
+    "--- a/deployment.yaml",
+    "+++ b/deployment.yaml",
+    "@@ -1,3 +1,4 @@",
+    " env:",
+    "   - name: OTHER_SETTING",
+    '     value: "true"',
+    "+  - name: GRAPHIQL",
+  ].join("\n");
+  assert.equal(findings(unrelated).length, 0);
+  assert.equal(findings(added("deployment.yaml", [
+    "name: GRAPHIQL",
+    'value: "true"',
+  ].join("\n"))).length, 0);
+});
+
 test("other non-development source settings are reported at low severity", () => {
   for (const text of [
     "const options = { introspection: true };",

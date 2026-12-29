@@ -207,7 +207,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `credential` | High | Known token formats, credential-bearing URLs, suspicious literals, or a hardcoded signing key in a same-line `jwt.sign(...)` call |
 | `workflow-privilege` | Medium or high | Added privileged PR trigger, `write-all`, untrusted head checkout, or visible execution under `pull_request_target` |
 | `workflow-secret` | High | GitHub secret expression interpolated directly into a workflow `run` script |
-| `graphql-debug` | Low or medium | Added GraphQL introspection, Playground or GraphiQL setting enabled outside test/dev-only files (medium in production config paths) |
+| `graphql-debug` | Low or medium | Added GraphQL introspection, Playground or GraphiQL setting enabled in source/config, dotenv, Compose or Kubernetes environment settings outside test/dev-only files (medium in production config paths) |
 | `ci-check-removed` | Medium | Recognized lint or typecheck commands removed from a workflow without visible replacement |
 | `unpinned-action` | Medium | Added or changed workflow step `uses` reference not pinned to a full 40-character commit SHA |
 | `dockerfile-root-user`, `dockerfile-latest-tag` | Medium | Added `USER root` or `FROM <image>:latest` in a `Dockerfile*` |

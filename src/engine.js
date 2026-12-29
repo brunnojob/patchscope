@@ -352,6 +352,49 @@ const productionConfigPath = (path) =>
     /(?:^|\/)(?:docker-)?compose[^/]*\.ya?ml$/i.test(path) ||
     /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
 
+const graphqlFlagName = /^(?:GRAPHQL_)?(?:ENABLE_)?(?:INTROSPECTION|PLAYGROUND|GRAPHIQL)$/i;
+function graphqlDeploymentSetting(file) {
+  if (!/\.ya?ml$/i.test(file.path)) return null;
+  let envIndent = null, envName = null;
+  for (const entry of file.lines) {
+    if (entry.kind === "hunk" || entry.kind === "remove") continue;
+    const { text } = entry;
+    const indent = text.search(/\S/);
+    if (indent < 0) continue;
+    if (/^\s*(?:env|environment):\s*(?:#.*)?$/i.test(text)) {
+      envIndent = indent;
+      envName = null;
+      continue;
+    }
+    if (envIndent === null) continue;
+    if (indent <= envIndent) {
+      envIndent = null;
+      envName = null;
+      continue;
+    }
+    const name = /^\s*(?:-\s*)?name:\s*["']?([A-Z0-9_]+)["']?\s*(?:#.*)?$/i.exec(text);
+    if (name) {
+      envName = {
+        matches: graphqlFlagName.test(name[1]),
+        indent,
+        added: entry.kind === "add",
+        line: entry.new,
+      };
+      continue;
+    }
+    if (envName && indent <= envName.indent) envName = null;
+    if (envName?.matches && indent > envName.indent &&
+        /^\s*value:\s*["']?true["']?\s*(?:#.*)?$/i.test(text) &&
+        (envName.added || entry.kind === "add")) {
+      return { line: entry.kind === "add" ? entry.new : envName.line };
+    }
+    const compose = /^\s*-\s*([A-Z0-9_]+)\s*=\s*["']?true["']?\s*(?:#.*)?$/i.exec(text);
+    if (entry.kind === "add" && compose && graphqlFlagName.test(compose[1]))
+      return { line: entry.new };
+  }
+  return null;
+}
+
 const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/;
 const curlArgumentOption = /^--(?:config|cookie(?:-jar)?|data(?:-ascii|-binary|-raw|-urlencode)?|form(?:-string)?|header|output|proxy|proxy-header|request|upload-file|url|user|user-agent|write-out)$/;
 const curlShortOption = /^-[#012346aBfgGiIjJlLMnNOpqRsSvVZ]*([A-Za-z])(.*)$/;
@@ -1512,6 +1555,22 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line contains a debugger statement or console.log call that may be a leftover.",
           "Remove it, or keep it only if the output or breakpoint is intentional.",
         );
+    }
+    const deploymentGraphqlSetting = graphqlDeploymentSetting(file);
+    if (deploymentGraphqlSetting && nonTestSource && !debugOnlyPath.test(file.path) &&
+        !/(?:^|\/)(?:dev|development|local|examples?)(?:\/|$)/i.test(file.path) &&
+        !localConfigName.test(file.path.split("/").at(-1)) && !seen.has("graphql-debug")) {
+      const productionGraphqlConfig = productionConfig || kubernetesManifest(file) ||
+        /(?:^|[._/-])(?:prod|production|release)(?:[._/-]|$)/i.test(file.path);
+      emit(
+        "graphql-debug",
+        productionGraphqlConfig ? "medium" : "low",
+        file,
+        deploymentGraphqlSetting.line,
+        "GraphQL introspection or browser IDE is enabled",
+        "An added line explicitly enables schema introspection, GraphQL Playground or GraphiQL outside a test or development-only file.",
+        "Disable introspection and browser IDEs in production unless required; if they must remain enabled, protect the endpoint with authentication and network restrictions.",
+      );
     }
     if (isTest(file.path) && file.status !== "deleted" && !seen.has("test-scope")) {
       const assertionCall = /^\s*(?:assert\b)|\b(?:expect|assert(?:\.\w+)?|self\.assert\w*|pytest\.raises|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)|require\.\w+)\s*\(/;
