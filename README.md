@@ -239,6 +239,8 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 
 The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, incomplete hunks, and binary files can require manual review. Use the findings to prioritize review and testing. [Security policy](SECURITY.md)
 
+The `credential` rule reads the password in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and SQL Server URLs, also with an empty user (`redis://:password@host`) or a driver (`postgresql+psycopg2://`). It skips variables and template expressions in the password position, and placeholders such as `password` or `changeme`. A URL split over several strings or lines needs manual review.
+
 The `dynamic-code` rule flags added `eval` and `exec` calls. In JavaScript and TypeScript it also checks `new Function`, `shell: true`, and interpolated `execSync` templates. It skips tests, docs and fixtures and ignores same-line JavaScript comments and quoted examples. Multiline syntax and aliases can require manual review.
 
 The `sql-injection` rule checks template literals in JavaScript and TypeScript, and `+` concatenation in those files and in Python, Ruby, Go, Java, Kotlin, C#, Scala and Swift. It skips tests, docs and fixtures, tagged templates such as `` sql`...` ``, generated placeholders, numbers, conversions such as `Number(id)` and `CONSTANT_CASE` names, including `Tables.USERS`. An uppercase field of a variable, such as `user.ID`, is reported. It reads one line at a time and cannot tell whether a value was validated. Statements split across lines, Python f-strings and other string formatting can require manual review.
