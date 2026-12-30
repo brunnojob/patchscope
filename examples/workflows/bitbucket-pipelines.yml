@@ -1,0 +1,34 @@
+# Copy to bitbucket-pipelines.yml to review pull requests with PatchScope.
+# Uses the published CLI pinned to 2.1.0, requires no API token, and runs
+# PatchScope from a temporary directory outside the checked-out repository.
+image: node:22-bookworm
+
+pipelines:
+  pull-requests:
+    '**':
+      - step:
+          name: PatchScope review
+          script:
+            - |
+              set -euo pipefail
+              base_branch="${BITBUCKET_PR_DESTINATION_BRANCH:-}"
+              case "$base_branch" in
+                '') echo "Missing PR destination branch" >&2; exit 1 ;;
+                -*) echo "Invalid PR destination branch: '$base_branch'" >&2; exit 1 ;;
+              esac
+              git fetch --no-tags origin "$base_branch"
+              base="$(git merge-base FETCH_HEAD HEAD)"
+              review_dir="$(mktemp -d)"
+              trap 'rm -rf "$review_dir"' EXIT
+              git diff --no-ext-diff --no-textconv "$base" HEAD -- > "$review_dir/patchscope.diff"
+              status=0
+              (cd "$review_dir" && npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0 - --format markdown --fail-on high) \
+                < "$review_dir/patchscope.diff" > "$review_dir/patchscope.md" || status=$?
+              mv -fT "$review_dir/patchscope.md" patchscope.md
+              exit "$status"
+          artifacts:
+            upload:
+              - name: patchscope-review
+                paths:
+                  - patchscope.md
+                capture-on: always
