@@ -352,3 +352,19 @@ test("CLI --max-findings rejects invalid limits", () => {
     assert.match(result.stderr, /--max-findings must be a non-negative integer/);
   }
 });
+
+test("CLI --no-color and NO_COLOR omit ANSI escape sequences", () => {
+  const ansi = /\x1b\[[0-9;]*m/;
+  const withFlag = spawnSync(process.execPath, ["bin/patchscope.js", "docs/example.diff", "--no-color"], { encoding: "utf8" });
+  assert.equal(withFlag.status, 0, withFlag.stderr);
+  assert.equal(ansi.test(withFlag.stdout), false);
+  const withEnv = spawnSync(process.execPath, ["bin/patchscope.js", "docs/example.diff"], {
+    encoding: "utf8",
+    env: { ...process.env, NO_COLOR: "1" },
+  });
+  assert.equal(withEnv.status, 0, withEnv.stderr);
+  assert.equal(ansi.test(withEnv.stdout), false);
+  const help = spawnSync(process.execPath, ["bin/patchscope.js", "--help"], { encoding: "utf8" });
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /--no-color/);
+});

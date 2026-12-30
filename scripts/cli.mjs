@@ -40,6 +40,7 @@ Pass - to read a unified diff from stdin.
   --copy                   Also copy the Markdown report to the clipboard
   --interactive            Inspect finding details in a terminal
   --ci                     Disable color and prompts
+  --no-color               Disable ANSI color codes in terminal output
   -q, --quiet              Print findings without terminal summary output
   --summary-only           Print a compact terminal summary table
   --max-findings N         Show at most N terminal findings, highest severity first
@@ -74,6 +75,7 @@ const optionTypes = {
   copy: { type: "boolean" },
   interactive: { type: "boolean" },
   ci: { type: "boolean" },
+  "no-color": { type: "boolean" },
   quiet: { type: "boolean", short: "q" },
   "summary-only": { type: "boolean" },
   "max-findings": { type: "string" },
@@ -176,7 +178,7 @@ async function scan(options, input) {
   const report = options.cache
     ? await (await import("./cli-cache.mjs")).analyzeCached(patch, config, settings, packageVersion())
     : analyzeDiff(patch, config, settings);
-  const color = !options.ci && !process.env.NO_COLOR && process.stdout.isTTY && process.env.TERM !== "dumb";
+  const color = !options["no-color"] && !options.ci && !process.env.NO_COLOR && process.stdout.isTTY && process.env.TERM !== "dumb";
   let output;
   if (format === "table") output = options["summary-only"] ? renderSummary(report, { color }) : renderTerminal(report, {
     color, full: options.ci || options.interactive, quiet: options.quiet, maxFindings: options["max-findings"],
