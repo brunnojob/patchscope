@@ -7,6 +7,7 @@ import { severityRank } from "../src/change-risk.js";
 import { toSarif } from "../src/sarif.js";
 import { toGitHubAnnotations } from "../src/github.js";
 import { toJUnit } from "../src/junit.js";
+import { toCsv } from "../src/csv.js";
 import { configName, loadConfig } from "./config.mjs";
 import { gitRoot, selectInput } from "./cli-input.mjs";
 import { initialize } from "./init.mjs";
@@ -36,7 +37,7 @@ Pass - to read a unified diff from stdin.
   --pr URL|NUMBER          Review a public GitHub PR (number requires --repo)
   --json                   Emit a JSON report
   --markdown               Emit a Markdown checklist
-  --format FORMAT          table, json, markdown, sarif, github, or junit
+  --format FORMAT          table, json, markdown, sarif, github, junit, or csv
   --copy                   Also copy the Markdown report to the clipboard
   --interactive            Inspect finding details in a terminal
   --ci                     Disable color and prompts
@@ -139,8 +140,8 @@ function parseOptions() {
     values.format ??= "table";
   }
   if (values.format === "terminal") values.format = "table";
-  if (values.format && !["table", "markdown", "json", "sarif", "github", "junit"].includes(values.format))
-    throw new Error("Format must be table, markdown, json, sarif, github or junit.");
+  if (values.format && !["table", "markdown", "json", "sarif", "github", "junit", "csv"].includes(values.format))
+    throw new Error("Format must be table, markdown, json, sarif, github, junit or csv.");
   if (values.quiet && values.format && !["table", "github"].includes(values.format))
     throw new Error("--quiet is only supported with table or github output.");
   if (values["summary-only"] && (values.quiet || values.interactive || (values.format && values.format !== "table")))
@@ -185,9 +186,11 @@ async function scan(options, input) {
   });
   else if (format === "github") output = toGitHubAnnotations(report);
   else if (format === "junit") output = toJUnit(report);
+  else if (format === "csv") output = toCsv(report);
   else if (format === "markdown") output = toMarkdown(report);
   else output = JSON.stringify(format === "sarif" ? toSarif(report) : report, null, 2);
-  const warning = options.quiet && format === "table"
+  // CSV has no place for warnings, so they go to stderr as with --quiet.
+  const warning = (options.quiet && format === "table") || format === "csv"
     ? report.warnings.map((message) => "Warning: " + terminalText(message)).join("\n") : "";
   return { report, output, warning };
 }
@@ -240,7 +243,8 @@ try {
       await watchChanges(options, input);
     } else {
       const { report, output, warning } = await scan(options, input);
-      if (output) console.log(output);
+      if (options.format === "csv") process.stdout.write(output);
+      else if (output) console.log(output);
       if (warning) console.error(warning);
       if (options.copy && !copyText(toMarkdown(report)))
         console.error("PatchScope: No clipboard command worked, so nothing was copied. Use --markdown to print the report instead.");

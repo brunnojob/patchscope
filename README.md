@@ -109,6 +109,7 @@ Use Git and Node.js 22 or newer. These commands install the `v2.5.0` release fro
 | Write Markdown and fail on high or critical findings | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --staged --format markdown --fail-on high > review.md` |
 | Convert a saved diff to SARIF | `npx --yes github:brunnojob/patchscope#v2.5.0 scan changes.diff --format sarif > review.sarif` |
 | Write a JUnit XML report for a CI test dashboard | `node bin/patchscope.js scan --base main --format junit > patchscope.xml` |
+| Export findings to a spreadsheet | `node bin/patchscope.js scan --base main --format csv > patchscope.csv` |
 | Scan stdin with a specific policy | `git diff --cached \| npx --yes github:brunnojob/patchscope#v2.5.0 scan - --config team-policy.json --format json` |
 | Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope#v2.5.0 init --action-ref 0c9f80f5f093863999ab0e9d73522dbd0d63c757` |
 
@@ -126,6 +127,8 @@ On a CLI version that supports it, `patchscope scan --format github --fail-on hi
 
 `--format junit` writes JUnit XML for the test dashboards of Jenkins, GitLab, Azure Pipelines and similar tools. Each finding is a failed test case with its location, severity, reason and suggested action. A suppressed finding is a skipped test case, and a scan without findings has one passing test case. The exit code still depends only on `--fail-on`, so without it the job passes while the dashboard shows the findings. Like `--format github`, it needs a CLI version that supports it.
 
+`--format csv` writes one RFC 4180 row per finding with the columns `severity,rule_id,file,line,message`, for spreadsheets and metrics dashboards. Suppressed findings are left out, a scan without findings writes only the header, report warnings go to stderr, and a cell that would start with `=`, `+`, `-` or `@` gets a leading `'` so a spreadsheet does not run it as a formula.
+
 `--copy` also copies the Markdown report to the clipboard, ready to paste into a pull request description. It uses `pbcopy` on macOS, `clip.exe` on Windows, and `wl-copy`, `xclip` or `xsel` on Linux. The normal output and the exit code stay the same. If no clipboard command works, a notice goes to stderr.
 
 Exit codes are **0** for a completed scan below the threshold, **1** for input or analysis errors, and **2** when an active finding meets the threshold. The CLI writes the report before exiting with code 2. Existing `--json`, `--markdown`, and `--format terminal` aliases continue to work. `info` in older policies maps to `low`. JSON report version 2 emits `low` and `critical` as severity keys.
@@ -136,7 +139,7 @@ Once an npm release includes the demo flag, use `npx --yes patchscope --demo` to
 
 ### Privacy and limits
 
-Local analysis has no telemetry. An explicit `--cache` stores the last report in the user cache directory. `init` creates a workflow and policy. `hook install` writes one file in the repository’s Git hooks directory. Review file names, paths and suppression reasons before sharing reports. Only use trusted Git metadata. For an untrusted checkout, supply a saved patch or stdin instead. Analysis accepts UTF-8 text up to 2,000,000 bytes, 60,000 lines and 500 file sections. A single line is limited to 65,536 UTF-16 code units and a path to 4,096. Combined finding paths are limited to 4,000,000 UTF-16 code units. JSON policies are limited to 256,000 bytes. The preview renders at most 1,500 rows at a time. Binary markers require manual inspection. These heuristics cannot replace a test runner, SAST or a security audit.
+Local analysis has no telemetry. An explicit `--cache` stores the last report in the user cache directory and refreshes it during a cached scan once it is 24 hours old. `init` creates a workflow and policy. `hook install` writes one file in the repository’s Git hooks directory. Review file names, paths and suppression reasons before sharing reports. Only use trusted Git metadata. For an untrusted checkout, supply a saved patch or stdin instead. Analysis accepts UTF-8 text up to 2,000,000 bytes, 60,000 lines and 500 file sections. A single line is limited to 65,536 UTF-16 code units and a path to 4,096. Combined finding paths are limited to 4,000,000 UTF-16 code units. JSON policies are limited to 256,000 bytes. The preview renders at most 1,500 rows at a time. Binary markers require manual inspection. These heuristics cannot replace a test runner, SAST or a security audit.
 
 | Action mode | Minimum GitHub token permissions |
 | --- | --- |
