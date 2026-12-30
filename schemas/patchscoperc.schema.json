@@ -88,7 +88,8 @@
         "route-guard-removed": { "$ref": "#/$defs/severity" },
         "install-script": { "$ref": "#/$defs/severity" },
         "sensitive-log": { "$ref": "#/$defs/severity" },
-        "open-redirect": { "$ref": "#/$defs/severity" }
+        "open-redirect": { "$ref": "#/$defs/severity" },
+        "xxe": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -182,7 +183,8 @@
         "route-guard-removed",
         "install-script",
         "sensitive-log",
-        "open-redirect"
+        "open-redirect",
+        "xxe"
       ]
     },
     "relativePath": {

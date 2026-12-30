@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added the configurable `open-redirect` review prompt for added JavaScript, TypeScript and Python redirects and `Location` headers whose target comes from request input (#190).
+- Added the configurable `xxe` review prompt for unsafe XML parser configurations and unhardened parsers in JavaScript, TypeScript, Python and Java (#192).
 - An opt-in cache entry older than 24 hours is refreshed on the next cached scan.
 
 - Added the configurable `sensitive-log` review prompt for JavaScript, TypeScript and Python logging calls that print a password, secret, token, API key, authorization or cookie value (#195).
