@@ -31,7 +31,7 @@ const catalog = {
   "unpinned-dependency": [["medium"], "Added npm, pip or Go dependency with a floating version"],
   "localhost-config": [["medium"], "Local endpoint in a production or deployment config"],
   "world-writable": [["medium"], "Added chmod that makes files world-writable"],
-  "debug-leftover": [["low"], "Added debugger statement or console.log"],
+  "debug-leftover": [["low"], "Added JavaScript, Python or Ruby breakpoint or console.log"],
   "untracked-todo": [["low"], "Added TODO, FIXME or HACK without an issue reference"],
   "linter-suppression": [["low"], "Added lint or type-check suppression without a reason"],
   "permissive-cors": [["medium", "high"], "Wildcard CORS origin (high when paired with credentials)"],

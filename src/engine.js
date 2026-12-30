@@ -779,12 +779,20 @@ function hasUntrackedTodo(text, syntax) {
   return false;
 }
 
-const debugLeftoverPath = (path) =>
-  /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
 const dynamicCodePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
 const legacyDynamicCode = /\b(?:eval|exec)\s*\(/;
 const dynamicCodeJs = /\bnew\s+Function\s*\(|(?:\bshell|["']shell["'])\s*:\s*true\b/;
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
+
+function debugLeftoverCheck(path) {
+  if (isTest(path) || /(^|\/)bin\//.test(path)) return null;
+  if (dynamicCodePath(path)) return (text) => debugLeftover.test(text);
+  if (pythonPath(path))
+    return (text) => /(?<![\w.])(?:pdb\s*\.\s*set_trace|(?=breakpoint)(?<!\bdef\s+)breakpoint)\s*\(\s*\)/.test(text.replace(pythonTokens, "_"));
+  if (/\.rb$/i.test(path) && !/_spec\.rb$/i.test(path))
+    return (text) => /(?<![\w.$@:])binding\s*\.\s*pry(?![\w!?])/.test(text.replace(pythonTokens, "_"));
+  return null;
+}
 
 function runsDynamicJavaScript(text) {
   if (!/\b(?:eval|exec|execSync|Function|shell)\b/.test(text)) return false;
@@ -1688,7 +1696,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);
-    const debugLeftoverRelevant = debugLeftoverPath(file.path);
+    const hasDebugLeftover = debugLeftoverCheck(file.path);
     const sourceFile = !documentationOrFixturePath(file.path);
     const nonTestSource = sourceFile && !isTest(file.path);
     if (nonTestSource && config.rules["permissive-cors"] !== "off" &&
@@ -1973,12 +1981,12 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line passes a value to an HTML sink that does not escape it; context determines whether it is unsafe.",
           "Trace where the value comes from. Render it as text, or sanitize it with a maintained library first.",
         );
-      if (debugLeftoverRelevant && debugLeftover.test(text))
+      if (hasDebugLeftover?.(text))
         addOnce(
           "debug-leftover",
           "low",
           "Debug statement was added",
-          "An added line contains a debugger statement or console.log call that may be a leftover.",
+          "An added line contains a breakpoint or console.log call that may be a debugging leftover.",
           "Remove it, or keep it only if the output or breakpoint is intentional.",
         );
     }
