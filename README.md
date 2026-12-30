@@ -234,6 +234,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `path-traversal` | Medium | Added file operation, such as `fs.readFile`, `res.sendFile` or Python `open`, on a path built from request data. See the `path-traversal` note below. |
 | `regex-backtracking` | Medium | Added JavaScript or TypeScript regular expression with nested quantifiers that can match one text in many ways, such as `(a+)+`. See the `regex-backtracking` note below. |
 | `ssrf` | Medium | Added outbound HTTP call, such as `fetch`, `axios.get` or `requests.get`, to a URL taken from request data. See the `ssrf` note below. |
+| `shell-injection` | Medium | Added Python or Go shell command, such as `subprocess.run(..., shell=True)`, `os.system` or `exec.Command("sh", "-c", ...)`, built from inserted values. See the `shell-injection` note below. |
 | `unsafe-deserialization` | Medium | Added Python `pickle.load`, `pickle.loads`, or `yaml.load` without `SafeLoader`. See the `unsafe-deserialization` note below. |
 | `weak-crypto` | Medium | Added `createHash('md5')`, `createHash('sha1')`, `hashlib.md5` or `hashlib.sha1`, or `Math.random()` on a line that names a token, password, session or secret. See the `weak-crypto` note below. |
 | `unsafe-html` | Medium | Added raw HTML sink (`dangerouslySetInnerHTML`, `v-html`, `{@html}`, `innerHTML =`, `outerHTML =`, `document.write()`). See the `unsafe-html` note below. |
@@ -284,6 +285,8 @@ whose URL contains `req.params`, `req.query` or `req.body`, or the Flask, Django
 starts with a fixed host and path, or a value wrapped in `encodeURIComponent()` or `quote_plus()`, is skipped.
 Custom validators and lookups still need review. It reads one line at a time: a request value stored in a variable first is missed, and an allowlist check on
 another line is not seen, so context determines whether a finding is unsafe.
+
+The `shell-injection` rule reads Python and Go files outside tests, docs and fixtures. It flags `os.system`, `os.popen`, `subprocess.getoutput`, `subprocess` calls with `shell=True`, and `exec.Command` or `exec.CommandContext` that start a shell with `-c`, when the command contains an f-string value, `%`, `.format()`, `fmt.Sprintf` or `+` concatenation. Literals, `CONSTANT_CASE` names, number conversions and values wrapped in `shlex.quote()` are not flagged. It reads one line at a time, so calls split over lines, commands built in a variable first and functions imported by name can require manual review. JavaScript and TypeScript commands are covered by `dynamic-code`.
 
 The `insecure-cookie` rule reads JavaScript and TypeScript files outside tests, docs and fixtures. It flags added `res.cookie(...)` lines with `httpOnly: false`, `secure: false`, or `sameSite: 'none'` without `secure: true`, and `setHeader`, `header`, `append` or `set` calls passing a `Set-Cookie` header with `HttpOnly=false`, `Secure=false`, or `SameSite=None` without `Secure`. It ignores comments and quoted examples, reads one line at a time, and does not see options or header values split across lines. Cookies configured through other helpers, other file types, and option values held in variables can require manual review.
 

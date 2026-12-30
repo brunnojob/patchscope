@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the configurable `shell-injection` review prompt for Python and Go shell commands built from interpolated or concatenated values (#185).
 - Files that Git reports as copied and then edited keep the `copied` status. They counted as renamed, so lines left out of the copy were reported as removed from the original file, for example by `gitignore-secret`, `breaking-signature` and `lockfile`.
 - Read complete paths from patches made with Git's `diff.noprefix` setting. Binary and mode-only changes lost the part of the path before a space, and paths in a top-level `a/` or `b/` folder lost that folder.
 - `credential` now reports `redis://:password@host` and passwords in `rediss`, `mariadb`, `mssql`, `sqlserver` and `scheme+driver` database URLs. Variables, template expressions and placeholders in the password position are no longer reported (#141).
