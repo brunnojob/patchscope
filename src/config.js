@@ -8,7 +8,7 @@ export const ruleIds = Object.freeze([
   "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html", "mobile-config", "kubernetes-privileged",
   "cloud-exposure", "prototype-pollution", "insecure-cookie", "unsafe-deserialization",
   "gitignore-secret", "path-traversal", "regex-backtracking", "weak-crypto", "ssrf", "shell-injection",
-  "route-guard-removed", "install-script", "sensitive-log",
+  "route-guard-removed", "install-script", "sensitive-log", "open-redirect",
 ]);
 export const configLimit = 256_000;
 

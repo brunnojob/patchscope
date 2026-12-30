@@ -52,6 +52,7 @@ const catalog = {
   "route-guard-removed": [["medium"], "Removed authentication or rate-limit middleware from an Express or Fastify route"],
   "install-script": [["medium"], "Added or modified npm install lifecycle script"],
   "sensitive-log": [["medium"], "Added logging call that prints a password, secret, token, API key, authorization or cookie value"],
+  "open-redirect": [["medium"], "Added redirect or Location header whose target is taken from request data"],
 };
 
 export const listRules = () => ruleIds.map((id) => {
