@@ -56,6 +56,7 @@ const catalog = {
   "xxe": [["medium"], "Added explicit XML parser settings that permit DTDs or external entities"],
   "pipe-to-shell": [["medium"], "Added curl or wget download piped into a shell or run through $(...) or <(...)"],
   "private-ip": [["low"], "Private IPv4 address added to a config or deployment file"],
+  "local-data-file": [["medium", "high"], "Added database, dump, backup or key store file"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

@@ -91,7 +91,8 @@
         "open-redirect": { "$ref": "#/$defs/severity" },
         "xxe": { "$ref": "#/$defs/severity" },
         "pipe-to-shell": { "$ref": "#/$defs/severity" },
-        "private-ip": { "$ref": "#/$defs/severity" }
+        "private-ip": { "$ref": "#/$defs/severity" },
+        "local-data-file": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -188,7 +189,8 @@
         "open-redirect",
         "xxe",
         "pipe-to-shell",
-        "private-ip"
+        "private-ip",
+        "local-data-file"
       ]
     },
     "relativePath": {
