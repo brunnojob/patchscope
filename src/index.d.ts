@@ -12,7 +12,7 @@ export const ruleIds: readonly [
   "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html", "mobile-config", "kubernetes-privileged",
   "cloud-exposure", "prototype-pollution", "insecure-cookie", "unsafe-deserialization",
   "gitignore-secret", "path-traversal", "regex-backtracking", "weak-crypto", "ssrf", "shell-injection",
-  "route-guard-removed",
+  "route-guard-removed", "install-script",
 ];
 export type RuleId = typeof ruleIds[number];
 

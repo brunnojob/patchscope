@@ -50,6 +50,7 @@ const catalog = {
   "ssrf": [["medium"], "Added outbound HTTP request to a URL taken from request data"],
   "shell-injection": [["medium"], "Added Python or Go shell command built from interpolated or concatenated values"],
   "route-guard-removed": [["medium"], "Removed authentication or rate-limit middleware from an Express or Fastify route"],
+  "install-script": [["medium"], "Added or modified npm install lifecycle script"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

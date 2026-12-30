@@ -1436,6 +1436,40 @@ function corsCode(raw, comment) {
   }
 }
 
+function installScriptLine(file) {
+  let depth = 0, scripts = false, key = "", previous = "", keyLine = null;
+  for (const line of file.lines) {
+    if (line.kind === "remove") continue;
+    if (line.kind === "hunk") {
+      depth = 0;
+      scripts = false;
+      previous = key = "";
+      keyLine = null;
+      continue;
+    }
+    // Treat quoted commands as single tokens, even when they contain braces.
+    for (const [token] of line.text.matchAll(/"(?:[^"\\]|\\.)*"|\S/g)) {
+      // A hunk can start at a top-level property without the opening brace.
+      if (!previous && token !== "{") depth = 1;
+      if (token === "{") {
+        if (depth === 1 && previous === ":" && key === '"scripts"') scripts = true;
+        depth++;
+      } else if (token === "}") {
+        depth = Math.max(1, depth - 1);
+        if (depth === 1) scripts = false;
+      } else if (token === ":") {
+        key = previous;
+      } else if (scripts && depth === 2 && previous === ":" && /^"(?:pre|post)?install"$/.test(key) &&
+                 token.startsWith('"') && token !== '""') {
+        if (keyLine || line.kind === "add") return keyLine || line.new;
+      }
+      previous = token;
+      if (token.startsWith('"')) keyLine = line.kind === "add" ? line.new : null;
+    }
+  }
+  return null;
+}
+
 // Pair settings in the same block and hunk. Keep the last context line and
 // the last added line for each setting so an unchanged pair stays quiet.
 function permissiveCors(file) {
@@ -1704,6 +1738,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     if (nonTestSource) {
       for (const { severity, line, title, reason, action } of cloudExposure(file))
         emit("cloud-exposure", severity, file, line, title, reason, action);
+    }
+    if (nonTestSource && /(?:^|\/)package\.json$/.test(file.path)) {
+      const installLine = installScriptLine(file);
+      if (installLine)
+        emit("install-script", "medium", file, installLine,
+          "An npm install script changed",
+          "A preinstall, install or postinstall hook can run automatically when the package is installed.",
+          "Review the command and any scripts it calls before installing the package.");
     }
     const unpinned = unpinnedDependency(file);
     if (unpinned)

@@ -85,7 +85,8 @@
         "weak-crypto": { "$ref": "#/$defs/severity" },
         "ssrf": { "$ref": "#/$defs/severity" },
         "shell-injection": { "$ref": "#/$defs/severity" },
-        "route-guard-removed": { "$ref": "#/$defs/severity" }
+        "route-guard-removed": { "$ref": "#/$defs/severity" },
+        "install-script": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -176,7 +177,8 @@
         "weak-crypto",
         "ssrf",
         "shell-injection",
-        "route-guard-removed"
+        "route-guard-removed",
+        "install-script"
       ]
     },
     "relativePath": {

@@ -7,6 +7,7 @@
 - Provider-prefix credential detection (`AKIA`, `sk_live_`, `ghp_`, `xoxb-`, ...) now skips documentation placeholder examples such as `AKIAIOSFODNN7EXAMPLE` and `xoxb-XXXX...`, while still reporting a real token that appears on the same line as a placeholder (#189).
 - `unpinned-dependency` no longer reports pinned installs because of an option value, for example `pip install -i URL` or `--timeout 100`, or installs of local paths and archives such as `pip install dist/*.whl` and `npm install app.tgz`.
 - Added a **Copy checklist** button next to each Workbench finding rule group (and per-item copy in multi-finding groups) to copy ready-to-paste Markdown PR checklists offline (#201).
+- Added `install-script` to prompt review of new or modified npm install hooks in `package.json` (#196).
 - Files that Git reports as copied and then edited keep the `copied` status. They counted as renamed, so lines left out of the copy were reported as removed from the original file, for example by `gitignore-secret`, `breaking-signature` and `lockfile`.
 - Read complete paths from patches made with Git's `diff.noprefix` setting. Binary and mode-only changes lost the part of the path before a space, and paths in a top-level `a/` or `b/` folder lost that folder.
 - `credential` now reports `redis://:password@host` and passwords in `rediss`, `mariadb`, `mssql`, `sqlserver` and `scheme+driver` database URLs. Variables, template expressions and placeholders in the password position are no longer reported (#141).
