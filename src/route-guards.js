@@ -221,6 +221,16 @@ function readFile(file) {
 const literalPath = (path) => /^(["'`])([/*][^"'`]*)\1$/.exec(path)?.[2].replace(/\/?\*.*$/, "") ?? null;
 const hasGuard = (call, kind) => call.guards.some((guard) => guard.kind === kind);
 
+// Reports show line numbers of the new file: the line that follows a removed one, or the last one before it.
+function newLineAt(file, removed) {
+  const index = file.lines.indexOf(removed);
+  const inHunk = (lines) => {
+    const end = lines.findIndex(({ kind }) => kind === "hunk");
+    return lines.slice(0, end < 0 ? lines.length : end).find(({ kind }) => kind !== "remove")?.new;
+  };
+  return inHunk(file.lines.slice(index + 1)) ?? inHunk(file.lines.slice(0, index).reverse()) ?? null;
+}
+
 // Whether the patch removes the router that a guard was registered on.
 function routerRemoved(file, receiver) {
   const declaration = new RegExp(String.raw`\b(?:const|let|var)\s+${receiver.replace(/[$.]/g, "\\$&")}\s*[=:]`);
@@ -280,7 +290,7 @@ export function removedGuards(file, addedElsewhere = () => false) {
       if (call.chained && !after.some((next) => next.receiver === call.receiver && next.path === call.path)) continue;
       if (editedKinds.has(kind) || routerRemoved(file, call.receiver) || guarding.some((next) => hasGuard(next, kind) &&
           next.receiver === call.receiver && (!next.path || next.path === call.path)) || addedElsewhere(file, kind)) continue;
-      found.set(kind, { kind, shared: true, line: call.side.lineAt(at).old });
+      found.set(kind, { kind, shared: true, line: newLineAt(file, call.side.lineAt(at)) });
       continue;
     }
     let same = newRoutes.get(call.key);

@@ -36,6 +36,14 @@ test("removing an authentication check from a route is flagged on the route", ()
   assert.equal(finding.line, 6);
 });
 
+test("a removed app-wide guard is reported at its place in the new file", () => {
+  for (const [lines, line] of [
+    [[" const app = express();", "+app.use(cors());", "-app.use(requireAuth);", "-app.use(audit);", " app.use(routes);"], 7],
+    [[" const app = express();", "-app.use(requireAuth);"], 5],
+    [["-app.use(requireAuth);"], null],
+  ]) assert.equal(findings(patch(lines))[0].line, line);
+});
+
 test("common guard names and calls are recognized", () => {
   for (const guard of [
     "requireAuth", "isAuthenticated", "verifyToken", "verifyJWT", "requireAuth()", "requireAdminRole", "ensureLoggedIn('/login')",
