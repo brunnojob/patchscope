@@ -301,6 +301,6 @@ npm test
 npm run test:package
 ~~~
 
-Use a minimal synthetic diff for rule changes. The npm package exports a typed ESM API. [Contribution guide](CONTRIBUTING.md)
+Use a minimal synthetic diff for rule changes. To add one, follow [Write your first rule in 10 minutes](docs/writing-a-rule.md). The npm package exports a typed ESM API. [Contribution guide](CONTRIBUTING.md)
 
 For a release, use Node.js 24, merge the version bump, and push an annotated tag matching `package.json`. The release workflow validates, publishes to npm via OIDC, and creates a GitHub Release. Prereleases use the npm `next` tag. [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)
