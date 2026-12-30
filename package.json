@@ -27,6 +27,7 @@
     "src/index.js",
     "src/engine.js",
     "src/config.js",
+    "src/redact.js",
     "src/review-context.js",
     "src/change-risk.js",
     "src/dependencies.js",

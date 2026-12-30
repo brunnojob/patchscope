@@ -136,7 +136,7 @@ Once an npm release includes the demo flag, use `npx --yes patchscope --demo` to
 
 ### Privacy and limits
 
-Local analysis has no telemetry. An explicit `--cache` stores the last report in the user cache directory. `init` creates a workflow and policy. `hook install` writes one file in the repository’s Git hooks directory. Review file names, paths and suppression reasons before sharing reports. Only use trusted Git metadata. For an untrusted checkout, supply a saved patch or stdin instead. Analysis accepts UTF-8 text up to 2,000,000 bytes, 60,000 lines and 500 file sections. A single line is limited to 65,536 UTF-16 code units and a path to 4,096. Combined finding paths are limited to 4,000,000 UTF-16 code units. JSON policies are limited to 256,000 bytes. The preview renders at most 1,500 rows at a time. Binary markers require manual inspection. These heuristics cannot replace a test runner, SAST or a security audit.
+Local analysis has no telemetry. An explicit `--cache` stores one local report for reuse for 24 hours. Cleanup happens on the next cache access. Use `--redact` to share output without paths, source locations or free text. See the [privacy and release controls](docs/privacy-controls.md). `init` creates a workflow and policy. `hook install` writes one file in the repository’s Git hooks directory. Review file names, paths and suppression reasons before sharing reports. Only use trusted Git metadata. For an untrusted checkout, supply a saved patch or stdin instead. Analysis accepts UTF-8 text up to 2,000,000 bytes, 60,000 lines and 500 file sections. A single line is limited to 65,536 UTF-16 code units and a path to 4,096. Combined finding paths are limited to 4,000,000 UTF-16 code units. JSON policies are limited to 256,000 bytes. The preview renders at most 1,500 rows at a time. Binary markers require manual inspection. These heuristics cannot replace a test runner, SAST or a security audit.
 
 | Action mode | Minimum GitHub token permissions |
 | --- | --- |
@@ -193,7 +193,7 @@ use all findings.
 
 Run `patchscope init` from the target repository and commit the generated files. Init preserves any existing workflow or configuration. For an immutable setup, run `patchscope init --action-ref <40-character-reviewed-commit-sha>`. The generated workflow pins a reviewed Action commit by default. Review the pin before enabling write permissions.
 
-The generated workflow reads the pull request diff from GitHub and loads configuration from the PR’s base commit. It uses the built-in workflow token with `contents: read` and `pull-requests: write`. Fork PRs use the same workflow without checking out or running their code. PatchScope updates its own comment, writes a job summary, and fails at `high` or above by default. [Action inputs, outputs, and security details](docs/github-action.md) To get findings as code scanning alerts, use the [SARIF upload workflow](examples/workflows/code-scanning.yml).
+The generated workflow reads the pull request diff from GitHub and loads configuration from the PR’s base commit. It uses the built-in workflow token with `contents: read` and `pull-requests: read`. Fork PRs use the same workflow without checking out or running their code. PatchScope leaves comments off, writes a job summary, and fails at `high` or above by default. [Action inputs, outputs, and security details](docs/github-action.md) To get findings as code scanning alerts, use the [SARIF upload workflow](examples/workflows/code-scanning.yml).
 
 For other CI providers, see [Bitbucket Pipelines YAML](examples/workflows/bitbucket-pipelines.yml), [GitLab CI & Bitbucket Pipelines guide](docs/ci-integrations.md), [Azure Pipelines](examples/workflows/azure-pipelines.yml), [CircleCI](examples/workflows/.circleci/config.yml), and [Jenkins](examples/workflows/Jenkinsfile).
 
@@ -201,7 +201,7 @@ For other CI providers, see [Bitbucket Pipelines YAML](examples/workflows/bitbuc
 
 Open the [Workbench](https://brunnojob.github.io/patchscope/). Paste a unified diff or drop a `.diff` or `.patch` file onto the page. Inspect findings by severity, rule ID and file, or search them by file name, keyword or rule ID, then download Markdown, JSON, or SARIF. Analysis, configuration, and export run in the browser. The page holds the patch in memory until you clear it or close the page.
 
-**Copy share link** puts the current review into the address after `#review=`. Browsers do not send that part to a server. The link contains the findings, file names and suppression reasons, not the diff, and anyone who has it can read them. Opening it restores the same review in the Workbench. When the link would be longer than 8,000 characters, the Workbench says so and copies nothing. Share the Markdown or JSON report instead.
+**Preview & share** opens a redacted report. Inspect its JSON before downloading it or copying a link. Full details require opting in each time. Anyone with the link can read its contents. The fragment stays out of HTTP requests but may remain in history and clipboard services. Direct downloads and checklist buttons still contain original details.
 
 On the first visit, the service worker caches the static app for later offline reloads. To start entirely offline, use a local checkout and run `npm run dev`, then open the displayed localhost address. The development server serves static files and has no analysis endpoint.
 
@@ -311,4 +311,4 @@ npm run test:package
 
 Use a minimal synthetic diff for rule changes. To add one, follow [Write your first rule in 10 minutes](docs/writing-a-rule.md). The npm package exports a typed ESM API. [Contribution guide](CONTRIBUTING.md)
 
-For a release, use Node.js 24, merge the version bump, and push an annotated tag matching `package.json`. The release workflow validates, publishes to npm via OIDC, and creates a GitHub Release. Prereleases use the npm `next` tag. [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)
+Before releasing, [configure the protected environment and tag policy](docs/privacy-controls.md). For a release, use Node.js 24, merge the version bump, and push an annotated tag matching `package.json`. The release workflow validates, publishes to npm via OIDC, and creates a GitHub Release. Prereleases use the npm `next` tag. [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)

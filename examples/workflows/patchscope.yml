@@ -11,7 +11,7 @@ jobs:
   review:
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -19,5 +19,5 @@ jobs:
       - uses: brunnojob/patchscope@0c9f80f5f093863999ab0e9d73522dbd0d63c757 # reviewed Action snapshot
         with:
           github-token: ${{ github.token }}
-          comment: 'true'
+          comment: 'false'
           fail-on: high

@@ -5,7 +5,7 @@ const assets = [
   "./src/engine.js", "./src/config.js", "./src/change-risk.js", "./src/dependencies.js",
   "./src/cloud-exposure.js", "./src/unpinned-dependencies.js", "./src/regex-backtracking.js",
   "./src/markdown.js", "./src/review-context.js", "./src/sarif.js", "./src/share.js",
-  "./src/findings-filter.js",
+  "./src/findings-filter.js", "./src/redact.js",
 ].map((path) => new URL(path, self.registration.scope).href);
 const home = assets[0];
 const homePaths = new Set([new URL(home).pathname, new URL("index.html", home).pathname]);

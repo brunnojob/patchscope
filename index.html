@@ -146,12 +146,24 @@
             </div>
             <div class="export-actions">
               <button id="copyReport">Copy checklist</button
-              ><button id="copyLink">Copy share link</button
+              ><button id="copyLink">Preview &amp; share</button
               ><button id="downloadMd">Markdown ↓</button
               ><button id="downloadJson">JSON ↓</button
               ><button id="downloadSarif">SARIF ↓</button>
             </div>
           </div>
+          <dialog id="shareDialog" aria-labelledby="shareTitle">
+            <h2 id="shareTitle">Preview report</h2>
+            <p>Anyone with the link can read this report. Links are not encrypted and cannot be revoked.</p>
+            <label><input type="checkbox" id="fullReview"> Include original paths, messages and suppression reasons</label>
+            <p id="shareNotice" role="status"></p>
+            <pre id="sharePreview" tabindex="0" aria-label="Report JSON"></pre>
+            <div class="export-actions">
+              <button id="cancelShare" autofocus>Cancel</button>
+              <button id="savePreview">Download JSON</button>
+              <button id="confirmShare" class="primary">Copy link</button>
+            </div>
+          </dialog>
           <div id="stats" class="stats"></div>
           <p id="warnings" class="warning" hidden></p>
           <div class="review-layout">

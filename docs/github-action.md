@@ -4,7 +4,7 @@
 
 Run `patchscope init` in the repository that should get PR reviews. To pin the workflow when generating it, pass `--action-ref <40-character-commit-sha>`. Commit the generated workflow and `.patchscoperc.json` to the base branch. [Generated example](../examples/workflows/patchscope.yml)
 
-The workflow runs on `pull_request_target` so it can comment on fork PRs. Its permissions are `contents: read` and `pull-requests: write`. It starts the trusted PatchScope Action without a repository checkout. PatchScope downloads the diff via GitHub, uses the base commit’s configuration, and checks the reviewed commit before creating or updating its own comment. A new workflow run supersedes the previous run for that PR. Keep commands that execute PR code in a separate workflow triggered by `pull_request`.
+The generated workflow runs on `pull_request_target` with `contents: read` and `pull-requests: read`. Comments are disabled. To opt in, review the pinned Action and set both `pull-requests: write` and `comment: 'true'`. It starts the trusted PatchScope Action without a repository checkout. PatchScope downloads the diff via GitHub, uses the base commit’s configuration, and checks the reviewed commit before posting any optional comment. A new workflow run supersedes the previous run for that PR. Keep commands that execute PR code in a separate workflow triggered by `pull_request`.
 
 Set `fail-on: critical` to block only critical findings, or omit `fail-on` for advisory review. When required by branch protection, select the workflow's `review` job after it first runs. If GitHub's diff response is incomplete, the patch exceeds the limits, or the base or head changes during review, the Action fails instead of posting a partial or stale result.
 

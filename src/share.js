@@ -2,7 +2,7 @@ import { ruleIds } from "./config.js";
 
 // Browsers accept longer addresses, but chat and mail clients cut or refuse them.
 export const shareLimit = 8_000;
-const reportLimit = 2_000_000;
+export const reportLimit = 2_000_000;
 const prefix = "#review=";
 
 const text = (value) => typeof value === "string";

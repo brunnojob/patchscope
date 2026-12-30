@@ -4,6 +4,7 @@ import { join, posix } from "node:path";
 import { parseArgs } from "node:util";
 import { analyzeDiff, toMarkdown } from "../src/engine.js";
 import { severityRank } from "../src/change-risk.js";
+import { redactReport } from "../src/redact.js";
 import { toSarif } from "../src/sarif.js";
 import { toGitHubAnnotations } from "../src/github.js";
 import { toJUnit } from "../src/junit.js";
@@ -50,7 +51,8 @@ Pass - to read a unified diff from stdin.
   --only RULES             Run only these rule IDs (comma-separated, repeatable)
   --skip RULES             Turn off these rule IDs (comma-separated, repeatable)
   --list-rules             List every rule ID with its default severity and description
-  --cache                  Cache the most recent report locally
+  --cache                  Reuse the last local report for up to 24 hours
+  --redact                 Replace paths and remove free text from output
   --force                  Let hook install replace another pre-commit hook
   -h, --help               Show usage
   -v, --version            Show the package version
@@ -84,6 +86,7 @@ const optionTypes = {
   config: { type: "string" },
   only: { type: "string", multiple: true },
   skip: { type: "string", multiple: true },
+  redact: { type: "boolean" },
   cache: { type: "boolean" },
   demo: { type: "boolean" },
   "list-rules": { type: "boolean" },
@@ -116,6 +119,8 @@ function parseOptions() {
       throw new Error("Use patchscope hook install [--force] or patchscope hook uninstall.");
     return { ...values, command, action };
   }
+  if (values.redact && (values.cache || values.interactive || values["list-rules"]))
+    throw new Error("--redact cannot be combined with --cache, --interactive or --list-rules.");
   if (values.force) throw new Error("--force is only available with hook install.");
   if (values["action-ref"]) throw new Error("--action-ref is only available with init.");
   if (values["list-rules"] && (positionals.length || [...seen].some((option) => !["help", "list-rules", "format", "json"].includes(option)) ||
@@ -175,9 +180,10 @@ async function scan(options, input) {
     throw new Error("--exclude requires Node.js 22.5 or later.");
   const settings = { allowEmpty: input.kind !== "patch", exclude: options.exclude, matchesGlob: posix.matchesGlob };
   const format = options.format ?? (input.kind === "patch" && !options.interactive && !options.quiet && !options["summary-only"] ? "markdown" : "table");
-  const report = options.cache
+  const analysis = options.cache
     ? await (await import("./cli-cache.mjs")).analyzeCached(patch, config, settings, packageVersion())
     : analyzeDiff(patch, config, settings);
+  const report = options.redact ? redactReport(analysis) : analysis;
   const color = !options["no-color"] && !options.ci && !process.env.NO_COLOR && process.stdout.isTTY && process.env.TERM !== "dumb";
   let output;
   if (format === "table") output = options["summary-only"] ? renderSummary(report, { color }) : renderTerminal(report, {

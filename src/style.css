@@ -1164,3 +1164,24 @@ html[data-theme="dark"] .diff-line.hunk code { color: #a9a3c0; }
 html[data-theme="dark"] .finding:focus-visible { background: #181924; }
 html[data-theme="dark"] .diff-line.is-target { background: #2a2450; outline-color: #8a7df5; }
 html[data-theme="dark"] :is(.diff-line.is-target > span, .diff-line.is-target > b, .diff-line.is-target > code) { color: #f0ecff; }
+
+#shareDialog {
+  width: min(42rem, 94vw);
+  max-height: 90dvh;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 1.25rem;
+  color: inherit;
+  background: #fff;
+}
+html[data-theme="dark"] #shareDialog { background: #242335; }
+#shareDialog::backdrop { background: rgb(20 20 32 / 55%); }
+#sharePreview {
+  max-height: 35dvh;
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#shareDialog .export-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }

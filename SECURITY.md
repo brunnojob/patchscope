@@ -92,3 +92,7 @@ PatchScope signals are bounded heuristics.
 - The PR Action compares parsed totals with GitHub metadata and checks the base and head revision before posting. Treat omitted context and binary files as requiring source review.
 
 > If a real credential was exposed, revoke or rotate it through the provider.
+
+## Report handling
+
+Use [privacy controls](docs/privacy-controls.md) before distributing reports. Redaction retains counts, rule IDs, severity and relationships between findings. A distinctive combination can still identify a project. Links are unencrypted and cannot be revoked. The generated PR workflow is read-only by default. Existing installations need a manual review.

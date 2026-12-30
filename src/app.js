@@ -1,11 +1,13 @@
+import { redactReport } from "./redact.js";
 import { analyzeDiff, parseDiff, toMarkdown, limits } from "./engine.js";
 import { toSarif } from "./sarif.js";
-import { decodeReview, encodeReview, isReviewLink, shareLimit } from "./share.js";
+import { decodeReview, encodeReview, isReviewLink, reportLimit, shareLimit } from "./share.js";
 import { validateConfig, configLimit } from "./config.js";
 import { filterFindings, ruleIds } from "./findings-filter.js";
 import { groupFindingsByRule, toChecklistMarkdown } from "./markdown.js";
 import { examples, productionHotfixPolicy } from "./examples.js";
 const $ = (id) => document.getElementById(id);
+const shareDialog = $("shareDialog");
 const esc = (value) =>
   String(value).replace(
     /[&<>"']/g,
@@ -51,7 +53,7 @@ function inspectFile(index, finding, { moveFocus = true } = {}) {
     : Math.min(targetIndex - 20, lines.length - previewLimit);
   const lastLine = Math.min(firstLine + previewLimit, lines.length);
   diff.innerHTML = sharedReview
-    ? '<div class="empty-state">A shared link has the findings and file names, not the diff. Paste the patch above and analyze it to see the lines.</div>'
+    ? '<div class="empty-state">Shared reports omit the original diff. Paste the patch above and analyze it to see the lines.</div>'
     : file.binary
     ? '<div class="empty-state">Binary content is not available in this patch.</div>'
     : file.lines.length
@@ -113,6 +115,7 @@ function resetFilters() {
   $("ruleFilter").value = "all";
 }
 function showError(error) {
+  if (shareDialog.open) $("shareDialog").close();
   report = null;
   patchFiles = [];
   visibleFindings = [];
@@ -161,6 +164,7 @@ async function openSharedReview() {
   }
 }
 function showReport() {
+  if (shareDialog.open) $("shareDialog").close();
   $("results").hidden = false;
   const { summary } = report;
   if (hotfixDemo) {
@@ -325,6 +329,7 @@ function jumpFinding(step) {
 }
 document.addEventListener("keydown", (event) => {
   if (
+    shareDialog.open ||
     event.defaultPrevented ||
     event.isComposing ||
     event.ctrlKey ||
@@ -351,6 +356,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 $("clear").onclick = () => {
+  if (shareDialog.open) $("shareDialog").close();
   patchRead++;
   configRead++;
   $("patch").value = "";
@@ -475,19 +481,56 @@ $("copyReport").onclick = async () => {
   }
 };
 
-$("copyLink").onclick = async () => {
+let previewReport;
+
+function refreshPreview() {
+  const full = $("fullReview").checked;
+  previewReport = full ? report : redactReport(report);
+  $("shareNotice").textContent = full
+    ? "Full report. Review all fields before sharing."
+    : "Redacted. File aliases, counts, rule names and severity remain visible.";
+  $("sharePreview").textContent = JSON.stringify(previewReport, null, 2);
+}
+
+$("copyLink").onclick = () => {
   if (!report) return;
-  const hash = await encodeReview(report);
-  const link = new URL(hash, location.href).href;
-  if (link.length > shareLimit) {
-    notify(`This review needs a link of ${link.length.toLocaleString("en")} characters. Many apps cut links above ${shareLimit.toLocaleString("en")}, so nothing was copied. Share the Markdown or JSON report instead.`, 9000);
-    return;
-  }
+  $("fullReview").checked = false;
+  refreshPreview();
+  shareDialog.showModal();
+};
+$("fullReview").onchange = refreshPreview;
+$("cancelShare").onclick = () => shareDialog.close();
+shareDialog.onclose = () => {
+  previewReport = null;
+  $("sharePreview").textContent = "";
+};
+$("savePreview").onclick = () => {
+  download($("sharePreview").textContent, "application/json", "patchscope-preview.json");
+};
+$("confirmShare").onclick = async () => {
+  const selected = previewReport;
+  const button = $("confirmShare");
+  button.disabled = true;
   try {
-    await navigator.clipboard.writeText(link);
-    notify("Share link copied. It contains the findings and file names, not the diff.");
+    if (new TextEncoder().encode(JSON.stringify(selected)).length > reportLimit) {
+      $("shareNotice").textContent = "Report exceeds the restore limit. Download the preview instead.";
+      return;
+    }
+    const hash = await encodeReview(selected);
+    if (!shareDialog.open || selected !== previewReport) return;
+    const link = new URL(location.pathname, location.origin);
+    link.hash = hash;
+    if (link.href.length > shareLimit) {
+      $("shareNotice").textContent = "Report too large for a link. Download the preview instead.";
+      return;
+    }
+    await navigator.clipboard.writeText(link.href);
+    shareDialog.close();
+    notify("Share link copied.");
   } catch {
-    notify("Clipboard unavailable. Use Markdown download instead.");
+    $("shareNotice").textContent = "Cannot copy this link. Download the preview instead.";
+  } finally {
+    button.disabled = false;
   }
 };
 

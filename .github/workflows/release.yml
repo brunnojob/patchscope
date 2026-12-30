@@ -15,6 +15,9 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   publish:
+    environment: npm-release
+    if: github.ref_protected && vars.NPM_RELEASE_ENABLED == 'true'
+    timeout-minutes: 15
     needs: validate
     runs-on: ubuntu-latest
     permissions:
@@ -84,6 +87,7 @@ jobs:
           npm publish "./$tarball" --provenance --access public --tag "$channel"
 
   github-release:
+    timeout-minutes: 10
     needs: publish
     runs-on: ubuntu-latest
     permissions:
