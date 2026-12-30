@@ -184,6 +184,11 @@ comment text. Inline suppression is disabled by default.
 Use `--summary-only` for severity totals and the three riskiest files. This
 view requires terminal table output and supports `NO_COLOR` and `--ci`.
 
+Use `--max-findings N` to show the N highest-severity findings in the terminal.
+Set N to zero to hide all finding rows. The table shows how many were omitted.
+Explicit report formats such as `--json` and the `--fail-on` threshold still
+use all findings.
+
 ## GitHub Action
 
 Run `patchscope init` from the target repository and commit the generated files. Init preserves any existing workflow or configuration. For an immutable setup, run `patchscope init --action-ref <40-character-reviewed-commit-sha>`. The generated workflow pins a reviewed Action commit by default. Review the pin before enabling write permissions.
@@ -200,7 +205,7 @@ Open the [Workbench](https://brunnojob.github.io/patchscope/). Paste a unified d
 
 On the first visit, the service worker caches the static app for later offline reloads. To start entirely offline, use a local checkout and run `npm run dev`, then open the displayed localhost address. The development server serves static files and has no analysis endpoint.
 
-When review results are open and focus is outside text inputs, press `j` or `k` to jump between findings, `/` to focus the search box, and `Esc` to reset active filters.
+When review results are open and focus is outside text inputs, press `j` or `k` to jump between findings, `/` to focus the search box, and `Esc` to reset active filters. Each rule group also has a **Copy checklist** button to copy just that category as a GitHub PR checklist.
 
 ## Rules
 
@@ -304,6 +309,6 @@ npm test
 npm run test:package
 ~~~
 
-Use a minimal synthetic diff for rule changes. The npm package exports a typed ESM API. [Contribution guide](CONTRIBUTING.md)
+Use a minimal synthetic diff for rule changes. To add one, follow [Write your first rule in 10 minutes](docs/writing-a-rule.md). The npm package exports a typed ESM API. [Contribution guide](CONTRIBUTING.md)
 
 For a release, use Node.js 24, merge the version bump, and push an annotated tag matching `package.json`. The release workflow validates, publishes to npm via OIDC, and creates a GitHub Release. Prereleases use the npm `next` tag. [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)

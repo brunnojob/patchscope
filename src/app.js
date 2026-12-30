@@ -3,6 +3,7 @@ import { toSarif } from "./sarif.js";
 import { decodeReview, encodeReview, isReviewLink, shareLimit } from "./share.js";
 import { validateConfig, configLimit } from "./config.js";
 import { filterFindings, ruleIds } from "./findings-filter.js";
+import { groupFindingsByRule, toChecklistMarkdown } from "./markdown.js";
 import { examples, productionHotfixPolicy } from "./examples.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -19,7 +20,10 @@ let report = null,
   config,
   hotfixDemo = false,
   sharedReview = false,
-  findingIndex = -1;
+  findingIndex = -1,
+  visibleFindings = [],
+  lastCopyAnnouncement = "";
+const copyTimers = new WeakMap();
 function notify(message, duration = 3500) {
   $("toast").textContent = message;
   $("toast").classList.add("show");
@@ -80,12 +84,22 @@ function renderFindings() {
     severity: $("filter").value,
     rule: $("ruleFilter").value,
   });
+  visibleFindings = findings;
+  let cardIndex = 0;
   $("findings").innerHTML = findings.length
-    ? findings
-        .map(
-          (f, i) =>
-            `<article class="finding" data-finding-id="${esc(f.id)}" tabindex="-1" aria-labelledby="finding-sev-${i} finding-title-${i}"><div class="finding-top"><span id="finding-sev-${i}" class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} <span aria-hidden="true">›</span></button></div><code class="finding-rule">${esc(f.rule)}</code><h4 id="finding-title-${i}">${esc(f.title)}</h4><p>${esc(f.reason)}</p><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label></article>`,
-        )
+    ? groupFindingsByRule(findings)
+        .map(({ rule, findings: items }, groupIndex) => {
+          const cards = items
+            .map((f) => {
+              const i = cardIndex++;
+              const itemButton = items.length > 1
+                ? `<button type="button" class="copy-checklist-btn" data-copy-finding="${esc(f.id)}" aria-describedby="finding-title-${i}">Copy item</button>`
+                : "";
+              return `<article class="finding" data-finding-id="${esc(f.id)}" tabindex="-1" aria-labelledby="finding-sev-${i} finding-title-${i}"><div class="finding-top"><span id="finding-sev-${i}" class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button type="button" data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} <span aria-hidden="true">›</span></button></div><h4 id="finding-title-${i}">${esc(f.title)}</h4><p>${esc(f.reason)}</p><div class="finding-actions"><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label>${itemButton}</div></article>`;
+            })
+            .join("");
+          return `<section class="finding-group" data-rule-group="${esc(rule)}"><div class="finding-group-header"><div class="finding-group-meta"><code id="finding-group-${groupIndex}" class="finding-rule">${esc(rule)}</code><span class="finding-group-count">${items.length}</span></div><button type="button" class="copy-checklist-btn" data-copy-group="${esc(rule)}" aria-describedby="finding-group-${groupIndex}">Copy checklist</button></div>${cards}</section>`;
+        })
         .join("")
     : `<div class="empty-state"><strong>${report.findings.length ? "No signals match these filters." : "A focused patch. No heuristic flags."}</strong><p>${report.findings.length ? "Change the search or filters to see more prompts." : "Review the change and run the relevant tests as usual."}</p></div>`;
 }
@@ -101,6 +115,7 @@ function resetFilters() {
 function showError(error) {
   report = null;
   patchFiles = [];
+  visibleFindings = [];
   findingIndex = -1;
   $("results").hidden = true;
   $("error").hidden = false;
@@ -203,7 +218,51 @@ $("clearFilters").onclick = () => {
   $("search").focus();
 };
 $("filePicker").onchange = () => inspectFile(Number($("filePicker").value));
+function markCopyState(button, ok, idleLabel) {
+  clearTimeout(copyTimers.get(button));
+  button.removeAttribute?.("data-copied");
+  button.removeAttribute?.("data-failed");
+  button.setAttribute?.(ok ? "data-copied" : "data-failed", "");
+  button.textContent = ok ? "Copied" : "Copy failed";
+  copyTimers.set(
+    button,
+    setTimeout(() => {
+      button.removeAttribute?.("data-copied");
+      button.removeAttribute?.("data-failed");
+      button.textContent = idleLabel;
+    }, 2000),
+  );
+}
+function announceCopy(message) {
+  if (message === lastCopyAnnouncement) message += "\u00A0";
+  lastCopyAnnouncement = message;
+  notify(message);
+}
+async function copyFindingChecklist(button, items, label, idleLabel) {
+  if (!items.length) return;
+  try {
+    await navigator.clipboard.writeText(toChecklistMarkdown(items, label));
+    markCopyState(button, true, idleLabel);
+    announceCopy(`Copied ${items.length} ${items.length === 1 ? "prompt" : "prompts"} for ${label}.`);
+  } catch {
+    markCopyState(button, false, idleLabel);
+    announceCopy("Clipboard unavailable. Use Markdown download instead.");
+  }
+}
 $("findings").onclick = (event) => {
+  const groupButton = event.target.closest?.("[data-copy-group]");
+  if (groupButton) {
+    const rule = groupButton.dataset.copyGroup;
+    const items = visibleFindings.filter((item) => item.rule === rule);
+    copyFindingChecklist(groupButton, items, rule, "Copy checklist");
+    return;
+  }
+  const itemButton = event.target.closest?.("[data-copy-finding]");
+  if (itemButton) {
+    const item = visibleFindings.find((entry) => entry.id === itemButton.dataset.copyFinding);
+    if (item) copyFindingChecklist(itemButton, [item], item.rule, "Copy item");
+    return;
+  }
   const id = event.target.closest("[data-finding]")?.dataset.finding;
   const finding = report?.findings.find((item) => item.id === id);
   if (finding) {
@@ -301,6 +360,7 @@ $("clear").onclick = () => {
   for (const id of ["error", "warnings", "stats", "resultTitle", "resultSubtitle"]) $(id).replaceChildren();
   report = null;
   patchFiles = [];
+  visibleFindings = [];
   findingIndex = -1;
   config = undefined;
   hotfixDemo = false;

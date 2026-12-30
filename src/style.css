@@ -631,6 +631,57 @@ h1 em {
   border-radius: 4px;
   padding: 5px;
 }
+.finding-group-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  background: #faf8fc;
+  border-bottom: 1px solid #ebe9ed;
+}
+.finding-group-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.finding-group-meta .finding-rule {
+  margin-top: 0;
+}
+.finding-group-count {
+  font:
+    9px ui-monospace,
+    monospace;
+  color: #7c68b6;
+  background: #eeecfa;
+  border: 1px solid #dcd6f0;
+  border-radius: 99px;
+  padding: 2px 6px;
+  line-height: 1.2;
+}
+.copy-checklist-btn {
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 4px 9px;
+  border: 1px solid #e2ddeb;
+  border-radius: 5px;
+  background: #fff;
+  color: #5c5174;
+  font-size: 10px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.copy-checklist-btn[data-copied] {
+  border-color: #bfe2cf;
+  background: #edf7f0;
+  color: #216e55;
+}
+.copy-checklist-btn[data-failed] {
+  border-color: #e5c3c1;
+  background: #fff0ef;
+  color: #9e4747;
+}
 .finding {
   padding: 18px;
   border-bottom: 1px solid #eeeaf3;
@@ -682,6 +733,16 @@ h1 em {
   line-height: 1.8;
   color: #756382;
   margin-top: 13px;
+}
+.finding-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 13px;
+}
+.finding-actions .check-action {
+  margin-top: 0;
 }
 .check-action input {
   accent-color: var(--purple);
@@ -913,6 +974,9 @@ footer > div > span {
   .finding-tools > * {
     flex: 1 1 100%;
   }
+  .finding-actions {
+    flex-wrap: wrap;
+  }
   main,
   .nav {
     padding-inline: 18px;
@@ -1063,6 +1127,12 @@ html[data-theme="dark"] :is(.text-button, .mini-button, .path-button, .examples-
 html[data-theme="dark"] .theme-toggle { border-color: var(--line); background: transparent; color: #e7e5ef; }
 html[data-theme="dark"] .theme-toggle:hover { border-color: #5e6ad2; background: #1d1f2a; color: #e7e5ef; }
 html[data-theme="dark"] .finding-tools { border-color: var(--line); }
+html[data-theme="dark"] .finding-group-header { background: #14151a; border-color: #22232a; }
+html[data-theme="dark"] .finding-group-count { border-color: #3d375e; background: #232136; color: #b9a8f0; }
+html[data-theme="dark"] .copy-checklist-btn { border-color: var(--line); background: #181920; color: #d5d2e2; }
+html[data-theme="dark"] .copy-checklist-btn:hover { border-color: #5e6ad2; background: #202330; color: #fff; }
+html[data-theme="dark"] .copy-checklist-btn[data-copied] { border-color: #2c5a42; background: #12261b; color: #8fd0ac; }
+html[data-theme="dark"] .copy-checklist-btn[data-failed] { border-color: #5b2b2e; background: #33191a; color: #ffb3b3; }
 html[data-theme="dark"] :is(.input-panel textarea, select, .finding-tools input[type="search"]) { border-color: var(--line); background: #0c0d0f; color: #c6c3d2; }
 html[data-theme="dark"] :is(.input-panel textarea, .finding-tools input)::placeholder { color: #6f6c7b; }
 html[data-theme="dark"] :is(.error, .warning) { border-color: #5b2b2e; background: #33191a; color: #ffb3b3; }

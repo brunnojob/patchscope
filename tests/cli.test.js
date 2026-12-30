@@ -323,3 +323,32 @@ test("CLI --only and --skip reject unknown, empty and conflicting rule IDs", () 
     assert.match(result.stderr, message);
   }
 });
+
+test("CLI --max-findings limits terminal rows without changing the report or threshold", () => {
+  const scan = (...args) => spawnSync(process.execPath,
+    ["bin/patchscope.js", "docs/example.diff", ...args], { encoding: "utf8" });
+
+  const one = scan("--max-findings", "1");
+  assert.equal(one.status, 0, one.stderr);
+  assert.match(one.stdout, /1\. \[HIGH\]/);
+  assert.doesNotMatch(one.stdout, /2\. \[/);
+  assert.match(one.stdout, /3 more findings/);
+
+  const zero = scan("--max-findings", "0", "--fail-on", "high");
+  assert.equal(zero.status, 2, zero.stderr);
+  assert.doesNotMatch(zero.stdout, /1\. \[/);
+  assert.match(zero.stdout, /4 more findings/);
+
+  assert.equal(scan("--quiet", "--max-findings=1").stdout.trim().split("\n").length, 1);
+  assert.equal(scan("--max-findings", "10").stdout, scan("--format", "table").stdout);
+  assert.equal(scan("--max-findings", "1", "--json").stdout, scan("--json").stdout);
+});
+
+test("CLI --max-findings rejects invalid limits", () => {
+  for (const value of ["-1", "1.5", "abc", "9007199254740992"]) {
+    const result = spawnSync(process.execPath,
+      ["bin/patchscope.js", "docs/example.diff", "--max-findings=" + value], { encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--max-findings must be a non-negative integer/);
+  }
+});

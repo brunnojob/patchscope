@@ -14,10 +14,12 @@ function badge(level, color) {
   return color ? `\x1b[${colors[level]}m${text}\x1b[0m` : text;
 }
 
-export function renderTerminal(report, { color, full, quiet = false }) {
+export function renderTerminal(report, { color, full, quiet = false, maxFindings }) {
   const { summary, modules, findings } = report;
+  const limit = maxFindings ?? (full || quiet ? findings.length : displayLimit);
+  const visible = limit < findings.length ? findings.slice(0, limit) : findings;
   if (quiet) {
-    return findings
+    return visible
       .map((finding) => {
         const location = terminalText(finding.path) + (finding.line === null ? "" : `:${finding.line}`);
         return `${badge(finding.severity, color)} ${terminalText(finding.title)} · ${location}`;
@@ -48,12 +50,13 @@ export function renderTerminal(report, { color, full, quiet = false }) {
   if (modules.length > displayLimit) lines.push(`… ${modules.length - displayLimit} more modules (see --json or --markdown)`);
   if (findings.length) {
     lines.push("", "Review findings");
-    for (const [index, finding] of findings.slice(0, full ? findings.length : displayLimit).entries()) {
+    for (const [index, finding] of visible.entries()) {
       const location = terminalText(finding.path) + (finding.line === null ? "" : `:${finding.line}`);
       lines.push(`  ${index + 1}. ${badge(finding.severity, color)} ${finding.title} · ${location}`);
     }
-    if (!full && findings.length > displayLimit)
-      lines.push(`  … ${findings.length - displayLimit} more findings (see --interactive, --json or --markdown)`);
+    const remaining = findings.length - visible.length;
+    if (remaining)
+      lines.push(`  … ${remaining} more finding${remaining === 1 ? "" : "s"} (see --interactive, --json or --markdown)`);
   }
   if (summary.suppressed) lines.push("", `${summary.suppressed} suppressed findings (see --json or --markdown)`);
   return lines.join("\n");
