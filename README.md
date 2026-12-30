@@ -200,7 +200,7 @@ Open the [Workbench](https://brunnojob.github.io/patchscope/). Paste a unified d
 
 On the first visit, the service worker caches the static app for later offline reloads. To start entirely offline, use a local checkout and run `npm run dev`, then open the displayed localhost address. The development server serves static files and has no analysis endpoint.
 
-When review results are open and focus is outside text inputs, press `j` or `k` to jump between findings, `/` to focus the search box, and `Esc` to reset active filters.
+When review results are open and focus is outside text inputs, press `j` or `k` to jump between findings, `/` to focus the search box, and `Esc` to reset active filters. Each rule group also has a **Copy checklist** button to copy just that category as a GitHub PR checklist.
 
 ## Rules
 

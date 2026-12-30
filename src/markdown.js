@@ -10,3 +10,31 @@ export function markdownText(value) {
 export function markdownLiteral(value) {
   return `<code>${markdownText(value)}</code>`;
 }
+
+export function groupFindingsByRule(findings) {
+  const groups = new Map();
+  for (const finding of findings) {
+    if (!groups.has(finding.rule)) groups.set(finding.rule, []);
+    groups.get(finding.rule).push(finding);
+  }
+  return [...groups].map(([rule, items]) => ({ rule, findings: items }));
+}
+
+export function toChecklistMarkdown(findings, label) {
+  if (!findings.length) return "";
+  const heading = label ?? findings[0].rule;
+  const lines = [`## ${markdownLiteral(heading)} (${findings.length})`, ""];
+  for (const finding of findings) {
+    lines.push(
+      `### ${markdownText(finding.title)}`,
+      "",
+      `File: ${markdownLiteral(finding.path)}${finding.line == null ? "" : ` · new line ${finding.line}`}`,
+      "",
+      markdownText(finding.reason),
+      "",
+      `- [ ] ${markdownText(finding.action)}`,
+      "",
+    );
+  }
+  return lines.join("\n").trimEnd() + "\n";
+}
