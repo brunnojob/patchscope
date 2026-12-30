@@ -3,18 +3,22 @@
 // are read separately and compared per route, so a guard that is reformatted,
 // moved or replaced by another one of its kind stays quiet.
 
+// Limits that keep a hostile patch fast: the text read per argument, and the calls compared per file.
+const maxText = 2000;
+const maxSteps = 2_000_000;
+
 // Names are split into words first: verifyJWT is "verify jwt".
 const words = (name) => name.replace(/([a-z\d])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, "$1$3 $2").replace(/[_$\s]+/g, " ").trim().toLowerCase();
 const subject = "auth|authn|authz|authed|authenticated|authentication|authorized|authorization|jwt|token|session|api key";
-// noAuthRequired, skipRateLimit, optionalAuth and OAuth do not guard a route.
-const notGuard = /^(?:no|not|skip|without|optional|disable|bypass|o)\b|\boauth\b|\bo auth\b/;
+// noAuthRequired, skipRateLimit and optionalAuth do not guard a route.
+const notGuard = /^(?:no|not|skip|without|optional|disable|bypass)\b/;
 const guardNames = {
   auth: new RegExp([
-    String.raw`\b(?:requires?|ensure|verify|check|enforce|assert|is|must be) (?:(?:valid|access|bearer|firebase|id|user) )?(?:${subject}|logged in|signed in|admin|roles?|permissions?|scopes?)\b`,
+    String.raw`\b(?:requires?|ensure|verify|check|enforce|assert|is|must be) (?:(?:valid|access|bearer|firebase|id|user|o ?auth) )?(?:${subject}|logged in|signed in|admin|roles?|permissions?|scopes?)\b`,
     String.raw`\b(?:requires?|ensure) (?:login|user)$`,
-    // Longer names such as requireRemoteAgentAuth and adminAuth.
-    String.raw`\b(?:requires?|ensure|verify|check|enforce) (?:\w+ ){1,3}(?:auth|authentication|authorization|jwt|access|permissions?)$`,
-    String.raw`^\w+ auth$`,
+    // Longer names such as requireRemoteAgentAuth and adminAuth, but not OAuth.
+    String.raw`\b(?:requires?|ensure|verify|check|enforce) (?:\w+ ){0,3}(?:o?auth|authentication|authorization|jwt|access|permissions?)$`,
+    String.raw`^(?!o )\w+ auth$`,
     String.raw`\bvalidate (?:(?:access|bearer|id) )?(?:${subject})\b`,
     String.raw`\b(?:auth|jwt|login|session|token|admin|access) (?:middleware|guard|required|check|only)\b`,
     String.raw`^(?:authenticate|authenticated|authorize|authorized|restrict to|express ?jwt|protect(?:ed)?(?: routes?)?$)\b`,
@@ -60,6 +64,8 @@ function readLists(code) {
   return lists;
 }
 
+const chainKind = (chain) => chain.split(".").map(kindOf).find(Boolean) ?? null;
+
 const hookNames = /^(?:onRequest|preParsing|preValidation|preHandler|beforeHandler|config|middlewares?)$/;
 const functionStart = /^\s*(?:async\b\s*)?(?:function\b|\([^()]{0,500}\)\s*(?::[^=]{0,200})?=>|[\w$]+\s*=>)/;
 
@@ -77,17 +83,34 @@ function argumentGuards(side, [from, to], depth = 0) {
     if (key[2] === "rateLimit") return [{ kind: "limit", name: "rateLimit", at: open + key[1].length }];
     return hookNames.test(key[2]) ? argumentGuards(side, [open + key[0].length, end], depth + 1) : [];
   });
+  if (code[start] === "(") return inside(start);
+  // A condition: isProd ? requireAuth : pass, or isProd && requireAuth.
+  const condition = /^!?[\w$]+(?:\s*\.\s*[\w$]+)*\s*(?:\?(?![.?])|&&)/.exec(code.slice(start, to));
+  if (condition) return argumentGuards(side, [start + condition[0].length, to], depth + 1);
   const callee = /^[\w$]+(?:\s*\??\.\s*[\w$]+)*\s*(\()?/.exec(code.slice(start, to));
   if (!callee) return [];
   const names = callee[0].replace(/[\s?(]/g, "").split(".");
   if (/^(?:require|import)$/.test(names[0])) return guardPackage.test(raw.slice(start, to)) ? [{ kind: "limit", name: "rateLimit", at: start }] : [];
   // "auth" is a guard as auth, auth("admin"), auth.required or fastify.auth([...]), but not in auth.login.
-  const name = names.find((part, index) => kindOf(part) &&
+  const named = names.some((part, index) => kindOf(part) &&
     (part !== "auth" || (index ? /^(?:app|server|fastify)$/.test(names[0]) : names.length === 1 || names[1] === "required")));
-  if (name) return [{ kind: kindOf(name), name, at: start, bare: callee[0] === "auth" }];
-  return callee[1] ? inside(start + callee[0].length - 1) : [];
+  const name = names.join(".");
+  if (named) return [{ kind: chainKind(name), name, at: start, bare: callee[0] === "auth" }];
+  // Inside another call, "auth" is usually a value, as in toNodeHandler(auth).
+  return callee[1] ? inside(start + callee[0].length - 1).filter((guard) => guard.name !== "auth") : [];
 }
 
+// The guards in the last argument of a route, next to its handler: requireAuth(list) or [requireAuth, list].
+function handlerGuards(side, [from, to]) {
+  const { code, lists } = side;
+  const start = from + /^\s*/.exec(code.slice(from, to))[0].length;
+  if (code[start] === "[") return lists.get(start).parts.slice(0, -1).flatMap((part) => argumentGuards(side, part));
+  const wrapper = /^[\w$]+(?:\.[\w$]+)*\s*\((?=\s*(?:async\b|\(|[\w$]+(?:\.[\w$]+)*\s*[,)=]))/.exec(code.slice(start, to));
+  return wrapper ? argumentGuards(side, [from, to]) : [];
+}
+
+// A string, a pattern, a list, or a name such as ADMIN_PREFIX or basePath.
+const usePath = /^["/[]|^(?:[\w$]+\.)*(?:[A-Z][A-Z\d_]+|[\w$]*(?:[Pp]ath|[Pp]refix|[Uu]rl))$/;
 const routeCall = /\.\s*(get|post|put|patch|delete|head|options|all|use|route|register|addHook)\s*(?:<[^()]{0,200}>\s*)?\(/g;
 
 function readCalls(side) {
@@ -118,7 +141,7 @@ function readCalls(side) {
     } else {
       if (method === "use" && !receiver) continue;
       const first = argumentGuards(side, args[0]);
-      const pathless = method === "use" ? !/^["/[]/.test(text(args[0])) || first.length : chain?.path !== undefined;
+      const pathless = method === "use" ? !usePath.test(text(args[0])) || first.length : chain?.path !== undefined;
       // Not a route: a map or cache lookup by token, for example.
       if (!pathless && first.length) continue;
       if (method !== "use" && pathless) Object.assign(call, { path: chain.path, chained: true });
@@ -131,7 +154,7 @@ function readCalls(side) {
       // The last argument of a route is its handler.
       if (!call.shared && last && !/^\s*\{/.test(code.slice(...last))) call.handler = call.args.pop();
     }
-    call.guards = call.args.flatMap((part) => argumentGuards(side, part))
+    call.guards = [...call.args.flatMap((part) => argumentGuards(side, part)), ...(call.handler && method !== "use" ? handlerGuards(side, call.handler) : [])]
       .filter(({ kind }) => method !== "register" || kind === "limit");
     call.target = text(call.handler);
     call.key = `${receiver} ${call.method} ${call.path}${method === "use" ? ` ${call.target}` : ""}`;
@@ -186,21 +209,24 @@ function readFile(file) {
 // Names in a call that count as a kept guard: its middleware, and calls inside a handler that is not the old one.
 function keptNames(call, old) {
   if (!call.names) {
-    const { code } = call.side;
+    const read = ([from, to]) => call.side.code.slice(from, Math.min(to, from + maxText));
     call.names = new Set(call.guards.map(({ name }) => name));
-    for (const part of call.args) if (!/^\s*\{/.test(code.slice(...part)))
-      for (const [name] of code.slice(...part).matchAll(/[\w$]+/g)) if (kindOf(name)) call.names.add(name);
+    for (const part of call.args) if (!/^\s*\{/.test(read(part)))
+      for (const [name] of read(part).matchAll(/[\w$]+(?:\.[\w$]+)*/g)) if (chainKind(name)) call.names.add(name);
     call.inner = [];
-    if (call.handler) for (const [name] of code.slice(...call.handler).matchAll(/[\w$]+(?=\s*\()|(?<=[(,]\s{0,20})[\w$]+(?=\s*[,)])/g))
-      if (kindOf(name)) call.inner.push(name);
+    if (call.handler) for (const [name] of read(call.handler).matchAll(/(?<![\w$.])[\w$]+(?:\.[\w$]+)*(?=\s*\()|(?<=[(,[]\s{0,20})[\w$]+(?:\.[\w$]+)*(?=\s*[,)\]])/g))
+      if (chainKind(name)) call.inner.push(name);
   }
-  const before = new Set(old.handler ? old.side.code.slice(...old.handler).match(/[\w$]+/g) : []);
-  return call.inner.length ? [...call.names, ...call.inner.filter((name) => !before.has(name))] : [...call.names];
+  if (!call.inner.length) return [...call.names];
+  // A guard that wrapped the old handler is one of its guards, not a part of the handler.
+  const before = new Set(old.handler ? old.side.code.slice(old.handler[0], Math.min(old.handler[1], old.handler[0] + maxText)).match(/[\w$]+(?:\.[\w$]+)*/g) : []);
+  for (const { name } of old.guards) before.delete(name);
+  return [...call.names, ...call.inner.filter((name) => !before.has(name))];
 }
 
 // The same guard, or another one of its kind that the old call did not have.
 const keeps = (call, guard, old) => keptNames(call, old).some((name) =>
-  name === guard.name || (kindOf(name) === guard.kind && !old.guards.some((other) => other.name === name)));
+  name === guard.name || (chainKind(name) === guard.kind && !old.guards.some((other) => other.name === name)));
 
 const wholeApp = /^(?:app|server|fastify)$/;
 
@@ -238,9 +264,8 @@ export function removedGuards(file, appGuards = () => []) {
   if (!isRouteFile(file) || !hasGuardLine(file, "remove")) return [];
   const { before, after } = readFile(file);
   const oldKeys = new Set(before.map(({ key }) => key));
-  // Find the new form of a route: on the same line, with the same key, or with one of its receiver, path and handler changed.
-  const forms = ({ hunk, receiver, path, target }) => [
-    `${hunk} handler ${receiver} ${target}`, `${hunk} method ${receiver} ${path}`, `${hunk} receiver ${path} ${target}`];
+  // Find the new form of a route: on the same line, with the same key, or with the same handler on its receiver or path.
+  const forms = ({ hunk, receiver, path, target }) => (target ? [`${hunk} on ${receiver} ${target}`, `${hunk} at ${path} ${target}`] : []);
   const routes = new Map();
   const put = (id, call) => routes.has(id) || routes.set(id, call);
   for (const call of after) if (!call.shared) {
@@ -254,10 +279,18 @@ export function removedGuards(file, appGuards = () => []) {
   const newForm = (call) => [`line ${call.side.lineAt(call.start).old} ${call.key}`, `${call.hunk} ${call.key}`, `file ${call.key}`, ...forms(call)]
     .map((id) => routes.get(id)).find(Boolean);
 
-  const guarding = after.filter((call) => call.guards.length && (call.shared || call.method === "use"));
+  const guarding = after.filter((call) => call.shared || call.method === "use");
   const place = ({ receiver, path }) => `${receiver} ${path}`;
-  const oldPlaces = new Set(before.filter(({ shared }) => !shared).map(place));
   const newPlaces = new Set(after.map(place));
+  const newTargets = new Set(after.map(({ receiver, target }) => target && `${receiver} ${target}`));
+  // The handlers that the old side had at each path, to tell a removed section from a renamed one.
+  const oldTargets = new Map();
+  for (const call of before) if (!call.shared) oldTargets.set(place(call), [...(oldTargets.get(place(call)) ?? []).slice(-20), `${call.receiver} ${call.target}`]);
+  const sectionRemoved = (call) => {
+    const targets = oldTargets.get(place(call)) ?? [];
+    return call.path && !newPlaces.has(place(call)) && (call.chained || targets.length > 0) && !targets.some((target) => newTargets.has(target));
+  };
+  let steps = 0;
   const routers = new Map();
   for (const { kind, text } of file.lines) {
     const name = kind !== "hunk" && /\b(?:const|let|var)\s+([\w$]+)\s*[=:]/.exec(text)?.[1];
@@ -265,6 +298,7 @@ export function removedGuards(file, appGuards = () => []) {
   }
   // router.use(requireAuth) may move to every route of the router that the patch shows.
   const movedToRoutes = (guard, old) => {
+    if ((steps += after.length) > maxSteps) return false;
     const own = after.filter((call) => !call.shared && call.receiver === old.receiver && (!old.path || call.path === old.path));
     return own.some(({ changed }) => changed) && own.every((call) => keeps(call, guard, { ...old, guards: [] }));
   };
@@ -277,12 +311,12 @@ export function removedGuards(file, appGuards = () => []) {
     const route = call.shared ? null : newForm(call);
     if (call.shared) {
       // The router, or the routes that the guard belonged to, are removed too, or the path of the guard changed.
-      if (routers.get(call.receiver) || (call.path && !newPlaces.has(place(call)) && (call.chained || oldPlaces.has(place(call)) ||
-          guarding.some((next) => next.changed && next.path && next.receiver === call.receiver && keeps(next, guard, call))))) continue;
+      if (routers.get(call.receiver) || sectionRemoved(call) || (call.path && !newPlaces.has(place(call)) && (steps += guarding.length) < maxSteps &&
+          guarding.some((next) => next.changed && next.path && next.receiver === call.receiver && keeps(next, guard, call)))) continue;
     } else if (!route || keeps(route, guard, call)) continue;
     // A guard that was there before only covers a route if it is the same one.
-    if (guarding.some((next) => covers(next, call) && (next.changed ? keeps(next, guard, call) : next.guards.some(({ name }) => name === guard.name)))) continue;
-    if (call.shared && (movedToRoutes(guard, call) || appGuards().some((other) => other.file !== file.path && other.kind === kind && (other.receiver === call.receiver || wholeApp.test(other.receiver))))) continue;
+    if ((steps += guarding.length) < maxSteps && guarding.some((next) => covers(next, call) && (next.changed ? keeps(next, guard, call) : next.guards.some(({ name }) => name === guard.name)))) continue;
+    if (call.shared && (movedToRoutes(guard, call) || appGuards().some((other) => other.file !== file.path && other.kind === kind && wholeApp.test(other.receiver)))) continue;
     found.set(kind, { kind, shared: call.shared, line: route ? route.side.lineAt(route.start).new : newLineAt(file, line) });
   }
   return [...found.values()];

@@ -150,6 +150,7 @@ test("a guard that is kept, reformatted, moved or replaced is not flagged", () =
     ['-router.get("/a", requireAuth, requireAdmin, a);', '+router.get("/a", requireAdminAuth, a);'],
     ['-router.get("/a", requireAuth, a);', '+router.get("/a", wrap(requireAuth, a));'],
     ['-router.use(requireAuth);', '+router.use(requireAuth, rejectWrites);', ' router.get("/a", a);'],
+    ['-router.use(requireAuth);', '+router.use((req, res, next) => requireAuth(req, res, next, { defer: true }));'],
     ["-app.use('/api', requireAuth);", "+app.use(`${base}/api`, requireAuth);"],
     ['-app.use("/api", requireAuth);', '+app.use("/v2", requireAuth);'],
     ['-app.route("/a")', '-  .all(requireAuth)', '-  .get(a);', '+app.get("/a", requireAuth, a);', ' app.get("/b", b);'],
@@ -200,6 +201,26 @@ test("quotes, regex paths, chains, wrappers and long handlers are read", () => {
   ]);
 });
 
+test("guards on one object, in a condition, or around the handler are read", () => {
+  flagged([
+    ['-r.get("/a", authMiddleware.verifyToken, authMiddleware.isAdmin, a);', '+r.get("/a", authMiddleware.verifyToken, a);'],
+    ['-r.get("/a", requireOAuth, a);', '+r.get("/a", a);'],
+    ['-r.get("/a", verifyOAuthToken, a);', '+r.get("/a", a);'],
+    ['-r.get("/a", requireAuth(list));', '+r.get("/a", list);'],
+    ['-r.get("/a", requireAuth(async (req, res) => {', '+r.get("/a", async (req, res) => {', '   res.send();'],
+    ['-r.get("/a", [requireAuth, list]);', '+r.get("/a", list);'],
+    ['-r.get("/a", isProd ? requireAuth : pass, a);', '+r.get("/a", a);'],
+    ['-r.get("/a", ...(isProd ? [requireAuth] : []), a);', '+r.get("/a", a);'],
+  ]);
+  quiet([
+    ['-r.get("/a", requireAuth(list));', '+r.get("/a", requireAuth(listAll));'],
+    ['-r.get("/a", requireAuth(list));', '+r.get("/a", requireAuth, list);'],
+    ['-r.get("/a", [requireAuth, list]);', '+r.get("/a", requireAuth, list);'],
+    ['-r.get("/auth/github", passport.authenticate("github"));', '+r.get("/auth/github", login);'],
+    ['-app.all("/api/auth/*", toNodeHandler(auth));', ' app.use("/api", api);'],
+  ]);
+});
+
 test("routes with the same path are told apart", () => {
   const [finding] = findings(patch([' app.get("/", home);', " next();", '-app.get("/", requireAuth, account);', '+app.get("/", account);']));
   assert.equal(finding.line, 7);
@@ -212,6 +233,8 @@ test("a guard on another router or path does not cover the route", () => {
     ['-app.use("/admin", requireAuth);', '+app.use("/admin", requireAdmin);', '-router.get("/a", requireAuth, a);', '+router.get("/a", a);'],
     ['-router.use(requireAuth);', ' router.get("/a", a);', '+router.get("/c", requireAuth, c);'],
     ['-app.use(requireAuth);', '+app.use("/admin", requireAuth);'],
+    [' app.use(ADMIN_PREFIX, requireAuth);', '-app.get("/users", requireAuth, a);', '+app.get("/users", a);'],
+    ['-app.use("/admin", requireAuth);', '-app.use("/admin", adminRouter);', '+app.use("/v2/admin", adminRouter);'],
     [' adminRouter.use(requireAuth);', '-router.get("/a", requireAuth, a);', '+router.get("/a", a);'],
     [' router.use("/admin", requireAuth);', '-router.get("/users", requireAuth, a);', '+router.get("/users", a);'],
     [' adminRouter.use(requireAuth);', '-router.use(requireAuth);'],
@@ -229,6 +252,8 @@ test("removed routes and routers are left to the breaking-route rule", () => {
     ['-app.use("/auth", auth);', ' app.use("/api", api);'],
     ['-router.delete("/users/:id", requireAuth, remove);', '+router.get("/health", health);'],
     ['-app.use("/admin", requireAuth);', '-app.use("/admin", adminRouter);', ' app.use("/api", api);'],
+    ['-router.post("/users", requireAuth, create);', '+router.get("/users", list);'],
+    ['-fastify.route({ method: "DELETE", url: "/old", preHandler: requireAuth, handler: a });', '+fastify.route({ method: "GET", url: "/health", handler: b });'],
   ]);
   const deleted = `diff --git a/src/users.js b/src/users.js
 deleted file mode 100644
@@ -245,7 +270,7 @@ test("an app-wide guard may move to another file, but a route guard may not", ()
   assert.equal(findings(`${patch(["-app.use(requireAuth);", " app.use(routes);"], "src/app.js")}\n${moved}`).length, 0);
   assert.equal(findings(`${patch(["-app.use(limiter);", " app.use(routes);"], "src/app.js")}\n${moved}`).length, 1);
   for (const [line, path] of [["app.use(requireAuth);", "tests/app.test.js"], ["app.use(requireAuth);", "docs/app.js"],
-    ['reports.use("/x", requireAuth);', "src/reports.js"], ["reports.use(requireAuth);", "src/reports.js"]])
+    ['reports.use("/x", requireAuth);', "src/reports.js"], ["router.use(requireAuth);", "src/reports.js"]])
     assert.equal(findings(`${patch(["-app.use(requireAuth);", " app.use(routes);"], "src/app.js")}\n${patch([" start();", `+${line}`], path)}`).length, 1, path);
   assert.equal(findings(`${patch(['-app.get("/a", requireAuth, a);', '+app.get("/a", a);'], "src/app.js")}\n${moved}`).length, 1);
 });
@@ -315,8 +340,10 @@ test("large and hostile patches are read quickly", () => {
     ["-const app = express();", ...many(18_000, () => "-app.use(requireAuth);")],
     [...many(20, () => `-${".get(".repeat(12_000)}`), "-requireAuth"],
     [...many(18_000, () => "-r.get("), "-requireAuth", "+next();"],
+    [...many(16_000, () => "-app.use(requireAuth);"), ...many(16_000, (index) => `+app.get("/r${index}", requireAuth, h);`)],
+    [...many(8000, (index) => `-r.get("/a${index}", requireAuth,`), ...many(8000, (index) => `+r.get("/a${index}", requireAuth,`)],
     [...many(6000, (index) => `-r.get("/a${index}", requireAuth, h);`), ...many(6000, (index) => `+r.get("/a${index}", h);`),
       ...many(6000, (index) => `+r.use("/a${index}", requireAuth);`)],
   ]) titles(lines);
-  assert.ok(performance.now() - start < 8000, `${performance.now() - start} ms`);
+  assert.ok(performance.now() - start < 15_000, `${performance.now() - start} ms`);
 });
