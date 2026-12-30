@@ -84,7 +84,8 @@
         "regex-backtracking": { "$ref": "#/$defs/severity" },
         "weak-crypto": { "$ref": "#/$defs/severity" },
         "ssrf": { "$ref": "#/$defs/severity" },
-        "shell-injection": { "$ref": "#/$defs/severity" }
+        "shell-injection": { "$ref": "#/$defs/severity" },
+        "route-guard-removed": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -174,7 +175,8 @@
         "regex-backtracking",
         "weak-crypto",
         "ssrf",
-        "shell-injection"
+        "shell-injection",
+        "route-guard-removed"
       ]
     },
     "relativePath": {

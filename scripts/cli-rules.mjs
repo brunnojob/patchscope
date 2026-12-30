@@ -49,6 +49,7 @@ const catalog = {
   "weak-crypto": [["medium"], "Added MD5 or SHA-1 hash, or Math.random() for a token, password, session or secret"],
   "ssrf": [["medium"], "Added outbound HTTP request to a URL taken from request data"],
   "shell-injection": [["medium"], "Added Python or Go shell command built from interpolated or concatenated values"],
+  "route-guard-removed": [["medium"], "Removed authentication or rate-limit middleware from an Express or Fastify route"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

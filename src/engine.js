@@ -5,6 +5,7 @@ import { dependencyMismatches } from "./dependencies.js";
 import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
 import { addsSlowRegex } from "./regex-backtracking.js";
+import { addedAppGuards, removedGuards } from "./route-guards.js";
 import { findingMarkdown, markdownLiteral, markdownText } from "./markdown.js";
 
 export const limits = Object.freeze({
@@ -1527,6 +1528,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
   }
   const findings = [];
   const movedTests = movedTestFiles(parsed.files);
+  let appGuards = null;
+  const readAppGuards = () => appGuards ??= addedAppGuards(parsed.files.filter(({ path }) => !isTest(path) && !documentationOrFixturePath(path)));
   let findingPathSize = 0;
   const emit = (rule, severity, file, line, title, reason, action) => {
     findingPathSize += file.path.length;
@@ -1664,6 +1667,22 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       for (const [setting, line] of mobileConfig(file)) {
         const [severity, title, reason, action] = mobileSettings[setting];
         emit("mobile-config", severity, file, line, title, reason, action);
+      }
+    }
+    if (nonTestSource && config.rules["route-guard-removed"] !== "off") {
+      for (const { kind, shared, line } of removedGuards(reviewed, readAppGuards)) {
+        const auth = kind === "auth";
+        emit(
+          "route-guard-removed",
+          "medium",
+          file,
+          line,
+          auth ? "An authentication check was removed from a route" : "A rate limit was removed from a route",
+          `${shared ? "A removed line registered middleware" : "A route lost middleware"} whose name looks like ${auth ? "an authentication or authorization check" : "a rate limit"}, and no similar middleware takes its place in the patch.`,
+          auth
+            ? "Confirm that the affected routes are meant to be public or are protected elsewhere, and test them without credentials."
+            : "Confirm that the affected routes are limited elsewhere, for example by a gateway, or restore the limit.",
+        );
       }
     }
     const jsDynamicCode = dynamicCodePath(file.path);
