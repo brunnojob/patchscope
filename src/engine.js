@@ -574,7 +574,7 @@ function graphqlPythonViewSetting(file) {
   return null;
 }
 
-const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/;
+const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0|InsecureSkipVerify\s*(?::|=(?!=))\s*true\b)/;
 const curlArgumentOption = /^--(?:config|cookie(?:-jar)?|data(?:-ascii|-binary|-raw|-urlencode)?|form(?:-string)?|header|output|proxy|proxy-header|request|upload-file|url|user|user-agent|write-out)$/;
 const curlShortOption = /^-[#012346aBfgGiIjJlLMnNOpqRsSvVZ]*([A-Za-z])(.*)$/;
 const curlShortArgumentOption = /^[AbcCdDeEFHKmoPQrtTuUwxXyYz]$/;

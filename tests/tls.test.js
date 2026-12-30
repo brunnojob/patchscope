@@ -15,6 +15,8 @@ test("common certificate-verification bypasses are high-severity findings", () =
     "NODE_TLS_REJECT_UNAUTHORIZED=0 node fetch-status.js",
     "const agent = new https.Agent({ rejectUnauthorized: false });",
     "requests.get(url, verify=False)",
+    "client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}",
+    "cfg.InsecureSkipVerify = true",
     "curl -k https://internal.example/health",
     "curl.exe --insecure https://internal.example/health",
     "curl -fsSLk https://internal.example/health",
@@ -60,6 +62,12 @@ test("TLS flags must belong to a curl invocation and be in its option list", () 
   assert.deepEqual(tls("scripts/check-endpoint.sh", lines), []);
 });
 
+test("Go TLS configs that skip verification are flagged in Go files", () => {
+  for (const line of ["\tTLSClientConfig: &tls.Config{InsecureSkipVerify: true},", "\tcfg.InsecureSkipVerify = true"])
+    assert.equal(tls("internal/client/http.go", ["package client", line]).length, 1, line);
+  assert.equal(tls("internal/client/http.go", ["package client", "\tcfg.InsecureSkipVerify = insecure // set by -k"]).length, 0);
+});
+
 test("a file with several bypasses gets one focused TLS finding", () => {
   const findings = tls("scripts/check-endpoint.sh", ["curl -k https://one.example", "curl --insecure https://two.example"]);
   assert.equal(findings.length, 1);
@@ -73,6 +81,9 @@ test("secure curl invocations and lookalike flags are not findings", () => {
     "curl --retry 2 --fail-with-body https://internal.example/health",
     "curl -I https://internal.example/health",
     "curl --insecure-demo https://internal.example/health",
+    "cfg := &tls.Config{InsecureSkipVerify: false}",
+    "if cfg.InsecureSkipVerify == true {",
+    "InsecureSkipVerify: trueish",
     "curl -K curl.conf https://internal.example/health",
     "echo ok && echo -k",
     "# curl -k https://internal.example/health",
