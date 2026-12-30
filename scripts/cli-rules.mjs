@@ -55,6 +55,7 @@ const catalog = {
   "open-redirect": [["medium"], "Added redirect or Location header whose target is taken from request data"],
   "xxe": [["medium"], "Added explicit XML parser settings that permit DTDs or external entities"],
   "pipe-to-shell": [["medium"], "Added curl or wget download piped into a shell or run through $(...) or <(...)"],
+  "security-headers": [["medium"], "Helmet removed, or one of its security headers set to false"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

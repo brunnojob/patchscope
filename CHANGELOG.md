@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the configurable `security-headers` review prompt for Helmet options that turn off a security header, such as `contentSecurityPolicy: false`, and for removed Helmet middleware (#236).
 - Added the configurable `open-redirect` review prompt for added JavaScript, TypeScript and Python redirects and `Location` headers whose target comes from request input (#190).
 - Added the configurable `xxe` review prompt for explicit XML parser settings that permit DTDs or external entities in JavaScript, TypeScript, Python and Java (#192).
 - Added the configurable `pipe-to-shell` review prompt for added shell scripts, Dockerfiles and workflows that pipe a `curl` or `wget` download into a shell or run it through `$(...)` or `<(...)`, and made the `tls` rule recognize `wget --no-check-certificate` (#187).
