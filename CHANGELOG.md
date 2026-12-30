@@ -6,6 +6,7 @@
 - Added the configurable `shell-injection` review prompt for Python and Go shell commands built from interpolated or concatenated values (#185).
 - Provider-prefix credential detection (`AKIA`, `sk_live_`, `ghp_`, `xoxb-`, ...) now skips documentation placeholder examples such as `AKIAIOSFODNN7EXAMPLE` and `xoxb-XXXX...`, while still reporting a real token that appears on the same line as a placeholder (#189).
 - `unpinned-dependency` no longer reports pinned installs because of an option value, for example `pip install -i URL` or `--timeout 100`, or installs of local paths and archives such as `pip install dist/*.whl` and `npm install app.tgz`.
+- Added `--format csv` and a `toCsv` export, so that findings can be opened in a spreadsheet (#197).
 - Added a **Copy checklist** button next to each Workbench finding rule group (and per-item copy in multi-finding groups) to copy ready-to-paste Markdown PR checklists offline (#201).
 - Added `install-script` to prompt review of new or modified npm install hooks in `package.json` (#196).
 - Files that Git reports as copied and then edited keep the `copied` status. They counted as renamed, so lines left out of the copy were reported as removed from the original file, for example by `gitignore-secret`, `breaking-signature` and `lockfile`.
