@@ -1006,6 +1006,49 @@ function opensRequestPath(text, path) {
 // Matched per name style, so that "sessionId" and "API_TOKEN" count but "tokenizer" does not.
 const secretName = /(?:[Tt]oken|TOKEN|[Pp]assword|PASSWORD|[Ss]ession|SESSION|[Ss]ecret|SECRET)(?:s|S)?(?![a-z])/;
 
+const logCall = /(?<![\w$])(?:console|_?logger|logging)\s*\.\s*(?:log|trace|debug|verbose|info|warn|warning|error|critical|fatal|exception|dir|table)\s*\(/g;
+const sensitiveName = /(?:^|_)(?:password|passwd|secret|token|api_?key|authorization|cookie)$/;
+const stateName = /^_*(?:is|has|had|needs|requires|require|show|hide|use|uses|valid|invalid|missing)_/;
+const snakeCase = (name) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z])([A-Z][a-z])/g, "$1_$2").replaceAll("-", "_").toLowerCase();
+
+// Blank comments and strings, but keep inserted values and mark strings that name a header or key.
+// Inserted values over 200 characters are skipped to keep long lines fast.
+function logValues(text, python) {
+  return text.replace(python ? pythonPathTokens : jsPathTokens, (token) => {
+    const values = token[0] === "`" ? token.match(/\$\{[^{}]{0,200}\}/g) : python && /^r?f/i.test(token) ? token.match(/\{[^{}]{0,200}\}/g) : null;
+    if (values) return `(${values.map((value) => {
+      const code = value.replace(/^\$?\{|\}$/g, "");
+      return logValues(python ? code.replace(/\s*=?(?:![rsa])?(?::[^\]]*)?$/, "") : code, python);
+    }).join("+")})`;
+    const key = /^(["'])([\w-]+)\1$/.exec(token);
+    return key ? `@${snakeCase(key[2])}` : '""';
+  });
+}
+
+function logsSensitiveValue(text, path) {
+  const python = pythonPath(path);
+  if (!python && !dynamicCodePath(path)) return false;
+  if (!/console|logg/.test(text)) return false;
+  const code = logValues(text, python)
+    .replace(/\[\s*@(\w+)\s*\]/g, ".$1")
+    .replace(/\.\s*(?:get|header)\s*\(\s*@(\w+)\s*(?:,[^()]*)?\)/g, ".$1");
+  // Read the first 50 calls on a line, so that minified input stays fast.
+  for (const match of [...code.matchAll(logCall)].slice(0, 50)) {
+    let args = callArguments(code, match.index + match[0].length).join(",");
+    // A nested call may redact or derive its value, so its arguments and result do not count.
+    for (let previous = ""; previous !== args;) {
+      previous = args;
+      args = args.replace(/([\w$\])])\s*\([^()]*\)/g, "$1_call");
+    }
+    const values = args.replace(/([{,]\s*)[\w$]+\s*:/g, "$1").split(/[,+%{}():]|\|\||\?\?/);
+    for (const value of values) {
+      const name = /^(?:[\w$]+(?:\[[^\][]*\])*\s*\??\.\s*)*([\w$]+)!?$/.exec(value.trim())?.[1];
+      if (name && sensitiveName.test(snakeCase(name)) && !stateName.test(snakeCase(name))) return true;
+    }
+  }
+  return false;
+}
+
 function weakCryptoJs(text) {
   if (!/createHash|Math/.test(text)) return false;
   // Blank comments and strings, except a weak algorithm name and the code inside a template literal.
@@ -1948,6 +1991,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A weak hash or random source was added",
           "An added line uses MD5 or SHA-1, or Math.random() beside a token, password, session or secret name; context determines whether it is unsafe.",
           "Use SHA-256 for hashes, crypto.randomBytes() or crypto.randomUUID() for random values, and a password hash such as scrypt for passwords.",
+        );
+      if (nonTestSource && logsSensitiveValue(text, file.path))
+        addOnce(
+          "sensitive-log",
+          "medium",
+          "A logging call prints a sensitive value",
+          "An added line passes a variable or header named like a password, secret, token, API key, authorization or cookie to a logger; anyone who can read the logs may see it.",
+          "Remove the value from the log call, or log a redacted form or a non-secret identifier.",
         );
       if (nonTestSource && requestsRequestUrl(text, file.path))
         addOnce(

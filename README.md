@@ -225,6 +225,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `unpinned-action` | Medium | Added or changed workflow step `uses` reference not pinned to a full 40-character commit SHA |
 | `dockerfile-root-user`, `dockerfile-latest-tag` | Medium | Added `USER root` or `FROM <image>:latest` in a `Dockerfile*` |
 | `install-script` | Medium | Added or changed `preinstall`, `install` or `postinstall` command in the `scripts` object of a `package.json` file |
+| `sensitive-log` | Medium | Added `console.*`, `logger.*` or `logging.*` call that prints a variable or header named like a password, secret, token, API key, authorization or cookie, in JavaScript, TypeScript or Python |
 | `unpinned-dependency` | Medium | Added npm, pip or Go dependency declaration or workflow install command that uses a floating version or no version |
 | `world-writable` | Medium | Added `chmod 777`, `chmod 0777`, `chmod a+rwx`, or `chmod ugo+rwx` in a `*.sh` or `*.bash` script, `Dockerfile*`, or workflow, including through `find -exec` or `xargs` |
 | `localhost-config` | Medium | Added `localhost`, `127.0.0.1`, or `0.0.0.0` URL, service host, or nginx upstream in production or deployment config such as `.env.prod*`, `docker-compose.prod*`, `nginx*.conf`, and CI deploy configs (test and development files, README docs, bind addresses, and Docker health checks are excluded) |
@@ -260,6 +261,8 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, incomplete hunks, and binary files can require manual review. Use the findings to prioritize review and testing. [Security policy](SECURITY.md)
 
 The `install-script` rule reports the first matching hook per file outside tests, docs and fixtures. It needs the opening `scripts` object in the same hunk. Missing context can hide a hook or make a nested `scripts` object look like a top-level one. The rule does not run or print the command.
+
+The `sensitive-log` rule reports the first match per file outside tests, docs and fixtures. It goes by name and reads one line at a time, so it misses calls whose arguments start on the next line, other logger names, renamed variables and whole objects such as `req.headers`. It skips message text and values passed through another call, such as `redact(token)`. On very long lines it reads the first 50 logging calls and skips interpolated values over 200 characters.
 
 The `credential` rule reads the password in PostgreSQL, MySQL, MariaDB, MongoDB, Redis and SQL Server URLs, also with an empty user (`redis://:password@host`) or a driver (`postgresql+psycopg2://`). It skips variables and template expressions in the password position, and placeholders such as `password` or `changeme`. A URL split over several strings or lines needs manual review.
 
