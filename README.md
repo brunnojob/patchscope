@@ -129,6 +129,8 @@ On a CLI version that supports it, `patchscope scan --format github --fail-on hi
 
 `--format csv` writes one RFC 4180 row per finding with the columns `severity,rule_id,file,line,message`, for spreadsheets and metrics dashboards. Suppressed findings are left out, a scan without findings writes only the header, report warnings go to stderr, and a cell that would start with `=`, `+`, `-` or `@` gets a leading `'` so a spreadsheet does not run it as a formula.
 
+`--format ndjson` writes one compact JSON object per active finding, using the same fields as each item in the JSON report’s `findings` array. A scan without findings writes nothing to stdout. Report warnings go to stderr. From this checkout, run `node bin/patchscope.js scan --base main --format ndjson` to feed findings into a line-oriented pipeline.
+
 `--copy` also copies the Markdown report to the clipboard, ready to paste into a pull request description. It uses `pbcopy` on macOS, `clip.exe` on Windows, and `wl-copy`, `xclip` or `xsel` on Linux. The normal output and the exit code stay the same. If no clipboard command works, a notice goes to stderr.
 
 Exit codes are **0** for a completed scan below the threshold, **1** for input or analysis errors, and **2** when an active finding meets the threshold. The CLI writes the report before exiting with code 2. Existing `--json`, `--markdown`, and `--format terminal` aliases continue to work. `info` in older policies maps to `low`. JSON report version 2 emits `low` and `critical` as severity keys.
@@ -203,6 +205,8 @@ For other CI providers, see [Bitbucket Pipelines YAML](examples/workflows/bitbuc
 ## Offline Workbench
 
 Open the [Workbench](https://brunnojob.github.io/patchscope/). Paste a unified diff or drop a `.diff` or `.patch` file onto the page. Inspect findings by severity, rule ID and file, or search them by file name, keyword or rule ID, then download Markdown, JSON, or SARIF. Analysis, configuration, and export run in the browser. The page holds the patch in memory until you clear it or close the page.
+
+Use your browser’s Print or Save as PDF command to save the visible Workbench findings and recommendations. The print layout omits the patch explorer.
 
 **Copy share link** puts the current review into the address after `#review=`. Browsers do not send that part to a server. The link contains the findings, file names and suppression reasons, not the diff, and anyone who has it can read them. Opening it restores the same review in the Workbench. When the link would be longer than 8,000 characters, the Workbench says so and copies nothing. Share the Markdown or JSON report instead.
 

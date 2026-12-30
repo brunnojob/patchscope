@@ -1164,3 +1164,92 @@ html[data-theme="dark"] .diff-line.hunk code { color: #a9a3c0; }
 html[data-theme="dark"] .finding:focus-visible { background: #181924; }
 html[data-theme="dark"] .diff-line.is-target { background: #2a2450; outline-color: #8a7df5; }
 html[data-theme="dark"] :is(.diff-line.is-target > span, .diff-line.is-target > b, .diff-line.is-target > code) { color: #f0ecff; }
+
+@media print {
+  @page {
+    margin: 1.2cm;
+  }
+
+  html:root {
+    color: #111;
+    background: #fff;
+    color-scheme: light;
+  }
+
+  .skip,
+  .nav nav,
+  .nav .logo,
+  .theme-toggle,
+  .hero,
+  footer,
+  .workspace-header,
+  .input-layout,
+  .export-actions,
+  .findings-panel .panel-title label,
+  .finding-tools,
+  .copy-checklist-btn,
+  .check-action input,
+  .path-button > span,
+  .diff-panel,
+  #toast {
+    display: none;
+  }
+
+  .nav,
+  main {
+    max-width: none;
+    padding: 0;
+  }
+
+  .nav {
+    min-height: 0;
+    border: 0;
+  }
+
+  .workspace {
+    border: 0;
+    padding-top: 0;
+  }
+
+  .results-heading {
+    margin: 0.5rem 0 0.75rem;
+  }
+
+  .review-layout {
+    display: block;
+  }
+
+  html:root :is(.stats, .findings-panel, .finding-group-header, .finding-group-count,
+    .finding:focus-visible, .scope-note, .warning, .severity[class]) {
+    color: #111;
+    background: #fff;
+    border-color: #aaa;
+  }
+
+  html:root :is(.results-heading p, .finding p, .finding-rule, .check-action,
+    .check-action:has(input:checked) span, .stats > div > span, .line-totals i, .line-totals em,
+    .severity-summary[class], .empty-state, .empty-state p, .empty-state strong,
+    .path-button, .path-button:hover) {
+    color: #222;
+  }
+
+  .findings-panel {
+    overflow: visible;
+  }
+
+  .path-button {
+    padding: 0;
+  }
+
+  .finding {
+    break-inside: avoid;
+  }
+
+  .stats {
+    break-inside: avoid;
+  }
+
+  .finding-group-header {
+    break-after: avoid;
+  }
+}
