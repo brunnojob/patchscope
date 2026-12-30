@@ -26,6 +26,10 @@ test("unsafe XML parser options in JavaScript and TypeScript are flagged", () =>
   assert.doesNotMatch(JSON.stringify(finding), /libxml/);
 });
 
+test("quoted JavaScript XML option keys are checked", () => {
+  assert.equal(found('parseXml(input, { "resolveEntities": true });', "src/xml.js"), 1);
+});
+
 test("safe XML parser options, comments and strings in JavaScript are not flagged", () => {
   for (const line of [
     "const doc = libxml.parseXml(input, { noent: false });",
@@ -37,68 +41,39 @@ test("safe XML parser options, comments and strings in JavaScript are not flagge
   ]) assert.equal(found(line, "src/xml.js"), 0, line);
 });
 
-test("unsafe XML parsing in Python is flagged unless defusedxml is used", () => {
+test("explicit Python XML options are checked while ordinary parser usage stays quiet", () => {
   for (const lines of [
     ["parser = etree.XMLParser(resolve_entities=True)"],
     ["parser = etree.XMLParser(", "    huge_tree=False,", "    resolve_entities=True,", ")"],
     ["parser.setFeature(xml.sax.handler.feature_external_ges, True)"],
-    ["import xml.etree.ElementTree as ET", "root = ET.fromstring(request.data)"],
-    ["root = xml.etree.ElementTree.parse(upload)"],
-    ["from xml.etree.ElementTree import fromstring", "root = fromstring(payload)"],
-    ["doc = xml.dom.minidom.parseString(payload)"],
-    ["xml.sax.parseString(payload, handler)"],
   ]) assert.equal(found(lines, "app/xml_parser.py"), 1, lines.join("\n"));
 
   for (const lines of [
     ["parser = etree.XMLParser(resolve_entities=False)"],
-    ["from defusedxml import ElementTree as ET", "root = ET.fromstring(request.data)"],
-    ["import defusedxml.ElementTree as ET", "tree = ET.parse(stream)"],
-    ["import xml.etree.ElementTree as ET", 'root = ET.Element("items")'],
-    ["# root = xml.etree.ElementTree.fromstring(payload)"],
+    ["import xml.etree.ElementTree as ET", "root = ET.fromstring(payload)"],
+    ["root = xml.etree.ElementTree.parse(upload)"],
+    ["from defusedxml import ElementTree as ET", "root = ET.fromstring(payload)"],
     ['log("etree.XMLParser(resolve_entities=True)")'],
   ]) assert.equal(found(lines, "app/xml_parser.py"), 0, lines.join("\n"));
 });
 
-test("unhardened Java XML parser factories are flagged while hardened ones are not", () => {
+test("Java checks explicit permissive settings without guessing parser defaults", () => {
+  const enable = 'dbf.setFeature("http://xml.org/sax/features/external-general-entities", true);';
+  const harden = 'other.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);';
+  for (const line of [
+    enable,
+    'dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false);',
+    "xif.setProperty(XMLInputFactory.SUPPORT_DTD, true);",
+  ]) assert.equal(found([harden, line], "src/XmlLoader.java"), 1, line);
+
   for (const line of [
     "DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();",
-    "SAXParserFactory spf = SAXParserFactory.newInstance();",
-    "XMLInputFactory xif = XMLInputFactory.newInstance();",
-    "XMLInputFactory xif = XMLInputFactory.newFactory();",
-    "TransformerFactory tf = TransformerFactory.newInstance();",
-    "SchemaFactory sf = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);",
     "XMLReader reader = XMLReaderFactory.createXMLReader();",
-    'dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false);',
-    'dbf.setFeature("http://xml.org/sax/features/external-general-entities", true);',
-    "xif.setProperty(XMLInputFactory.SUPPORT_DTD, true);",
-  ]) assert.equal(found(line, "src/XmlLoader.java"), 1, line);
-
-  for (const lines of [
-    [
-      "DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();",
-      'dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);',
-    ],
-    [
-      "XMLInputFactory xif = XMLInputFactory.newInstance();",
-      "xif.setProperty(XMLInputFactory.SUPPORT_DTD, false);",
-    ],
-    [
-      "TransformerFactory tf = TransformerFactory.newInstance();",
-      'tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");',
-    ],
-    [
-      "SAXParserFactory spf = SAXParserFactory.newInstance();",
-      "spf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);",
-    ],
-    ["// DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();"],
-    ['String note = "DocumentBuilderFactory.newInstance()";'],
-  ]) assert.equal(found(lines, "src/XmlLoader.java"), 0, lines.join("\n"));
-
-  // A commented-out hardening line does not protect the factory.
-  assert.equal(found([
-    "DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();",
-    '// dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);',
-  ], "src/XmlLoader.java"), 1);
+    harden,
+    "xif.setProperty(XMLInputFactory.SUPPORT_DTD, false);",
+    "// " + enable,
+    'String note = "dbf.setFeature";',
+  ]) assert.equal(found(line, "src/XmlLoader.java"), 0, line);
 });
 
 test("only added source lines count, once per file, and the rule can be configured", () => {

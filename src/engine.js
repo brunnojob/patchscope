@@ -925,45 +925,26 @@ function insecureCookie(text) {
 
 const javaPath = (path) => /\.java$/i.test(path);
 const javaCommentOrString = /"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|\/\/.*|\/\*.*?(?:\*\/|$)/g;
-const stripJavaComments = (text) => text.replace(javaCommentOrString, (token) => (token[0] === "/" ? "" : token));
 const jsUnsafeXmlOption = /(?<![\w$.])(?:noent|resolveEntities|dtdload|loadExternalDtd)\s*:\s*true\b/;
+const jsXmlOptionKey = /^(['"])(noent|resolveEntities|dtdload|loadExternalDtd)\1$/;
 const pythonUnsafeXmlOption = /(?<![\w.])resolve_entities\s*=\s*True\b|\bfeature_external_(?:ges|pes)\s*,\s*True\b/;
-const pythonUnsafeXmlImport = /^from\s+xml\s*\.\s*(?:etree\s*\.\s*ElementTree|dom\s*\.\s*(?:minidom|pulldom)|sax)\s+import\s+[^#]*\b(?:parse|fromstring|iterparse|parseString|XML|XMLParser)\b/;
-const pythonUnsafeXmlCall = /(?<![\w.])(?:(?:xml\s*\.\s*etree\s*\.\s*)?ElementTree|ET|(?:xml\s*\.\s*dom\s*\.\s*)?(?:minidom|pulldom)|(?:xml\s*\.\s*)?sax)\s*\.\s*(?:parse|fromstring|iterparse|parseString|XML)\s*\(/;
-const javaXmlFactory = /(?<![\w.])(?:DocumentBuilderFactory|SAXParserFactory|XMLInputFactory|TransformerFactory|SchemaFactory)\s*\.\s*new(?:Instance|Factory)\s*\(|(?<![\w.])XMLReaderFactory\s*\.\s*createXMLReader\s*\(/;
-const javaUnsafeXmlFeature = /disallow-doctype-decl["']\s*,\s*false\b|external-(?:general|parameter)-entities["']\s*,\s*true\b|\b(?:SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES)\s*,\s*(?:true|Boolean\.TRUE)\b/;
-const javaSafeXmlHardening = /disallow-doctype-decl["']\s*,\s*true\b|\bACCESS_EXTERNAL_DTD\b|\bFEATURE_SECURE_PROCESSING\b\s*,\s*true\b|\b(?:SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES)\s*,\s*(?:false|Boolean\.FALSE)\b/;
+const javaXmlOption = /^"(?:[^"\\]*\/)?(?:disallow-doctype-decl|external-(?:general|parameter)-entities)"$/;
+const javaUnsafeXmlFeature = /\.\s*setFeature\s*\(\s*"(?:[^"\\]*\/)?(?:disallow-doctype-decl"\s*,\s*(?:false|Boolean\.FALSE)|external-(?:general|parameter)-entities"\s*,\s*(?:true|Boolean\.TRUE))\b|\.\s*setProperty\s*\(\s*(?:XMLInputFactory\s*\.\s*)?(?:SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES)\s*,\s*(?:true|Boolean\.TRUE)\b/;
 
-function usesDefusedXml(file) {
-  const lines = file.lines.filter(({ kind }) => kind !== "remove").map(({ text }) => text.trim());
-  return lines.some((line) => /^(?:from\s+defusedxml\b|import\s+defusedxml\b)/.test(line)) &&
-    !lines.some((line) => /^(?:from\s+xml\.(?:etree|dom|sax)\b|import\s+xml\.(?:etree|dom|sax)\b)/.test(line));
-}
-
-function hardensJavaXml(file) {
-  return file.lines.some(({ kind, text }) =>
-    kind !== "remove" && kind !== "hunk" && javaSafeXmlHardening.test(stripJavaComments(text)));
-}
-
-function parsesUnsafeXml(text, path, defusedXml, hardenedJavaXml) {
+function parsesUnsafeXml(text, path) {
   if (dynamicCodePath(path)) {
     if (!/(?:noent|resolveEntities|dtdload|loadExternalDtd)/.test(text)) return false;
-    const code = text.replace(jsPathTokens, (token) => (/^(?:\/\/|\/\*)/.test(token) ? "" : '""'));
+    const code = text.replace(jsPathTokens, (token) => jsXmlOptionKey.exec(token)?.[2] ?? '""');
     return jsUnsafeXmlOption.test(code);
   }
   if (pythonPath(path)) {
-    if (!/(?:resolve_entities|feature_external_|ElementTree|ET\.|minidom|pulldom|sax\b)/.test(text)) return false;
-    const code = text.replace(pythonTokens, (token) => (token[0] === "#" ? "" : '""')).trim();
-    if (pythonUnsafeXmlOption.test(code) || pythonUnsafeXmlImport.test(code)) return true;
-    if (pythonUnsafeXmlCall.test(code)) return !defusedXml || /\bxml\s*\.\s*(?:etree|dom|sax)\b/.test(code);
-    return false;
+    if (!/(?:resolve_entities|feature_external_)/.test(text)) return false;
+    return pythonUnsafeXmlOption.test(text.replace(pythonTokens, '""'));
   }
   if (javaPath(path)) {
-    if (!/(?:Factory|XMLReader|doctype|external-|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES)/.test(text)) return false;
-    const uncommented = stripJavaComments(text);
-    if (javaUnsafeXmlFeature.test(uncommented)) return true;
-    const code = uncommented.replace(javaCommentOrString, (token) => (token[0] === "/" ? "" : '""'));
-    return javaXmlFactory.test(code) && !hardenedJavaXml;
+    if (!/(?:doctype|external-|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES)/.test(text)) return false;
+    const code = text.replace(javaCommentOrString, (token) => javaXmlOption.test(token) ? token : '""');
+    return javaUnsafeXmlFeature.test(code);
   }
   return false;
 }
@@ -1918,8 +1899,6 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const ruamel = pythonSource && usesRuamel(file);
     const xxeSource = nonTestSource && config.rules.xxe !== "off" &&
       (jsDynamicCode || pythonPath(file.path) || javaPath(file.path));
-    const defusedXml = xxeSource && pythonPath(file.path) && usesDefusedXml(file);
-    const hardenedJavaXml = xxeSource && javaPath(file.path) && hardensJavaXml(file);
     const sqlStatements = sqlFile(file.path) ? readSqlFile(file) : null;
     const sqlLiterals = nonTestSource && sqlConcatPath(file.path);
     const htmlSource = nonTestSource && (dynamicCodePath(file.path) || markupPath(file.path));
@@ -2123,7 +2102,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line calls pickle or loads YAML without SafeLoader, which can build arbitrary Python objects; context determines whether it is unsafe.",
           "Use yaml.safe_load() for YAML and json.loads() for data exchange, or confirm that the input can only come from a trusted source.",
         );
-      if (xxeSource && parsesUnsafeXml(text, file.path, defusedXml, hardenedJavaXml))
+      if (xxeSource && parsesUnsafeXml(text, file.path))
         addOnce(
           "xxe",
           "medium",

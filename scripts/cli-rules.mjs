@@ -53,7 +53,7 @@ const catalog = {
   "install-script": [["medium"], "Added or modified npm install lifecycle script"],
   "sensitive-log": [["medium"], "Added logging call that prints a password, secret, token, API key, authorization or cookie value"],
   "open-redirect": [["medium"], "Added redirect or Location header whose target is taken from request data"],
-  "xxe": [["medium"], "Added XML parser configuration or stdlib call that can resolve external entities (XXE)"],
+  "xxe": [["medium"], "Added explicit XML parser settings that permit DTDs or external entities"],
   "pipe-to-shell": [["medium"], "Added curl or wget download piped into a shell or run through $(...) or <(...)"],
 };
 
