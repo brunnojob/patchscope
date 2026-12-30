@@ -86,7 +86,8 @@
         "ssrf": { "$ref": "#/$defs/severity" },
         "shell-injection": { "$ref": "#/$defs/severity" },
         "route-guard-removed": { "$ref": "#/$defs/severity" },
-        "install-script": { "$ref": "#/$defs/severity" }
+        "install-script": { "$ref": "#/$defs/severity" },
+        "open-redirect": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -178,7 +179,8 @@
         "ssrf",
         "shell-injection",
         "route-guard-removed",
-        "install-script"
+        "install-script",
+        "open-redirect"
       ]
     },
     "relativePath": {

@@ -1027,8 +1027,8 @@ const fixedUrl = /^\s*\(*\s*(?:(?!(?:req|request|ctx)\b|self\s*\.\s*request\b)[\
 
 // Blank comments and strings. A literal that fixes the host becomes "/", and
 // inserted values of template literals and f-strings are kept as concatenation.
-function urlCode(text, python) {
-  const literal = (part) => fixedUrlStart.test(part) ? '"/"' : '""';
+function urlCode(text, python, fixedStart = fixedUrlStart) {
+  const literal = (part) => fixedStart.test(part) ? '"/"' : '""';
   return text.replace(python ? pythonPathTokens : jsPathTokens, (token) => {
     if (/^(?:#|\/\/|\/\*)/.test(token)) return "";
     const [, prefix, body] = /^([a-z]*)["'`]([\s\S]*?)["'`]?$/i.exec(token);
@@ -1052,6 +1052,38 @@ function requestsRequestUrl(text, path) {
       target = /(?<![\w$])(?:url|baseURL|host|hostname)\s*(?::\s*([^,}]*)|(?=[,}]))/.exec(target)?.[1] ?? "";
     target = target.replace(encodedUrl, "");
     if (!fixedUrl.test(target) && (python ? pythonRequestValue : jsRequestValue).test(target)) return true;
+  }
+  return false;
+}
+
+// Redirects. Express and Fastify accept a status code beside the URL, and the
+// Location header is matched by its name, which redirectsToRequestUrl keeps as LOCATION.
+const jsRedirectCall = /(?<![\w$.])(?:(?:res|response|reply|ctx(?:\s*\.\s*response)?)\s*\.\s*(redirect|location)|(?:res|response|ctx)\s*\.\s*(?:setHeader|set|header|append|writeHead))\s*\(/g;
+const pythonRedirectCall = /(?<![\w.])(?:(?:flask|shortcuts)\s*\.\s*)?(?:redirect|HttpResponse(?:Permanent)?Redirect|RedirectResponse)\s*\(/g;
+const locationKey = /(?<![\w$])location\s*:\s*([^,}]*)/i;
+// A browser reads //host and /\host as another site, so a lone "/" does not fix the host.
+const fixedRedirectStart = /^(?:https?:\/\/[^/?#@\s\\]+[/?#]|\/[^/\\])/i;
+// URLs that Flask and Django build from a view name stay on this site.
+const internalUrl = /(?<![\w.])(?:url_for|reverse)\s*\((?:[^()]|\([^()]*\))*\)/g;
+
+function redirectsToRequestUrl(text, path) {
+  const python = pythonPath(path);
+  if (!python && !dynamicCodePath(path)) return false;
+  if (!/\breq(?:uest)?\b|\bctx\b/.test(text)) return false;
+  const code = urlCode(text.replace(/(["'`])location\1/gi, "LOCATION"), python, fixedRedirectStart);
+  for (const match of code.matchAll(python ? pythonRedirectCall : jsRedirectCall)) {
+    const args = callArguments(code, match.index + match[0].length);
+    let targets;
+    if (python) {
+      const named = args.find((arg) => /^\s*(?:location|to|url|redirect_to)\s*=/.test(arg));
+      targets = [named ? named.replace(/^\s*\w+\s*=/, "") : args[0]];
+    } else if (match[1] === "redirect") targets = args;
+    else if (match[1] === "location") targets = [args[0]];
+    else targets = /^\s*LOCATION\s*$/.test(args[0]) ? [args[1]] : args.map((arg) => locationKey.exec(arg)?.[1]);
+    for (const value of targets) {
+      const target = (value ?? "").replace(encodedUrl, "").replace(internalUrl, "");
+      if (!fixedUrl.test(target) && (python ? pythonRequestValue : jsRequestValue).test(target)) return true;
+    }
   }
   return false;
 }
@@ -1948,6 +1980,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An outbound request URL comes from request data",
           "An added line passes request input to an HTTP client, so a caller may make the server reach internal hosts (SSRF); a check on another line may already prevent it.",
           "Parse the URL and compare its scheme and host with an allowlist before the request, including after redirects.",
+        );
+      if (nonTestSource && redirectsToRequestUrl(text, file.path))
+        addOnce(
+          "open-redirect",
+          "medium",
+          "A redirect target comes from request data",
+          "An added line passes request input to a redirect or a Location header, so a link to this site can send visitors to another site (open redirect); a check on another line may already prevent it.",
+          "Redirect only to a path that starts with a single / (not // or /\\), or compare the host with an allowlist before redirecting.",
         );
       if (nonTestSource && buildsShellCommand(text, file.path))
         addOnce(

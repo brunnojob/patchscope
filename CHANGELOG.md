@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the configurable `open-redirect` review prompt for added JavaScript, TypeScript and Python redirects and `Location` headers whose target comes from request input (#190).
 - An opt-in cache entry older than 24 hours is refreshed on the next cached scan.
 
 - Added the configurable `route-guard-removed` review prompt for patches that remove authentication or rate-limit middleware, such as `requireAuth` or `rateLimit(...)`, from Express and Fastify routes, routers and hooks (#191).

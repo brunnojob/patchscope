@@ -51,6 +51,7 @@ const catalog = {
   "shell-injection": [["medium"], "Added Python or Go shell command built from interpolated or concatenated values"],
   "route-guard-removed": [["medium"], "Removed authentication or rate-limit middleware from an Express or Fastify route"],
   "install-script": [["medium"], "Added or modified npm install lifecycle script"],
+  "open-redirect": [["medium"], "Added redirect or Location header whose target is taken from request data"],
 };
 
 export const listRules = () => ruleIds.map((id) => {
