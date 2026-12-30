@@ -42,6 +42,7 @@ Pass - to read a unified diff from stdin.
   --ci                     Disable color and prompts
   -q, --quiet              Print findings without terminal summary output
   --summary-only           Print a compact terminal summary table
+  --max-findings N         Show at most N terminal findings, highest severity first
   --fail-on LEVEL          Exit 2 for findings at or above critical, high, medium, or low
   --exclude GLOB           Skip matching repository paths before analysis (repeatable)
   --config PATH            Override the repository root's .patchscoperc.json
@@ -75,6 +76,7 @@ const optionTypes = {
   ci: { type: "boolean" },
   quiet: { type: "boolean", short: "q" },
   "summary-only": { type: "boolean" },
+  "max-findings": { type: "string" },
   "fail-on": { type: "string" },
   exclude: { type: "string", multiple: true },
   config: { type: "string" },
@@ -127,6 +129,13 @@ function parseOptions() {
   if ([values.json, values.markdown, values.format].filter(Boolean).length > 1)
     throw new Error("Choose one output format.");
   values.format ??= values.json ? "json" : values.markdown ? "markdown" : undefined;
+  if (values["max-findings"] !== undefined) {
+    const limit = values["max-findings"];
+    if (!/^\d+$/.test(limit) || !Number.isSafeInteger(Number(limit)))
+      throw new Error("--max-findings must be a non-negative integer.");
+    values["max-findings"] = Number(limit);
+    values.format ??= "table";
+  }
   if (values.format === "terminal") values.format = "table";
   if (values.format && !["table", "markdown", "json", "sarif", "github", "junit"].includes(values.format))
     throw new Error("Format must be table, markdown, json, sarif, github or junit.");
@@ -169,7 +178,9 @@ async function scan(options, input) {
     : analyzeDiff(patch, config, settings);
   const color = !options.ci && !process.env.NO_COLOR && process.stdout.isTTY && process.env.TERM !== "dumb";
   let output;
-  if (format === "table") output = options["summary-only"] ? renderSummary(report, { color }) : renderTerminal(report, { color, full: options.ci || options.interactive, quiet: options.quiet });
+  if (format === "table") output = options["summary-only"] ? renderSummary(report, { color }) : renderTerminal(report, {
+    color, full: options.ci || options.interactive, quiet: options.quiet, maxFindings: options["max-findings"],
+  });
   else if (format === "github") output = toGitHubAnnotations(report);
   else if (format === "junit") output = toJUnit(report);
   else if (format === "markdown") output = toMarkdown(report);
