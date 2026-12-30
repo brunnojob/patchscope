@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the configurable `xxe` review prompt for unsafe XML parser configurations and unhardened parsers in JavaScript, TypeScript, Python and Java (#192).
 - An opt-in cache entry older than 24 hours is refreshed on the next cached scan.
 
 - Added the configurable `route-guard-removed` review prompt for patches that remove authentication or rate-limit middleware, such as `requireAuth` or `rateLimit(...)`, from Express and Fastify routes, routers and hooks (#191).
