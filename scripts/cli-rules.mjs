@@ -51,6 +51,7 @@ const catalog = {
   "shell-injection": [["medium"], "Added Python or Go shell command built from interpolated or concatenated values"],
   "route-guard-removed": [["medium"], "Removed authentication or rate-limit middleware from an Express or Fastify route"],
   "install-script": [["medium"], "Added or modified npm install lifecycle script"],
+  "pipe-to-shell": [["medium"], "Added curl or wget download piped into a shell or run through $(...) or <(...)"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

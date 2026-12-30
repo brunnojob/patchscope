@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the configurable `pipe-to-shell` review prompt for added shell scripts, Dockerfiles and workflows that pipe a `curl` or `wget` download into a shell or run it through `$(...)` or `<(...)`, and made the `tls` rule recognize `wget --no-check-certificate` (#187).
 - An opt-in cache entry older than 24 hours is refreshed on the next cached scan.
 
 - Added the configurable `route-guard-removed` review prompt for patches that remove authentication or rate-limit middleware, such as `requireAuth` or `rateLimit(...)`, from Express and Fastify routes, routers and hooks (#191).
