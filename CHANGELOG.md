@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An opt-in cache entry older than 24 hours is refreshed on the next cached scan.
+
 - Added the configurable `route-guard-removed` review prompt for patches that remove authentication or rate-limit middleware, such as `requireAuth` or `rateLimit(...)`, from Express and Fastify routes, routers and hooks (#191).
 - Added the configurable `shell-injection` review prompt for Python and Go shell commands built from interpolated or concatenated values (#185).
 - Provider-prefix credential detection (`AKIA`, `sk_live_`, `ghp_`, `xoxb-`, ...) now skips documentation placeholder examples such as `AKIAIOSFODNN7EXAMPLE` and `xoxb-XXXX...`, while still reporting a real token that appears on the same line as a placeholder (#189).
