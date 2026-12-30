@@ -10,6 +10,7 @@ export const ruleIds = Object.freeze([
   "gitignore-secret", "path-traversal", "regex-backtracking", "weak-crypto", "ssrf", "shell-injection",
   "route-guard-removed", "install-script", "sensitive-log", "open-redirect", "xxe", "pipe-to-shell", "private-ip",
   "local-data-file",
+  "security-headers",
 ]);
 export const configLimit = 256_000;
 

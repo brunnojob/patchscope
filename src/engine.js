@@ -914,6 +914,17 @@ function pollutesPrototype(text) {
 const cookiePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
 const cookieCodeToken = /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*?(?:\1|$)/g;
 
+// Helmet options, with their older and newer names.
+const disabledHeader = /(?<![\w$.])(?:contentSecurityPolicy|frameguard|xFrameOptions|hsts|strictTransportSecurity|noSniff|xContentTypeOptions|xssFilter|xXssProtection)\s*:\s*false\b/;
+const helmetCall = /(?<![\w$.])(?:helmet|fastifyHelmet)\s*\(|\.register\s*\(\s*(?:helmet|fastifyHelmet)\b/;
+const withoutLiterals = (text) => text.replace(cookieCodeToken, (token) => token.startsWith("/") ? " " : '""');
+
+function removedHelmet(file) {
+  const calls = file.lines.filter(({ kind, text }) => kind !== "hunk" && /helmet/i.test(text) &&
+    !/^\s*\*/.test(text) && helmetCall.test(withoutLiterals(text)));
+  return calls.every(({ kind }) => kind === "remove") ? calls[0] : undefined;
+}
+
 function insecureCookie(text) {
   if (!/cookie/i.test(text) || text.includes("\0")) return false;
   // Keep string boundaries while allowing only whole literal arguments to be read.
@@ -1776,6 +1787,9 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
   const movedTests = movedTestFiles(parsed.files);
   let appGuards = null;
   const readAppGuards = () => appGuards ??= addedAppGuards(parsed.files.filter(({ path }) => !isTest(path) && !documentationOrFixturePath(path)));
+  let helmetAdded = null;
+  const addsHelmet = () => helmetAdded ??= parsed.files.some(({ path, lines }) => dynamicCodePath(path) && !isTest(path) &&
+    !documentationOrFixturePath(path) && lines.some(({ kind, text }) => kind === "add" && helmetCall.test(withoutLiterals(text))));
   let findingPathSize = 0;
   const emit = (rule, severity, file, line, title, reason, action) => {
     findingPathSize += file.path.length;
@@ -1933,6 +1947,19 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         const [severity, title, reason, action] = mobileSettings[setting];
         emit("mobile-config", severity, file, line, title, reason, action);
       }
+    }
+    if (nonTestSource && file.status !== "deleted" && dynamicCodePath(file.path) && config.rules["security-headers"] !== "off") {
+      const removed = removedHelmet(reviewed);
+      if (removed && !addsHelmet())
+        emit(
+          "security-headers",
+          "medium",
+          file,
+          removed.old,
+          "Helmet middleware was removed",
+          "A removed line set up Helmet, and no other Helmet call is visible in the patch.",
+          "Confirm that a proxy or other middleware sets the security headers, and compare the response headers before and after.",
+        );
     }
     if (nonTestSource && config.rules["route-guard-removed"] !== "off") {
       for (const { kind, shared, line } of removedGuards(reviewed, readAppGuards)) {
@@ -2153,6 +2180,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A prototype may be modified or polluted",
           "An added line writes to __proto__ or constructor.prototype, or merges request data into an object; context determines whether it is unsafe.",
           "Reject the keys __proto__, constructor and prototype before merging or assigning, or use Object.create(null), a Map or a schema-validated copy.",
+        );
+      if (nonTestSource && jsDynamicCode && disabledHeader.test(withoutLiterals(text)))
+        addOnce(
+          "security-headers",
+          "medium",
+          "A security header is turned off",
+          "An added option sets a Helmet header, such as Content-Security-Policy or X-Frame-Options, to false.",
+          "Keep the header and relax only the directive that causes the problem, or confirm that a proxy sets it.",
         );
       if (nonTestSource && cookiePath(file.path) && insecureCookie(text))
         addOnce(

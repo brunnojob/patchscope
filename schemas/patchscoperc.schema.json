@@ -92,7 +92,8 @@
         "xxe": { "$ref": "#/$defs/severity" },
         "pipe-to-shell": { "$ref": "#/$defs/severity" },
         "private-ip": { "$ref": "#/$defs/severity" },
-        "local-data-file": { "$ref": "#/$defs/severity" }
+        "local-data-file": { "$ref": "#/$defs/severity" },
+        "security-headers": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -190,7 +191,8 @@
         "xxe",
         "pipe-to-shell",
         "private-ip",
-        "local-data-file"
+        "local-data-file",
+        "security-headers"
       ]
     },
     "relativePath": {
