@@ -848,6 +848,8 @@ function hasUntrackedTodo(text, syntax) {
 const dynamicCodePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
 const legacyDynamicCode = /\b(?:eval|exec)\s*\(/;
 const dynamicCodeJs = /\bnew\s+Function\s*\(|(?:\bshell|["']shell["'])\s*:\s*true\b/;
+// A timer whose first argument is a string runs it as code. Strings are already reduced to ''.
+const timerString = /(?:(?<![\w$.])|(?<=\b(?:window|globalThis|self)\s*\.\s*))set(?:Timeout|Interval)\s*\(\s*''\s*[,)+]/;
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
 
 function debugLeftoverCheck(path) {
@@ -861,7 +863,7 @@ function debugLeftoverCheck(path) {
 }
 
 function runsDynamicJavaScript(text) {
-  if (!/\b(?:eval|exec|execSync|Function|shell)\b/.test(text)) return false;
+  if (!/\b(?:eval|exec|execSync|Function|shell|setTimeout|setInterval)\b/.test(text)) return false;
   let interpolatedExecSync = false;
   let previousTokenEnd = 0;
   const code = text.replace(/\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
@@ -873,7 +875,7 @@ function runsDynamicJavaScript(text) {
           /\bexecSync\s*\(\s*$/.test(precedingCode)) interpolatedExecSync = true;
       return /^["']shell["']$/.test(token) ? token : "''";
     });
-  return interpolatedExecSync || legacyDynamicCode.test(code) || dynamicCodeJs.test(code);
+  return interpolatedExecSync || legacyDynamicCode.test(code) || dynamicCodeJs.test(code) || timerString.test(code);
 }
 
 const prototypeWrite = /(?:\.\s*__proto__|\[\s*["']__proto__["']\s*\]|\bconstructor\s*\.\s*prototype)(?:\s*\.\s*[\w$]+|\s*\[[^\]]*\])*\s*=(?![=>])/;

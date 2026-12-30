@@ -82,3 +82,35 @@ test("dynamic execution examples are ignored in docs and fixtures", () => {
     for (const line of ["new Function(x)", "spawn(c, { shell: true })", "eval(value)", "exec(command)"])
       assert.equal(flagged(line, path).length, 0, `${path}: ${line}`);
 });
+
+test("setTimeout and setInterval with a string or template argument are flagged (#232)", () => {
+  for (const extension of ["js", "ts", "tsx"])
+    for (const line of [
+      'setTimeout("refresh()", 1000);',
+      "setInterval('tick()', 50);",
+      "window.setTimeout(`render(${id})`, 0);",
+      'globalThis.setInterval("poll(" + id + ")", 10);',
+      "const t = setTimeout( 'save()' );",
+    ]) {
+      const findings = flagged(line, `src/app.${extension}`);
+      assert.equal(findings.length, 1, `${extension}: ${line}`);
+      assert.equal(findings[0].line, 2);
+      assert.equal(findings[0].severity, "medium");
+    }
+});
+
+test("timers with a function argument, comments, quoted examples and other methods are not flagged (#232)", () => {
+  for (const line of [
+    "setTimeout(() => refresh(), 1000);",
+    "setInterval(tick, 50);",
+    "setTimeout(function () { save(); }, 0);",
+    "const id = setTimeout(handler, delay, 'arg');",
+    '// setTimeout("refresh()", 1000)',
+    'const note = "never call setTimeout(\'code\')";',
+    "clock.setTimeout('label', 10);",
+    "resetTimeout('x');",
+  ])
+    assert.equal(flagged(line).length, 0, line);
+  for (const path of ["tests/timer.js", "docs/timer.js", "fixtures/timer.js"])
+    assert.equal(flagged('setTimeout("refresh()", 1000);', path).length, 0, path);
+});
