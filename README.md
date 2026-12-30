@@ -204,7 +204,7 @@ For other CI providers, see [Bitbucket Pipelines YAML](examples/workflows/bitbuc
 
 ## Offline Workbench
 
-Open the [Workbench](https://brunnojob.github.io/patchscope/). Paste a unified diff or drop a `.diff` or `.patch` file onto the page. Inspect findings by severity, rule ID and file, or search them by file name, keyword or rule ID, then download Markdown, JSON, or SARIF. Analysis, configuration, and export run in the browser. The page holds the patch in memory until you clear it or close the page.
+Open the [Workbench](https://brunnojob.github.io/patchscope/). Paste a unified diff or drop a `.diff` or `.patch` file onto the page. Inspect findings by severity, rule ID and file, or search them by file name, keyword or rule ID, then download Markdown, JSON, SARIF, or HTML. Analysis, configuration, and export run in the browser. The HTML file is a single page with inline styles for light and dark themes, no scripts and no external assets, so it opens offline and can be attached to a ticket. The page holds the patch in memory until you clear it or close the page.
 
 Use your browser’s Print or Save as PDF command to save the visible Workbench findings and recommendations. The print layout omits the patch explorer.
 

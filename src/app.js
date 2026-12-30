@@ -1,5 +1,6 @@
 import { analyzeDiff, parseDiff, toMarkdown, limits } from "./engine.js";
 import { toSarif } from "./sarif.js";
+import { toHtml } from "./html-report.js";
 import { decodeReview, encodeReview, isReviewLink, shareLimit } from "./share.js";
 import { validateConfig, configLimit } from "./config.js";
 import { filterFindings, ruleIds } from "./findings-filter.js";
@@ -463,6 +464,14 @@ $("downloadSarif").onclick = () => {
       JSON.stringify(toSarif(report), null, 2),
       "application/sarif+json",
       "patchscope-review.sarif",
+    );
+};
+$("downloadHtml").onclick = () => {
+  if (report)
+    download(
+      toHtml(report),
+      "text/html;charset=utf-8",
+      "patchscope-review.html",
     );
 };
 $("copyReport").onclick = async () => {
