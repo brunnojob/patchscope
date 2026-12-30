@@ -184,6 +184,11 @@ comment text. Inline suppression is disabled by default.
 Use `--summary-only` for severity totals and the three riskiest files. This
 view requires terminal table output and supports `NO_COLOR` and `--ci`.
 
+Use `--max-findings N` to show the N highest-severity findings in the terminal.
+Set N to zero to hide all finding rows. The table shows how many were omitted.
+Explicit report formats such as `--json` and the `--fail-on` threshold still
+use all findings.
+
 ## GitHub Action
 
 Run `patchscope init` from the target repository and commit the generated files. Init preserves any existing workflow or configuration. For an immutable setup, run `patchscope init --action-ref <40-character-reviewed-commit-sha>`. The generated workflow pins a reviewed Action commit by default. Review the pin before enabling write permissions.
