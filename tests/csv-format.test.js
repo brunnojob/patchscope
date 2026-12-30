@@ -15,7 +15,7 @@ function parse(csv) {
     const match = field.exec(csv);
     assert.ok(match && match[0], `not valid CSV at ${field.lastIndex}`);
     rows.at(-1).push(match[1] === undefined ? match[2] : match[1].replaceAll('""', '"'));
-    if (match[3] === "\r\n") rows.push([]);
+    if (match[3] === "\r\n" && field.lastIndex < csv.length) rows.push([]);
   }
   return rows;
 }
@@ -43,15 +43,22 @@ test("toCsv keeps formulas and terminal escapes from diff paths out of spreadshe
   assert.equal(row[4], "'@cmd red");
 });
 
+test("toCsv treats a formula-like field as text even with leading whitespace", () => {
+  const [, row] = parse(toCsv({ findings: [finding({ path: "  +1.js", title: "\t@title" })] }));
+  assert.equal(row[2], "'  +1.js");
+  assert.equal(row[4], "' @title");
+});
+
 test("toCsv writes only the header when there are no findings", () => {
-  assert.equal(toCsv({ findings: [] }), header);
+  assert.equal(toCsv({ findings: [] }), header + "\r\n");
 });
 
 test("CLI --format csv lists every finding and keeps the usual exit codes", () => {
   const report = analyzeDiff(readFileSync("docs/example.diff", "utf8"));
   const plain = cli("docs/example.diff", "--format", "csv");
   assert.equal(plain.status, 0, plain.stderr);
-  const rows = parse(plain.stdout.replace(/\n$/, ""));
+  const rows = parse(plain.stdout);
+  assert.ok(plain.stdout.endsWith("\r\n"));
   assert.ok(report.findings.length > 0);
   assert.equal(rows.length, report.findings.length + 1);
   assert.deepEqual(rows[1], [report.findings[0].severity, report.findings[0].rule, report.findings[0].path,
@@ -69,6 +76,6 @@ test("CLI --format csv keeps incomplete-diff warnings on stderr", () => {
   const incomplete = "--- a/readme.md\n+++ b/readme.md\n@@ -1 +1,2 @@\n-old\n+new\n";
   const result = spawnSync(process.execPath, ["scripts/cli.mjs", "-", "--format", "csv"], { input: incomplete, encoding: "utf8", timeout: 5000 });
   assert.equal(result.status, 0);
-  assert.equal(result.stdout, header + "\n");
+  assert.equal(result.stdout, header + "\r\n");
   assert.match(result.stderr, /Warning: Some hunks are incomplete or malformed/);
 });

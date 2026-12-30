@@ -243,7 +243,8 @@ try {
       await watchChanges(options, input);
     } else {
       const { report, output, warning } = await scan(options, input);
-      if (output) console.log(output);
+      if (options.format === "csv") process.stdout.write(output);
+      else if (output) console.log(output);
       if (warning) console.error(warning);
       if (options.copy && !copyText(toMarkdown(report)))
         console.error("PatchScope: No clipboard command worked, so nothing was copied. Use --markdown to print the report instead.");
