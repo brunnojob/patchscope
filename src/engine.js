@@ -5,7 +5,7 @@ import { dependencyMismatches } from "./dependencies.js";
 import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
 import { addsSlowRegex } from "./regex-backtracking.js";
-import { guardsAddedElsewhere, removedGuards } from "./route-guards.js";
+import { addedAppGuards, removedGuards } from "./route-guards.js";
 import { findingMarkdown, markdownLiteral, markdownText } from "./markdown.js";
 
 export const limits = Object.freeze({
@@ -1528,7 +1528,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
   }
   const findings = [];
   const movedTests = movedTestFiles(parsed.files);
-  const guardAddedElsewhere = guardsAddedElsewhere(parsed.files);
+  let appGuards = null;
+  const readAppGuards = () => appGuards ??= addedAppGuards(parsed.files.filter(({ path }) => !isTest(path) && !documentationOrFixturePath(path)));
   let findingPathSize = 0;
   const emit = (rule, severity, file, line, title, reason, action) => {
     findingPathSize += file.path.length;
@@ -1669,7 +1670,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       }
     }
     if (nonTestSource && config.rules["route-guard-removed"] !== "off") {
-      for (const { kind, shared, line } of removedGuards(reviewed, guardAddedElsewhere)) {
+      for (const { kind, shared, line } of removedGuards(reviewed, readAppGuards)) {
         const auth = kind === "auth";
         emit(
           "route-guard-removed",

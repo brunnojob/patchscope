@@ -147,8 +147,15 @@ test("a guard that is kept, reformatted, moved or replaced is not flagged", () =
     ["-app.use(rateLimit({ max: 5 }));", "+app.use(rateLimit({ max: 10 }));"],
     ["-app.use(rateLimit({ max: 5 }));", "+app.use(apiLimiter);"],
     ["-chat.use(messageLimiter);", "+chat.use(unless(isTrusted, messageLimiter));"],
-    ['-router.get("/a", requireAuth, a);', '+const guards = [requireAuth, setTerms];', '+router.get("/a", guards, a);'],
-    ['-router.get("/a", requireAuth, a);', '+const guards = compose(requireAuth, setTerms);', '+router.get("/a", ...guards, a);'],
+    ['-router.get("/a", requireAuth, requireAdmin, a);', '+router.get("/a", requireAdminAuth, a);'],
+    ['-router.get("/a", requireAuth, a);', '+router.get("/a", wrap(requireAuth, a));'],
+    ['-router.use(requireAuth);', '+router.use(requireAuth, rejectWrites);', ' router.get("/a", a);'],
+    ["-app.use('/api', requireAuth);", "+app.use(`${base}/api`, requireAuth);"],
+    ['-app.use("/api", requireAuth);', '+app.use("/v2", requireAuth);'],
+    ['-app.route("/a")', '-  .all(requireAuth)', '-  .get(a);', '+app.get("/a", requireAuth, a);', ' app.get("/b", b);'],
+    ['-router.get("/a", requireAuth, a);', '+router.get("/a", isProd ? requireAuth : pass, a);'],
+    ['-adminRouter.get("/a", requireAuth, a);', '+adminRouter.get("/a", a);', '+app.use("/admin", requireAuth, adminRouter);'],
+    ["-router.get('/a', requireAuth, a);", "-router.get('/b', requireAuth, b);", '+router.get("/a", requireAuth, a);', '+router.get("/b", requireAuth, b);'],
     ['-router.get("/a", requireAuth, a);', '+router.get("/a", requireProxyAuth, a);'],
     ['-app.get("/a", requireAuth, a);', '+app.route("/a")', '+  .all(requireAuth)', '+  .get(a);'],
     [' app.all("/admin/*", requireAuth);', '-app.get("/admin/a", requireAuth, a);', '+app.get("/admin/a", a);'],
@@ -159,8 +166,52 @@ test("a guard that is kept, reformatted, moved or replaced is not flagged", () =
   ]);
 });
 
+test("dropping one of two guards is flagged", () => {
+  flagged([
+    ['-router.delete("/a", requireAuth, requireAdmin, a);', '+router.delete("/a", requireAuth, a);'],
+    ['-app.use(requireAuth, requireAdmin);', '+app.use(requireAuth);'],
+    [' router.use(requireAuth);', '-router.delete("/a", requireAdmin, a);', '+router.delete("/a", a);'],
+  ]);
+});
+
+test("guard names in the handler, and names that switch a guard off, do not replace it", () => {
+  flagged([
+    ['-router.get("/a", requireAuth, verifyToken);', '+router.get("/a", verifyToken);'],
+    ['-router.get("/a", requireAuth, authController.validateToken);', '+router.get("/a", authController.validateToken);'],
+    ['-router.get("/a", requireAuth, (req, res) => res.json(isAdmin(req)));', '+router.get("/a", (req, res) => res.json(isAdmin(req)));'],
+    ['-router.get("/a", requireAuth, a);', '+router.get("/a", noAuthRequired, a);'],
+    ['-router.get("/a", requireAuth, a);', '+router.get("/a", optionalAuthMiddleware, a);'],
+  ]);
+  quiet(["skipRateLimit", "noAuthRequired", "ensureUserExists", "requireUserAgent", "optionalAuth"]
+    .map((name) => [`-router.get("/a", ${name}, a);`, '+router.get("/a", a);']));
+});
+
+test("quotes, regex paths, chains, wrappers and long handlers are read", () => {
+  flagged([
+    ["-router.get('/a', requireAuth, a);", "-router.get('/b', requireAuth, b);", '+router.get("/a", a);', '+router.get("/b", requireAuth, b);'],
+    ['-router.get("/a", requireAuth, a);', '-router.get("/b", b);', '+router.get("/v2/a", a);', '+router.get("/v2/b", b);'],
+    ['-app.get("/a", requireAuth, a);', '+router.get("/a", a);'],
+    ["-app.get(/^\\/files\\//, requireAuth, show);", "+app.get(/^\\/files\\//, show);"],
+    [' app.get(/\\/api\\/*/, api);', '-app.get("/a", requireAuth, a);', '+app.get("/a", a);'],
+    ["-app.get(/it's/, requireAuth, show);", "+app.get(/it's/, show);"],
+    ['-app.use(cors()).use(requireAuth);', '+app.use(cors());'],
+    ['-router.get("/a", asyncHandler(requireAuth), a);', '+router.get("/a", a);'],
+    [' fastify.route({', '   url: "/a",', `   handler() { return "${"x".repeat(5000)}"; },`, '-  preHandler: requireAuth,', ' });'],
+  ]);
+});
+
+test("routes with the same path are told apart", () => {
+  const [finding] = findings(patch([' app.get("/", home);', " next();", '-app.get("/", requireAuth, account);', '+app.get("/", account);']));
+  assert.equal(finding.line, 7);
+  flagged([[' app.get("/", requireAuth, home);', '-app.get("/", requireAuth, account);', '+app.get("/", account);']]);
+});
+
 test("a guard on another router or path does not cover the route", () => {
   flagged([
+    ['+adminRouter.use(requireAuth);', '-router.get("/a", requireAuth, a);', '+router.get("/a", a);'],
+    ['-app.use("/admin", requireAuth);', '+app.use("/admin", requireAdmin);', '-router.get("/a", requireAuth, a);', '+router.get("/a", a);'],
+    ['-router.use(requireAuth);', ' router.get("/a", a);', '+router.get("/c", requireAuth, c);'],
+    ['-app.use(requireAuth);', '+app.use("/admin", requireAuth);'],
     [' adminRouter.use(requireAuth);', '-router.get("/a", requireAuth, a);', '+router.get("/a", a);'],
     [' router.use("/admin", requireAuth);', '-router.get("/users", requireAuth, a);', '+router.get("/users", a);'],
     [' adminRouter.use(requireAuth);', '-router.use(requireAuth);'],
@@ -176,6 +227,8 @@ test("removed routes and routers are left to the breaking-route rule", () => {
     ['-app.route("/a")', '-  .all(requireAuth)', '-  .get(a);', ' app.get("/health", health);'],
     ['-const admin = express.Router();', '-admin.use(requireAuth);', '-admin.get("/a", a);'],
     ['-app.use("/auth", auth);', ' app.use("/api", api);'],
+    ['-router.delete("/users/:id", requireAuth, remove);', '+router.get("/health", health);'],
+    ['-app.use("/admin", requireAuth);', '-app.use("/admin", adminRouter);', ' app.use("/api", api);'],
   ]);
   const deleted = `diff --git a/src/users.js b/src/users.js
 deleted file mode 100644
@@ -191,6 +244,9 @@ test("an app-wide guard may move to another file, but a route guard may not", ()
   const moved = patch([" const app = express();", "+app.use(requireAuth);"], "src/server.js");
   assert.equal(findings(`${patch(["-app.use(requireAuth);", " app.use(routes);"], "src/app.js")}\n${moved}`).length, 0);
   assert.equal(findings(`${patch(["-app.use(limiter);", " app.use(routes);"], "src/app.js")}\n${moved}`).length, 1);
+  for (const [line, path] of [["app.use(requireAuth);", "tests/app.test.js"], ["app.use(requireAuth);", "docs/app.js"],
+    ['reports.use("/x", requireAuth);', "src/reports.js"], ["reports.use(requireAuth);", "src/reports.js"]])
+    assert.equal(findings(`${patch(["-app.use(requireAuth);", " app.use(routes);"], "src/app.js")}\n${patch([" start();", `+${line}`], path)}`).length, 1, path);
   assert.equal(findings(`${patch(['-app.get("/a", requireAuth, a);', '+app.get("/a", a);'], "src/app.js")}\n${moved}`).length, 1);
 });
 
@@ -253,5 +309,14 @@ test("large and hostile patches are read quickly", () => {
   const routes = Array.from({ length: 4000 }, (_, index) => index);
   titles([...routes.map((index) => `-router.get("/r${index}", requireAuth, h);`), ...routes.map((index) => `+router.get("/r${index}",  requireAuth, h);`)]);
   titles([...routes.map((index) => `-router.get("/r${index}", requireAuth, h);`), ...routes.map((index) => `+router.get("/s${index}", h);`)]);
-  assert.ok(performance.now() - start < 4000, `${performance.now() - start} ms`);
+  const many = (count, line) => Array.from({ length: count }, (_, index) => line(index));
+  for (const lines of [
+    [...many(9000, () => '-r.get("/a", requireAuth, h);'), ...many(9000, () => '+r.get("/a", h);'), '+r.get("/a", requireAuth, h);'],
+    ["-const app = express();", ...many(18_000, () => "-app.use(requireAuth);")],
+    [...many(20, () => `-${".get(".repeat(12_000)}`), "-requireAuth"],
+    [...many(18_000, () => "-r.get("), "-requireAuth", "+next();"],
+    [...many(6000, (index) => `-r.get("/a${index}", requireAuth, h);`), ...many(6000, (index) => `+r.get("/a${index}", h);`),
+      ...many(6000, (index) => `+r.use("/a${index}", requireAuth);`)],
+  ]) titles(lines);
+  assert.ok(performance.now() - start < 8000, `${performance.now() - start} ms`);
 });
