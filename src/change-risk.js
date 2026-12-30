@@ -25,7 +25,14 @@ export function criticalPath(path) {
   return /^\.github\/workflows\/|(?:^|\/)(?:auth|authentication|authorization|permissions|security|billing|payments|migrations|deploy|deployment|infra|terraform|k8s)(?:\/|[._-]|$)|(?:^|\/)(?:CODEOWNERS|Dockerfile(?:\.[^/]+)?|middleware\.[^/]+)$/i.test(path);
 }
 
-const providerToken = /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{35})(?![\w-])/;
+const providerToken = /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{35})(?![\w-])/g;
+// Provider documentation uses fixed placeholder bodies (AKIAIOSFODNN7EXAMPLE, xoxb-XXXX..., ...).
+// Only skip a match whose own body looks like a placeholder, so a real token on the same line still flags.
+const providerPlaceholder = /(?:example|dummy|sample|placeholder|changeme|your[_-]|redacted|fake|x{4,}|0{8,})/i;
+
+function hasProviderToken(text) {
+  return [...text.matchAll(providerToken)].some(([token]) => !providerPlaceholder.test(token));
+}
 const namedSecret = /(?<![\w.-])[\w.-]*(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret|token|password)\b["']?\s*[:=]\s*(?:"([^"\s]{16,})"|'([^'\s]{16,})'|([\w/+.-]{16,})(?=\s*(?:[#;,}]|$)))/i;
 const placeholder = /example|sample|placeholder|changeme|your[_-]|^x+$|^0+$|^test/i;
 
@@ -78,7 +85,7 @@ export function secretRule(text, path) {
   if (/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(text))
     return "private-key";
   if (hasLiteralJwtKey(text)) return "credential";
-  if (providerToken.test(text) || hasDatabasePassword(text))
+  if (hasProviderToken(text) || hasDatabasePassword(text))
     return "credential";
   const match = namedSecret.exec(text);
   const configPath = /(?:^|\/)\.env[^/]*$|\.(?:json|ya?ml|toml|ini|cfg|conf|properties)$/i.test(path);
