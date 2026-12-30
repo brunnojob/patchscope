@@ -2107,7 +2107,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "xxe",
           "medium",
           "An XML parser may resolve external entities",
-          "An added line enables XML external entity resolution or creates a standard XML parser without visible DTD or entity restrictions; context determines whether untrusted XML reaches it.",
+          "An added parser setting permits DTDs or external entities. Check whether the parser handles untrusted XML.",
           "Use defusedxml in Python, disable resolveEntities/noent in Node.js, or enable disallow-doctype-decl and disable external DTDs in Java.",
         );
       if (nonTestSource && opensRequestPath(text, file.path))
