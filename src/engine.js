@@ -575,6 +575,7 @@ function graphqlPythonViewSetting(file) {
 }
 
 const disabledTlsVerification = /\b(?:rejectUnauthorized\s*:\s*false|verify\s*=\s*False|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0)/;
+const goDisablesVerification = /\bInsecureSkipVerify\s*(?::|=(?!=))\s*true\b/;
 const curlArgumentOption = /^--(?:config|cookie(?:-jar)?|data(?:-ascii|-binary|-raw|-urlencode)?|form(?:-string)?|header|output|proxy|proxy-header|request|upload-file|url|user|user-agent|write-out)$/;
 const curlShortOption = /^-[#012346aBfgGiIjJlLMnNOpqRsSvVZ]*([A-Za-z])(.*)$/;
 const curlShortArgumentOption = /^[AbcCdDeEFHKmoPQrtTuUwxXyYz]$/;
@@ -1862,6 +1863,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);
+    const goSource = /\.go$/i.test(file.path);
     const hasDebugLeftover = debugLeftoverCheck(file.path);
     const sourceFile = !documentationOrFixturePath(file.path);
     const nonTestSource = sourceFile && !isTest(file.path);
@@ -2046,7 +2048,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Remove temporary focus markers and explain any intentional skips.",
         );
       if (sourceFile && (disabledTlsVerification.test(text) || curlDisablesVerification(text) ||
-          wgetDisablesVerification(text)))
+          wgetDisablesVerification(text) ||
+          (goSource && text.includes("InsecureSkipVerify") && goDisablesVerification.test(text.replace(jsPathTokens, "")))))
         addOnce(
           "tls",
           "high",
