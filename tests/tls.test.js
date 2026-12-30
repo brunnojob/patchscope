@@ -23,6 +23,9 @@ test("common certificate-verification bypasses are high-severity findings", () =
     "echo ready && curl -4k https://example.test",
     "curl -H 'x-label: a; b' -k https://example.test",
     "curl -Hx-label:H -k https://example.test",
+    "wget --no-check-certificate https://internal.example/archive.tgz",
+    "sudo wget -q --no-check-certificate -O out.tgz https://internal.example/archive.tgz",
+    "RUN wget.exe '--no-check-certificate' https://example.test",
   ];
   for (const line of cases) {
     const findings = tls("scripts/check-endpoint.sh", [line]);
@@ -47,6 +50,12 @@ test("TLS flags must belong to a curl invocation and be in its option list", () 
     "curl -oreportk https://example.test",
     "curl -sH '-k' https://example.test",
     "curl --fail https://example.test && echo --insecure",
+    "echo wget --no-check-certificate",
+    "wget https://example.test # --no-check-certificate",
+    "wget -- --no-check-certificate",
+    "wget --header 'x-label: --no-check-certificate' https://example.test",
+    "wget-helper --no-check-certificate https://example.test",
+    "wget -q https://example.test && echo --no-check-certificate",
   ];
   assert.deepEqual(tls("scripts/check-endpoint.sh", lines), []);
 });

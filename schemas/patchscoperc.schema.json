@@ -89,7 +89,8 @@
         "install-script": { "$ref": "#/$defs/severity" },
         "sensitive-log": { "$ref": "#/$defs/severity" },
         "open-redirect": { "$ref": "#/$defs/severity" },
-        "xxe": { "$ref": "#/$defs/severity" }
+        "xxe": { "$ref": "#/$defs/severity" },
+        "pipe-to-shell": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -184,7 +185,8 @@
         "install-script",
         "sensitive-log",
         "open-redirect",
-        "xxe"
+        "xxe",
+        "pipe-to-shell"
       ]
     },
     "relativePath": {

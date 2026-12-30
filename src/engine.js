@@ -615,8 +615,73 @@ function curlDisablesVerification(text) {
   return false;
 }
 
+// wget has no short form of --no-check-certificate, so the long flag is enough.
+function wgetDisablesVerification(text) {
+  if (!/\bwget(?:\.exe)?\b/i.test(text)) return false;
+  const command = text.trimStart().replace(/^(?:RUN\s+|(?:-\s+)?run:\s*|-\s+)/, "");
+  const tokens = command.match(/(?:[^\s;&|"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+|[;&|]+/g) ?? [];
+  let atCommand = true;
+  let inWget = false;
+  for (const token of tokens) {
+    if (/^[;&|]+$/.test(token)) {
+      atCommand = true;
+      inWget = false;
+      continue;
+    }
+    if (token.startsWith("#")) break;
+    const argument = token.replace(/^("|')(.*)\1$/, "$2");
+    if (atCommand) {
+      if (/^(?:if|then|do|!|command|exec|sudo)$|^[A-Za-z_][A-Za-z_0-9]*=/.test(argument)) continue;
+      inWget = /(?:^|[/\\])wget(?:\.exe)?$/i.test(argument);
+      atCommand = false;
+    } else if (inWget) {
+      if (argument === "--") inWget = false;
+      else if (argument === "--no-check-certificate") return true;
+    }
+  }
+  return false;
+}
+
 const shellScriptPath = (path) =>
   /\.(?:sh|bash)$/i.test(path) || /(?:^|\/)Dockerfile[^/]*$/i.test(path) || isWorkflow(path);
+const downloadCommand = /(?:^|[/\\])(?:curl|wget)(?:\.exe)?$/i;
+const pipedShell = /^(?:\S*\/)?(?:ba|da|z|k)?sh$/;
+// sh -c "$(curl ...)" and bash <(curl ...) run a download without a pipe.
+const substitutedDownload = /^(?:"?\$\(|`|<\()\s*(?:\S*\/)?(?:curl|wget)(?:\s|$)/;
+
+// Inspect simple command lines for a download that a shell runs as it arrives,
+// either through a pipe or through command or process substitution.
+function pipesDownloadToShell(text) {
+  if (!/\b(?:curl|wget)\b/.test(text)) return false;
+  const command = text.trimStart()
+    .replace(/^(?:RUN\s+|(?:-\s+)?run:\s*|-\s+)/, "")
+    .replace(/^(["'])(.*)\1\s*$/, "$2");
+  const tokens = command.match(/(?:[^\s;&|"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+|[;&|]+/g) ?? [];
+  let atCommand = true;
+  let downloading = false;
+  let inShell = false;
+  for (const token of tokens) {
+    if (/^[;&|]+$/.test(token)) {
+      // Only a plain pipe carries the download into the next command.
+      if (token !== "|") downloading = false;
+      atCommand = true;
+      inShell = false;
+      continue;
+    }
+    if (token.startsWith("#")) break;
+    const argument = token.replace(/^("|')(.*)\1$/, "$2");
+    if (atCommand) {
+      if (/^(?:if|then|else|do|!|command|exec|sudo|env|time)$|^[A-Za-z_][A-Za-z_0-9]*=|^-/.test(argument)) continue;
+      atCommand = false;
+      if (downloadCommand.test(argument)) downloading = true;
+      else if (pipedShell.test(argument)) {
+        if (downloading) return true;
+        inShell = true;
+      }
+    } else if (inShell && substitutedDownload.test(token)) return true;
+  }
+  return false;
+}
 const worldWritableMode = /^(?:0*777|(?:a|ugo)[+=]rwx)$/;
 
 // Inspect simple chmod commands, including those run by find or xargs. A
@@ -1858,7 +1923,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const sqlStatements = sqlFile(file.path) ? readSqlFile(file) : null;
     const sqlLiterals = nonTestSource && sqlConcatPath(file.path);
     const htmlSource = nonTestSource && (dynamicCodePath(file.path) || markupPath(file.path));
-    const chmodRelevant = shellScriptPath(file.path) && sourceFile;
+    const shellCommandFile = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
     const seen = new Set();
@@ -2001,7 +2066,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added skip or exclusive-test marker can change which tests run.",
           "Remove temporary focus markers and explain any intentional skips.",
         );
-      if (sourceFile && (disabledTlsVerification.test(text) || curlDisablesVerification(text)))
+      if (sourceFile && (disabledTlsVerification.test(text) || curlDisablesVerification(text) ||
+          wgetDisablesVerification(text)))
         addOnce(
           "tls",
           "high",
@@ -2009,13 +2075,21 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line matches a known TLS-verification bypass pattern.",
           "Keep verification enabled and fix the trust or certificate configuration.",
         );
-      if (chmodRelevant && makesWorldWritable(text))
+      if (shellCommandFile && makesWorldWritable(text))
         addOnce(
           "world-writable",
           "medium",
           "A command makes files world-writable",
           "An added chmod command lets every user on the system change the files.",
           "Grant the least access that works, such as 755 for directories and executables or 644 for other files.",
+        );
+      if (shellCommandFile && pipesDownloadToShell(text))
+        addOnce(
+          "pipe-to-shell",
+          "medium",
+          "A downloaded script runs without verification",
+          "An added command pipes curl or wget output into a shell, or runs it through $(...) or <(...), so whatever the server returns runs with no checksum or signature check.",
+          "Download the script to a file, verify its checksum or signature against a pinned value, then run it, or install a pinned package instead.",
         );
       if (nonTestSource && (jsDynamicCode ? runsDynamicJavaScript(text) : legacyDynamicCode.test(text)))
         addOnce(
