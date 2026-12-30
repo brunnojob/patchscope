@@ -238,7 +238,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `environment` | High or low | Environment file changes, with low severity for example, sample, and template files |
 | `gitignore-secret` | High | Removed `.gitignore` pattern for `.env` files, private keys or credentials, with no other pattern in the patch that covers them. See the `gitignore-secret` note below. |
 | `breaking-signature`, `breaking-route`, `breaking-schema` | High | Visible change to a public callable, HTTP route, or GraphQL or OpenAPI schema |
-| `destructive-sql`, `tls` | High | Destructive SQL (`DROP`, `TRUNCATE`, or `DELETE` and `UPDATE` without `WHERE`) or disabled certificate verification (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `curl --insecure`, `wget --no-check-certificate`) |
+| `destructive-sql`, `tls` | High | Destructive SQL (`DROP`, `TRUNCATE`, or `DELETE` and `UPDATE` without `WHERE`) or disabled certificate verification (`rejectUnauthorized: false`, `verify=False`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `InsecureSkipVerify: true`, `curl -k`, `curl --insecure`, `wget --no-check-certificate`) |
 | `permissive-cors` | Medium or high | Added wildcard CORS header or origin (`Access-Control-Allow-Origin: *`, `origin: '*'`, `allow_origins=["*"]`), or reflected `origin: true` paired with `credentials: true` (high severity when paired with credentials) |
 | `insecure-cookie` | Medium | Added `res.cookie(...)` or `Set-Cookie` configuration that disables `httpOnly` or `secure`, or sets `sameSite: 'none'` without `secure: true`. See the `insecure-cookie` note below. |
 | `sql-injection` | Medium | Added SQL statement built with an interpolated template literal or `+` concatenation. See the `sql-injection` note below. |
@@ -281,7 +281,7 @@ The `prototype-pollution` rule reads JavaScript and TypeScript files outside tes
 
 The `mobile-config` rule reads `AndroidManifest.xml`, `*.gradle`, `*.gradle.kts` and `*Info*.plist` files outside tests, docs and fixtures. It skips debug source sets such as `src/debug/` and Gradle blocks named after a debug build type. In Gradle it looks for `debuggable true`, `isDebuggable = true` and a `usesCleartextTraffic` manifest placeholder set to `true`. A block that opens outside the visible diff cannot be recognized, so a setting for the debug build type can be reported there. Values held in variables or resources, network security config files and generated projects such as Expo `app.json` can require manual review.
 
-The `tls` rule skips documentation and test fixtures. Executable tests and examples are checked. The curl and wget checks recognize flags on simple command lines, including clustered curl short flags. Shell expansions, multiline commands, and unfamiliar option syntax can require manual review.
+The `tls` rule skips documentation and test fixtures. The Go check matches literal true settings in Go files. Executable tests and examples are checked. The curl and wget checks recognize flags on simple command lines, including clustered curl short flags. Shell expansions, multiline commands, and unfamiliar option syntax can require manual review.
 
 The `world-writable` rule reads simple command lines outside documentation and fixtures. It skips sticky modes such as `1777`. Modes held in variables and commands nested in `sh -c` can require manual review.
 
