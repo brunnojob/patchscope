@@ -38,6 +38,7 @@ jobs:
           path: ${{ runner.temp }}/workbench
 
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
