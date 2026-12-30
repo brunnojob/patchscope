@@ -999,6 +999,19 @@ const secretFiles = [
   "secrets.yml", "secrets.yaml", "service-account.json", "terraform.tfstate", "terraform.tfvars", ".npmrc", ".netrc", ".pypirc", ".htpasswd",
 ];
 
+// Local databases, dumps and backups, then key stores. The patch has no readable content for most of them.
+const localDataFile = /(?:\.(sqlite3?|db3?|dump|bak|sql\.(?:gz|bz2|xz|zip))|\.(p12|pfx|jks|keystore|pem))$/i;
+
+function addedDataFile(file) {
+  const match = file.status === "added" && localDataFile.exec(file.path);
+  if (!match) return null;
+  const text = file.lines.map((line) => line.text).join("\n");
+  // Certificates and public keys are meant to be shared.
+  if (/^pem$/i.test(match[2]) && /-----BEGIN (?:TRUSTED |X509 )?(?:CERTIFICATE|(?:RSA |EC )?PUBLIC KEY)/.test(text) &&
+      !/PRIVATE KEY-----/.test(text)) return null;
+  return { extension: (match[1] ?? match[2]).toLowerCase(), keyStore: Boolean(match[2]) };
+}
+
 // Match * and ? without building a regular expression from the patch.
 function matchesGlob(glob, name) {
   let part = 0, index = 0, star = -1, retry = 0;
@@ -1785,7 +1798,25 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       : binarySizes.get(file) ?? additions.reduce((size, line) =>
         size + encoder.encode(line.text).length + Number(!withoutNewline.has(line)), 0);
     const oversized = addedBytes > assetLimit;
-    if (file.binary && file.status === "added")
+    const dataFile = config.rules["local-data-file"] !== "off" && !isTest(file.path) && !documentationOrFixturePath(file.path)
+      ? addedDataFile(file) : null;
+    if (dataFile)
+      emit(
+        "local-data-file",
+        dataFile.keyStore ? "high" : "medium",
+        file,
+        null,
+        dataFile.keyStore ? "A key store or key file was added" : "A local database, dump or backup was added",
+        dataFile.keyStore
+          ? "The file extension is used for private keys and certificates. The patch does not show whether it holds a private key."
+          : "The file extension is used for databases, dumps and backups, which can hold real data and stay in the Git history.",
+        dataFile.keyStore
+          ? `Check what it holds. If it has a private key, remove the file, add *.${dataFile.extension} to .gitignore and replace the key.`
+          : `Remove it from the branch and add *.${dataFile.extension} to .gitignore, or confirm that it is sample data that belongs in the repository.`,
+      );
+    if (file.binary && file.status === "added" && dataFile && !oversized) {
+      // The prompt above already covers it.
+    } else if (file.binary && file.status === "added")
       emit(
         "binary",
         oversized ? "medium" : "low",

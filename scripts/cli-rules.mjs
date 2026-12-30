@@ -55,6 +55,7 @@ const catalog = {
   "open-redirect": [["medium"], "Added redirect or Location header whose target is taken from request data"],
   "xxe": [["medium"], "Added explicit XML parser settings that permit DTDs or external entities"],
   "pipe-to-shell": [["medium"], "Added curl or wget download piped into a shell or run through $(...) or <(...)"],
+  "local-data-file": [["medium", "high"], "Added database, dump, backup or key store file"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

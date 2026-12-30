@@ -13,6 +13,7 @@ export const ruleIds: readonly [
   "cloud-exposure", "prototype-pollution", "insecure-cookie", "unsafe-deserialization",
   "gitignore-secret", "path-traversal", "regex-backtracking", "weak-crypto", "ssrf", "shell-injection",
   "route-guard-removed", "install-script", "sensitive-log", "open-redirect", "xxe", "pipe-to-shell",
+  "local-data-file",
 ];
 export type RuleId = typeof ruleIds[number];
 

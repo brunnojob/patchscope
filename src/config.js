@@ -9,6 +9,7 @@ export const ruleIds = Object.freeze([
   "cloud-exposure", "prototype-pollution", "insecure-cookie", "unsafe-deserialization",
   "gitignore-secret", "path-traversal", "regex-backtracking", "weak-crypto", "ssrf", "shell-injection",
   "route-guard-removed", "install-script", "sensitive-log", "open-redirect", "xxe", "pipe-to-shell",
+  "local-data-file",
 ]);
 export const configLimit = 256_000;
 
