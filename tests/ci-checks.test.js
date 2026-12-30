@@ -22,13 +22,18 @@ test("a removed test, lint, type check or scan command is a medium finding", () 
   for (const [command, expected] of [
     ["npm test", "test: npm"], ["npm t", "test: npm"], ["pnpm run test:unit -- --ci", "test: pnpm"],
     ["yarn workspace web test", "test: yarn"], ["pnpm --filter web test", "test: pnpm"], ["npm run e2e", "test: npm"],
-    ["yarn jest --ci", "test: jest"], ["pnpm tsc", "typecheck: tsc"], ["npm run lint:typecheck", "typecheck: npm"], ["pnpm turbo --filter web test-ci", "test: turbo"], ["npx nx run-many -t lint", "lint: nx"], ["npx nx run web:test", "test: nx"], ["pnpm run tsc", "typecheck: pnpm"], ["npx --yes vitest@3 run", "test: vitest"], ["./node_modules/.bin/mocha", "test: mocha"],
+    ["yarn jest --ci", "test: jest"], ["pnpm tsc", "typecheck: tsc"], ["npm run lint:typecheck", "typecheck: npm"], ["pnpm turbo --filter web test-ci", "test: turbo"], ["npx nx run-many -t lint", "lint: nx"], ["npx nx run web:test", "test: nx"], ["pnpm run tsc", "typecheck: tsc"], ["yarn run eslint .", "lint: eslint"], ["npx --yes vitest@3 run", "test: vitest"], ["./node_modules/.bin/mocha", "test: mocha"],
     ["pytest -q", "test: pytest"], ["CI=1 uv run --frozen --group dev pytest", "test: pytest"], ["python -m pytest tests", "test: pytest"],
     ["coverage run -m pytest", "test: pytest"], ["go test ./...", "test: go"], ["cargo test --locked", "test: cargo"],
     ["cargo nextest run", "test: cargo"], ["./gradlew :app:test", "test: gradle"], ["mvn -B verify", "test: mvn"],
     ["bundle exec rspec", "test: rspec"], ["make test", "test: make"], ["node --test", "test: node"],
     ["if ! npm test; then exit 1; fi", "test: npm"], ["(cd web && npm test)", "test: npm"], ["npm ci && npm test | tee out.log", "test: npm"],
     ["npm run lint", "lint: npm"], ["npm run check:lint", "lint: npm"], ["tox -e linting", "lint: tox"], ["tox -e py312", "test: tox"], ["tox -e", "test: tox"], ["cargo clippy -- -D warnings", "lint: cargo"], ["npx tsc --noEmit", "typecheck: tsc"],
+    ["RUSTFLAGS=\"-D warnings\" cargo +nightly test", "test: cargo"], ["timeout 600 pytest", "test: pytest"], ["sudo -u ci pytest", "test: pytest"],
+    ["xvfb-run --server-args=\"-screen 0 1280x1024x24\" npm test", "test: npm"], ["python -W error -m pytest", "test: pytest"],
+    ["python manage.py test", "test: django"], ["./gradlew build", "test: gradle"], ["mvn -B package", "test: mvn"], ["make unit-test", "test: make"],
+    ["npx nx affected --target=test", "test: nx"], ["git ls-files '*.sh' | xargs shellcheck", "lint: shellcheck"],
+    ["git diff origin/main | npx patchscope", "security scan: patchscope"],
     ["npm audit --audit-level=high", "security scan: npm"], ["semgrep ci", "security scan: semgrep"],
     ["codeql database analyze db", "security scan: codeql"], ["trivy fs .", "security scan: trivy"],
     ["npx patchscope HEAD~1", "security scan: patchscope"], ["npx --yes github:brunnojob/patchscope#v2.5.0 --fail-on high", "security scan: patchscope"],
@@ -42,7 +47,9 @@ test("other removed commands are not checks", () => {
   for (const command of [
     "npm ci", "npm run build", "npm run latest", "echo 'npm test'", "echo pytest", "pip install pytest mypy",
     "npx playwright install --with-deps", "npx cypress install", "pre-commit install", "go build ./...", "cargo build",
-    "pytest --version", "semgrep login", "codeql database create db", "make build", "npx turbo run build", "tox -e docs", "nox -s release-notes", "node server.js", "constructor", "toString x", "CI=1", "sudo", "npx", "npm", "python -m", "yarn workspace",
+    "pytest --version", "semgrep login", "codeql database create db", "make build", "npx turbo run build", "tox -e docs", "nox -s release-notes", "node server.js", "constructor", "toString x", "CI=1", "sudo", "timeout 5",
+    "./gradlew build -x test", "mvn install -DskipTests", "cargo build -p test", "npm run test:install", "npm ci # && npm test", "echo \"a && npm test\"",
+    "patchscope init", "npx patchscope hook install", "patchscope --list-rules", "npx", "npm", "python -m", "yarn workspace",
   ]) assert.deepEqual(removes(command), [], command);
 });
 
@@ -67,9 +74,25 @@ test("an edited, reformatted or replaced check is not a removal", () => {
     [step("-", "pnpm lint"), step("+", "pnpm turbo lint")],
     [step("-", "npm ci && npm test"), step("+", "|"), "+          npm ci", "+          npm test"],
     [step("-", "npm run test:unit"), step("-", "npm run test:e2e"), step("+", "npm run test:unit && npm run test:e2e")],
+    [step("-", "cargo test"), step("+", "RUSTFLAGS=\"-D warnings\" cargo test")],
+    [step("-", "yarn jest"), step("+", "yarn run jest")],
+    [step("-", "pnpm lint"), step("-", "pnpm test"), step("+", "pnpm turbo run lint test")],
+    [step("-", "mvn test"), step("+", "mvn install")],
     [step("-", "golangci-lint run"), use("+", "golangci/golangci-lint-action@v6")],
     ["-      - name: Test", "+      - name: Unit tests", step(" ", "npm test").replace("- run", "  run")],
   ]) assert.deepEqual(found(inJob(...lines)), [], lines.join("\n"));
+});
+
+test("a task dropped from a command and tests switched off are removals", () => {
+  assert.deepEqual(found(inJob(step("-", "turbo run lint test"), step("+", "turbo run lint"))), [[ci, "test", "turbo"]]);
+  assert.deepEqual(found(inJob(step("-", "make lint test"))), [[ci, "lint", "make"], [ci, "test", "make"]]);
+  assert.deepEqual(found(inJob(step("-", "./gradlew test"), step("+", "./gradlew build -x test"))), [[ci, "test", "gradle"]]);
+  assert.deepEqual(found(inJob(step("-", "mvn verify"), step("+", "mvn verify -DskipTests"))), [[ci, "test", "mvn"]]);
+});
+
+test("a reusable scanner workflow is read at job level", () => {
+  const uses = "    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.0.0";
+  assert.deepEqual(found(edit(ci, [" jobs:", "   build:", "     runs-on: ubuntu-latest", "-  scan:", `-${uses}`])), [[ci, "security scan", "osv-scanner"]]);
 });
 
 test("jobs merged into a matrix are not a removal, a tool that is gone is", () => {
@@ -78,6 +101,9 @@ test("jobs merged into a matrix are not a removal, a tool that is gone is", () =
   const before = [step("-", "pytest -q"), step("-", "pytest -q tests"), step("-", "npm test")];
   assert.deepEqual(found(merge(...before, step("+", "pytest"))), [[ci, "test", "npm"]]);
   assert.deepEqual(found(merge(...before, step("+", "pytest"), step("+", "npm test"))), []);
+  const bump = edit(ci, [" jobs:", "   test:", "     strategy:", "       matrix:", "-        python: ['3.11']", "+        python: ['3.12']", "     steps:",
+    step("-", "pytest unit"), step("-", "pytest integration"), step("+", "pytest unit -q")]);
+  assert.deepEqual(found(bump), [[ci, "test", "pytest"]]);
   assert.deepEqual(found(inJob(step("-", "pytest -q"), step("-", "pytest --slow"), step("+", "pytest"))), [[ci, "test", "pytest"]]);
 });
 
@@ -120,14 +146,16 @@ test("reports name known tools only and the rule can be configured", () => {
   const markdown = toMarkdown(analyzeDiff(diff));
   assert.match(markdown, /A CI test command was removed/);
   assert.doesNotMatch(markdown, /private/);
+  // Without this rule the general workflow prompt is still there.
   const { findings } = analyzeDiff(diff, { rules: { "ci-check-removed": "off" } });
-  assert.deepEqual(findings.filter(({ rule }) => rule === "ci-check-removed"), []);
+  assert.deepEqual(findings.map(({ rule }) => rule), ["workflow"]);
 });
 
 test("long scripts and lines are read in linear time", () => {
   const start = performance.now();
   found(inJob(step(" ", "|"), ...Array.from({ length: 40_000 }, () => "-          npm run -a -b x")));
-  const long = ["a=1 ".repeat(15_000) + "npm test", "(".repeat(60_000), "x --".repeat(15_000), `./${"/bin/".repeat(12_000)}`, `x${" ".repeat(60_000)}x`, "; ".repeat(30_000)];
+  found(inJob(step(" ", "|"), ...Array.from({ length: 20 }, () => `-          ${";".repeat(60_000)}`)));
+  const long = ["\"'".repeat(30_000), "a\"".repeat(30_001), "a=1 ".repeat(15_000) + "npm test", "(".repeat(60_000), "x --".repeat(15_000), `./${"/bin/".repeat(12_000)}`, `x${" ".repeat(60_000)}x`, "; ".repeat(30_000)];
   for (const command of long) found(inJob(...Array.from({ length: 20 }, () => step("-", command))));
   assert.ok(performance.now() - start < 5_000);
 });

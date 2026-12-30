@@ -1738,7 +1738,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
   }
   const findings = [];
   const movedTests = movedTestFiles(parsed.files);
-  const removedChecks = removedCiChecks(parsed.files);
+  const removedChecks = config.rules["ci-check-removed"] === "off" ? new Map() : removedCiChecks(parsed.files);
   let appGuards = null;
   const readAppGuards = () => appGuards ??= addedAppGuards(parsed.files.filter(({ path }) => !isTest(path) && !documentationOrFixturePath(path)));
   let findingPathSize = 0;
