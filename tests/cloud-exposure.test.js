@@ -247,6 +247,67 @@ EOF
 }`)), [["critical", 5]]);
 });
 
+const bucket = (acl) => `
+resource "aws_s3_bucket_acl" "assets" {
+  bucket = aws_s3_bucket.assets.id
+  acl    = ${acl}
+}`;
+
+test("public Terraform ACLs are reported with a severity for their access", () => {
+  assert.deepEqual(found(added("s3.tf", bucket('"public-read"'))),
+    [["high", 3, "The visible ACL lets anyone read the bucket or object."]]);
+  assert.deepEqual(found(added("s3.tf", bucket('"public-read-write"'))),
+    [["critical", 3, "The visible ACL lets anyone read and write the bucket or object."]]);
+  assert.deepEqual(brief(changed("s3.tf", `
+   bucket = aws_s3_bucket.assets.id
+-  acl    = "private"
++  acl    = "public-read"
+ }
+`)), [["high", 11]]);
+});
+
+test("Terraform storage without encryption is reported", () => {
+  for (const [type, key] of [
+    ["aws_ebs_volume", "encrypted"], ["aws_db_instance", "storage_encrypted"],
+    ["aws_elasticache_replication_group", "at_rest_encryption_enabled"],
+  ]) assert.deepEqual(brief(added("storage.tf", `resource "${type}" "main" {\n  ${key} = false\n}`)), [["high", 2]], key);
+  assert.deepEqual(brief(added("ec2.tf", `
+resource "aws_instance" "web" {
+  root_block_device {
+    encrypted = true
+  }
+  ebs_block_device {
+    encrypted = false
+  }
+}`)), [["high", 6]]);
+});
+
+test("private, encrypted, computed and unchanged Terraform storage is accepted", () => {
+  for (const text of [
+    bucket('"private"'),
+    bucket('"private" # was "public-read"'),
+    bucket("var.acl"),
+    bucket('var.website ? "public-read" : "private"'),
+    bucket('"private"\n  # acl = "public-read"'),
+    'variable "acl" {\n  description = "for example public-read"\n}',
+    'resource "aws_ebs_volume" "main" {\n  encrypted = true\n}',
+    'resource "aws_ebs_volume" "main" {\n  encrypted = var.dev ? false : true\n}',
+    'resource "aws_ebs_volume" "main" {\n  # encrypted = false\n}',
+  ]) assert.deepEqual(brief(added("main.tf", text)), [], text);
+  // The open ACL was there before, or is being closed.
+  assert.deepEqual(brief(changed("s3.tf", `
++  bucket = "assets"
+   acl    = "public-read"
+`)), []);
+  assert.deepEqual(brief(changed("s3.tf", `
+-  acl    = "public-read"
++  acl    = "private"
+`)), []);
+  // Only Terraform uses these arguments.
+  assert.deepEqual(brief(added("settings.json", '{\n  "acl": "public-read",\n  "encrypted": false\n}')), []);
+  assert.deepEqual(brief(added("tests/fixtures/s3.tf", bucket('"public-read"'))), []);
+});
+
 test("CloudFormation YAML and JSON are read", () => {
   assert.deepEqual(brief(added("cloudformation/stack.yaml", `
 Resources:

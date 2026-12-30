@@ -74,6 +74,41 @@ function wildcardGrant(frame) {
   };
 }
 
+// The value of an argument set to one literal. An expression has more than one value.
+const literal = (frame, key) => {
+  const values = collect(frame, key);
+  return values.length === 1 ? values[0].text : null;
+};
+
+function publicAcl(frame) {
+  const acl = literal(frame, "acl");
+  if (acl !== "public-read" && acl !== "public-read-write") return null;
+  const line = firstAdded(collect(frame, "acl"));
+  if (!line) return null;
+  const writable = acl === "public-read-write";
+  return {
+    severity: writable ? "critical" : "high",
+    line,
+    title: "A storage ACL is open to the public",
+    reason: `The visible ACL lets anyone ${writable ? "read and write" : "read"} the bucket or object.`,
+    action: "Use a private ACL and block public access, or serve public files through a CDN.",
+  };
+}
+
+const encryptionArguments = ["encrypted", "storage_encrypted", "at_rest_encryption_enabled"];
+
+function unencryptedStorage(frame) {
+  const line = firstAdded(encryptionArguments.filter((key) => literal(frame, key) === "false").flatMap((key) => collect(frame, key)));
+  if (!line) return null;
+  return {
+    severity: "high",
+    line,
+    title: "Storage encryption is turned off",
+    reason: "The visible block turns off encryption at rest.",
+    action: "Turn encryption on, with a customer managed key if your policy needs one. Existing storage may have to be replaced.",
+  };
+}
+
 const bracedToken = /\s+|(#|\/\/)|"((?:[^"\\]|\\.|\\$)*)(?:"|$)|([\w.*-]+)|([{}[\]:=,])|./gy;
 
 // Reads HCL and JSON, including JSON inside a heredoc or jsonencode().
@@ -163,12 +198,13 @@ function readYaml(lines, close) {
   closeFrom(-1);
 }
 
-// Reports the most severe wildcard grant and the most severe open ingress rule of a file.
+// Reports the most severe finding of each check in a file.
 export function cloudExposure(file) {
   const terraform = /\.tf$/i.test(file.path);
   const yaml = /\.ya?ml$/i.test(file.path);
   if (!terraform && !yaml && !/\.(?:json|template)$/i.test(file.path)) return [];
-  if (!file.lines.some(({ kind, text }) => kind !== "remove" && /["'\s[]\*["'\s\],]|["'\s[]\*$|\*:\*|0\.0\.0\.0\/0|::\/0/.test(text))) return [];
+  if (!file.lines.some(({ kind, text }) => kind !== "remove" && /["'\s[]\*["'\s\],]|["'\s[]\*$|\*:\*|0\.0\.0\.0\/0|::\/0/.test(text)
+    || (terraform && /public-read|encrypt/.test(text)))) return [];
 
   let restart = false;
   const lines = [];
@@ -179,9 +215,10 @@ export function cloudExposure(file) {
     lines.push({ text, kind, new: number, restart });
     restart = false;
   }
+  const checks = { openIngress, wildcardGrant, ...(terraform && { publicAcl, unencryptedStorage }) };
   const found = {};
   const close = (frame) => {
-    for (const [name, check] of Object.entries({ openIngress, wildcardGrant })) {
+    for (const [name, check] of Object.entries(checks)) {
       const finding = check(frame);
       if (finding && (!found[name] || rank[finding.severity] > rank[found[name].severity])) found[name] = finding;
     }
