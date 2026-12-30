@@ -23,7 +23,7 @@ const catalog = {
   "breaking-schema": [["high"], "Changed GraphQL or OpenAPI schema"],
   "graphql-debug": [["low", "medium"], "GraphQL introspection or browser IDE enabled on an added line"],
   "workflow-secret": [["high"], "Secret interpolated into a workflow run script"],
-  "ci-check-removed": [["medium"], "Removed lint or typecheck command in a workflow"],
+  "ci-check-removed": [["medium"], "Removed test, lint, typecheck or security scan step in a workflow"],
   "critical-route": [["high"], "Changed declaration of a configured critical route"],
   "unpinned-action": [["medium"], "Workflow action not pinned to a full commit SHA"],
   "dockerfile-root-user": [["medium"], "Added USER root in a Dockerfile"],
@@ -55,6 +55,9 @@ const catalog = {
   "open-redirect": [["medium"], "Added redirect or Location header whose target is taken from request data"],
   "xxe": [["medium"], "Added explicit XML parser settings that permit DTDs or external entities"],
   "pipe-to-shell": [["medium"], "Added curl or wget download piped into a shell or run through $(...) or <(...)"],
+  "private-ip": [["low"], "Private IPv4 address added to a config or deployment file"],
+  "local-data-file": [["medium", "high"], "Added database, dump, backup or key store file"],
+  "security-headers": [["medium"], "Helmet removed, or one of its security headers set to false"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

@@ -6,6 +6,7 @@ import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
 import { addsSlowRegex } from "./regex-backtracking.js";
 import { addedAppGuards, removedGuards } from "./route-guards.js";
+import { removedCiChecks } from "./ci-checks.js";
 import { findingMarkdown, markdownLiteral, markdownText } from "./markdown.js";
 
 export const limits = Object.freeze({
@@ -373,6 +374,28 @@ const productionConfigPath = (path) =>
     /(?:^|\/)(?:\.gitlab-ci|azure-pipelines)\.ya?ml$/i.test(path) ||
     /(?:^|\/)\.circleci\/config\.ya?ml$/i.test(path) ||
     /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
+
+// RFC 1918 hosts. A CIDR range such as 10.0.0.0/16 describes a network, not a host.
+const ipv4Octet = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`;
+const privateIpv4 = new RegExp(String.raw`(?<![\w.])(?:10(?:\.${ipv4Octet}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.${ipv4Octet}){2}|192\.168(?:\.${ipv4Octet}){2})(?![\w.]|\/\d)`);
+const exampleMarker = /(?:^|[^a-z])(?:examples?|samples?|placeholders?|dummy)(?![a-z])|\be\.g\./i;
+const privateIpConfigPath = (path) => {
+  const name = path.split("/").at(-1);
+  if (isTest(path) || documentationOrFixturePath(path) || /(^|\/)examples?(\/|$)/i.test(path) ||
+      localConfigName.test(name) || /(?:^|[._-])(?:example|sample|template|dist)(?:[._-]|$)/i.test(name)) return false;
+  return productionConfigPath(path) || /(?:^|\/)\.env(?:\.[^/]+)?$/i.test(path) ||
+    (/\.(?:ya?ml|json|toml|ini|cfg|conf|properties|tf|tfvars|hcl)$/i.test(name) &&
+      /(?:^|\/)(?:config|configs|deploy|deployment|infra|k8s|kubernetes|helm|charts|terraform|ansible)\//i.test(path));
+};
+
+// The range of the first private address on a configuration line, ignoring comments and example lines.
+function privateIpRange(text, path) {
+  if (/^\s*;/.test(text) || exampleMarker.test(text)) return null;
+  const code = /\.json$/i.test(path) ? text : text.replace(/(?:^|\s)#.*$/, "");
+  const address = privateIpv4.exec(code)?.[0];
+  if (!address) return null;
+  return address.startsWith("10.") ? "10.0.0.0/8" : address.startsWith("172.") ? "172.16.0.0/12" : "192.168.0.0/16";
+}
 
 const graphqlFlagName = /^(?:GRAPHQL_)?(?:ENABLE_)?(?:INTROSPECTION|PLAYGROUND|GRAPHIQL)$/i;
 const graphqlProperty = /(?:^|[,{])\s*(?:(?:enable_?)?introspection|playground|graphiql)\s*:\s*true(?=\s*(?:[,}]|$))/i;
@@ -848,6 +871,8 @@ function hasUntrackedTodo(text, syntax) {
 const dynamicCodePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
 const legacyDynamicCode = /\b(?:eval|exec)\s*\(/;
 const dynamicCodeJs = /\bnew\s+Function\s*\(|(?:\bshell|["']shell["'])\s*:\s*true\b/;
+// A timer whose first argument is a string runs it as code. Strings are already reduced to ''.
+const timerString = /(?:(?<![\w$.])|(?<=\b(?:window|globalThis|self)\s*\.\s*))set(?:Timeout|Interval)\s*\(\s*''\s*[,)+]/;
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
 
 function debugLeftoverCheck(path) {
@@ -861,7 +886,7 @@ function debugLeftoverCheck(path) {
 }
 
 function runsDynamicJavaScript(text) {
-  if (!/\b(?:eval|exec|execSync|Function|shell)\b/.test(text)) return false;
+  if (!/\b(?:eval|exec|execSync|Function|shell|setTimeout|setInterval)\b/.test(text)) return false;
   let interpolatedExecSync = false;
   let previousTokenEnd = 0;
   const code = text.replace(/\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
@@ -873,7 +898,7 @@ function runsDynamicJavaScript(text) {
           /\bexecSync\s*\(\s*$/.test(precedingCode)) interpolatedExecSync = true;
       return /^["']shell["']$/.test(token) ? token : "''";
     });
-  return interpolatedExecSync || legacyDynamicCode.test(code) || dynamicCodeJs.test(code);
+  return interpolatedExecSync || legacyDynamicCode.test(code) || dynamicCodeJs.test(code) || timerString.test(code);
 }
 
 const prototypeWrite = /(?:\.\s*__proto__|\[\s*["']__proto__["']\s*\]|\bconstructor\s*\.\s*prototype)(?:\s*\.\s*[\w$]+|\s*\[[^\]]*\])*\s*=(?![=>])/;
@@ -889,6 +914,17 @@ function pollutesPrototype(text) {
 
 const cookiePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
 const cookieCodeToken = /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*?(?:\1|$)/g;
+
+// Helmet options, with their older and newer names.
+const disabledHeader = /(?<![\w$.])(?:contentSecurityPolicy|frameguard|xFrameOptions|hsts|strictTransportSecurity|noSniff|xContentTypeOptions|xssFilter|xXssProtection)\s*:\s*false\b/;
+const helmetCall = /(?<![\w$.])(?:helmet|fastifyHelmet)\s*\(|\.register\s*\(\s*(?:helmet|fastifyHelmet)\b/;
+const withoutLiterals = (text) => text.replace(cookieCodeToken, (token) => token.startsWith("/") ? " " : '""');
+
+function removedHelmet(file) {
+  const calls = file.lines.filter(({ kind, text }) => kind !== "hunk" && /helmet/i.test(text) &&
+    !/^\s*\*/.test(text) && helmetCall.test(withoutLiterals(text)));
+  return calls.every(({ kind }) => kind === "remove") ? calls[0] : undefined;
+}
 
 function insecureCookie(text) {
   if (!/cookie/i.test(text) || text.includes("\0")) return false;
@@ -998,6 +1034,19 @@ const secretFiles = [
   "release.jks", "release.keystore", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credentials.json", "secrets.json",
   "secrets.yml", "secrets.yaml", "service-account.json", "terraform.tfstate", "terraform.tfvars", ".npmrc", ".netrc", ".pypirc", ".htpasswd",
 ];
+
+// Local databases, dumps and backups, then key stores. The patch has no readable content for most of them.
+const localDataFile = /(?:\.(sqlite3?|db3?|dump|bak|sql\.(?:gz|bz2|xz|zip))|\.(p12|pfx|jks|keystore|pem))$/i;
+
+function addedDataFile(file) {
+  const match = file.status === "added" && localDataFile.exec(file.path);
+  if (!match) return null;
+  const text = file.lines.map((line) => line.text).join("\n");
+  // Certificates and public keys are meant to be shared.
+  if (/^pem$/i.test(match[2]) && /-----BEGIN (?:TRUSTED |X509 )?(?:CERTIFICATE|(?:RSA |EC )?PUBLIC KEY)/.test(text) &&
+      !/PRIVATE KEY-----/.test(text)) return null;
+  return { extension: (match[1] ?? match[2]).toLowerCase(), keyStore: Boolean(match[2]) };
+}
 
 // Match * and ? without building a regular expression from the patch.
 function matchesGlob(glob, name) {
@@ -1737,8 +1786,12 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
   }
   const findings = [];
   const movedTests = movedTestFiles(parsed.files);
+  const removedChecks = config.rules["ci-check-removed"] === "off" ? new Map() : removedCiChecks(parsed.files);
   let appGuards = null;
   const readAppGuards = () => appGuards ??= addedAppGuards(parsed.files.filter(({ path }) => !isTest(path) && !documentationOrFixturePath(path)));
+  let helmetAdded = null;
+  const addsHelmet = () => helmetAdded ??= parsed.files.some(({ path, lines }) => dynamicCodePath(path) && !isTest(path) &&
+    !documentationOrFixturePath(path) && lines.some(({ kind, text }) => kind === "add" && helmetCall.test(withoutLiterals(text))));
   let findingPathSize = 0;
   const emit = (rule, severity, file, line, title, reason, action) => {
     findingPathSize += file.path.length;
@@ -1785,7 +1838,25 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       : binarySizes.get(file) ?? additions.reduce((size, line) =>
         size + encoder.encode(line.text).length + Number(!withoutNewline.has(line)), 0);
     const oversized = addedBytes > assetLimit;
-    if (file.binary && file.status === "added")
+    const dataFile = config.rules["local-data-file"] !== "off" && !isTest(file.path) && !documentationOrFixturePath(file.path)
+      ? addedDataFile(file) : null;
+    if (dataFile)
+      emit(
+        "local-data-file",
+        dataFile.keyStore ? "high" : "medium",
+        file,
+        null,
+        dataFile.keyStore ? "A key store or key file was added" : "A local database, dump or backup was added",
+        dataFile.keyStore
+          ? "The file extension is used for private keys and certificates. The patch does not show whether it holds a private key."
+          : "The file extension is used for databases, dumps and backups, which can hold real data and stay in the Git history.",
+        dataFile.keyStore
+          ? `Check what it holds. If it has a private key, remove the file, add *.${dataFile.extension} to .gitignore and replace the key.`
+          : `Remove it from the branch and add *.${dataFile.extension} to .gitignore, or confirm that it is sample data that belongs in the repository.`,
+      );
+    if (file.binary && file.status === "added" && dataFile && !oversized) {
+      // The prompt above already covers it.
+    } else if (file.binary && file.status === "added")
       emit(
         "binary",
         oversized ? "medium" : "low",
@@ -1859,7 +1930,9 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Restore the pattern or add an equivalent one, and check that no secret file is staged or already tracked.",
         );
     }
-    const workflowFindings = workflowReview(reviewed, { checkActionPins: config.rules["unpinned-action"] !== "off" });
+    const workflowFindings = workflowReview(reviewed, {
+      checkActionPins: config.rules["unpinned-action"] !== "off", removedChecks: removedChecks.get(file.path),
+    });
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);
@@ -1878,6 +1951,19 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         const [severity, title, reason, action] = mobileSettings[setting];
         emit("mobile-config", severity, file, line, title, reason, action);
       }
+    }
+    if (nonTestSource && file.status !== "deleted" && dynamicCodePath(file.path) && config.rules["security-headers"] !== "off") {
+      const removed = removedHelmet(reviewed);
+      if (removed && !addsHelmet())
+        emit(
+          "security-headers",
+          "medium",
+          file,
+          removed.old,
+          "Helmet middleware was removed",
+          "A removed line set up Helmet, and no other Helmet call is visible in the patch.",
+          "Confirm that a proxy or other middleware sets the security headers, and compare the response headers before and after.",
+        );
     }
     if (nonTestSource && config.rules["route-guard-removed"] !== "off") {
       for (const { kind, shared, line } of removedGuards(reviewed, readAppGuards)) {
@@ -1907,6 +1993,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const shellCommandFile = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
+    const privateIpConfig = privateIpConfigPath(file.path);
     const seen = new Set();
     if (nonTestSource && kubernetesManifest(file)) {
       const escalation = kubernetesEscalation(file);
@@ -2019,6 +2106,15 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line in a deployment or production configuration points to localhost, 127.0.0.1, or 0.0.0.0.",
           "Use the production service hostname or an environment variable, and keep local defaults in development-only configuration.",
         );
+      const privateRange = privateIpConfig && !devLines.has(line.new) && privateIpRange(text, file.path);
+      if (privateRange)
+        addOnce(
+          "private-ip",
+          "low",
+          "A private IPv4 address is hardcoded in a config",
+          `An added line in a configuration or deployment file contains an address in the private range ${privateRange}. The address is omitted from reports.`,
+          "Confirm that this environment should reach that internal host, or read the address from an environment variable or service discovery.",
+        );
       if (destructiveSql(sqlStatements?.code.get(line.new) ?? text, file.path))
         addOnce(
           "destructive-sql",
@@ -2088,6 +2184,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A prototype may be modified or polluted",
           "An added line writes to __proto__ or constructor.prototype, or merges request data into an object; context determines whether it is unsafe.",
           "Reject the keys __proto__, constructor and prototype before merging or assigning, or use Object.create(null), a Map or a schema-validated copy.",
+        );
+      if (nonTestSource && jsDynamicCode && disabledHeader.test(withoutLiterals(text)))
+        addOnce(
+          "security-headers",
+          "medium",
+          "A security header is turned off",
+          "An added option sets a Helmet header, such as Content-Security-Policy or X-Frame-Options, to false.",
+          "Keep the header and relax only the directive that causes the problem, or confirm that a proxy sets it.",
         );
       if (nonTestSource && cookiePath(file.path) && insecureCookie(text))
         addOnce(

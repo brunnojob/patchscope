@@ -85,7 +85,7 @@ async function localPatch(root, { revision, staged, unstaged, base, commit, rang
   if (revision?.includes("..")) return git(root, [...diff, revision, "--"]);
   if (commit || revision) {
     const sha = commit ? await commitBySHA(root, commit) : await commitAt(root, revision);
-    return git(root, ["show", "--format=", "--diff-merges=first-parent", ...diffOptions, sha, "--"]);
+    return git(root, ["show", "--format=", "--root", "--diff-merges=first-parent", ...diffOptions, sha, "--"]);
   }
   if (staged) return git(root, [...diff, "--cached", "--"]);
   if (unstaged) return workingDiff(root, [...diff, "--"]);

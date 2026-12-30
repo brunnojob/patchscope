@@ -90,7 +90,10 @@
         "sensitive-log": { "$ref": "#/$defs/severity" },
         "open-redirect": { "$ref": "#/$defs/severity" },
         "xxe": { "$ref": "#/$defs/severity" },
-        "pipe-to-shell": { "$ref": "#/$defs/severity" }
+        "pipe-to-shell": { "$ref": "#/$defs/severity" },
+        "private-ip": { "$ref": "#/$defs/severity" },
+        "local-data-file": { "$ref": "#/$defs/severity" },
+        "security-headers": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -186,7 +189,10 @@
         "sensitive-log",
         "open-redirect",
         "xxe",
-        "pipe-to-shell"
+        "pipe-to-shell",
+        "private-ip",
+        "local-data-file",
+        "security-headers"
       ]
     },
     "relativePath": {

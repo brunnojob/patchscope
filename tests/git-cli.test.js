@@ -225,6 +225,7 @@ test("scan --commit selects only the commit's patch, not the index or working tr
   await writeFile(join(directory, "staged.md"), "staged\n");
   git("add", "staged.md");
   const files = (cwd, ...flags) => json(invoke(cwd, ["scan", "--json", ...flags])).files.map((file) => file.path);
+  git("config", "log.showRoot", "false");
   assert.deepEqual(files(directory, "--commit", initial), ["first.md"]);
   assert.deepEqual(files(root, "--repo", directory, "--commit", second.slice(0, 12)), ["second.md"]);
   assert.deepEqual(files(directory, "--staged"), ["staged.md"]);

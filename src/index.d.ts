@@ -12,7 +12,9 @@ export const ruleIds: readonly [
   "linter-suppression", "permissive-cors", "sql-injection", "unsafe-html", "mobile-config", "kubernetes-privileged",
   "cloud-exposure", "prototype-pollution", "insecure-cookie", "unsafe-deserialization",
   "gitignore-secret", "path-traversal", "regex-backtracking", "weak-crypto", "ssrf", "shell-injection",
-  "route-guard-removed", "install-script", "sensitive-log", "open-redirect", "xxe", "pipe-to-shell",
+  "route-guard-removed", "install-script", "sensitive-log", "open-redirect", "xxe", "pipe-to-shell", "private-ip",
+  "local-data-file",
+  "security-headers",
 ];
 export type RuleId = typeof ruleIds[number];
 
