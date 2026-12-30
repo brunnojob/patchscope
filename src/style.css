@@ -640,9 +640,13 @@ h1 em {
 }
 .finding-top {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   justify-content: space-between;
   align-items: center;
+}
+.copy-checklist {
+  flex-shrink: 0;
 }
 .path-button {
   background: none;

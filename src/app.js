@@ -1,4 +1,5 @@
 import { analyzeDiff, parseDiff, toMarkdown, limits } from "./engine.js";
+import { findingsMarkdown } from "./markdown.js";
 import { toSarif } from "./sarif.js";
 import { decodeReview, encodeReview, isReviewLink, shareLimit } from "./share.js";
 import { validateConfig, configLimit } from "./config.js";
@@ -84,7 +85,7 @@ function renderFindings() {
     ? findings
         .map(
           (f, i) =>
-            `<article class="finding" data-finding-id="${esc(f.id)}" tabindex="-1" aria-labelledby="finding-sev-${i} finding-title-${i}"><div class="finding-top"><span id="finding-sev-${i}" class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} <span aria-hidden="true">›</span></button></div><code class="finding-rule">${esc(f.rule)}</code><h4 id="finding-title-${i}">${esc(f.title)}</h4><p>${esc(f.reason)}</p><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label></article>`,
+            `<article class="finding" data-finding-id="${esc(f.id)}" tabindex="-1" aria-labelledby="finding-sev-${i} finding-title-${i}"><div class="finding-top"><span id="finding-sev-${i}" class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} <span aria-hidden="true">›</span></button><button type="button" class="mini-button copy-checklist" data-copy-rule="${esc(f.rule)}" aria-label="Copy Markdown checklist for ${esc(f.rule)} findings">Copy Markdown</button></div><code class="finding-rule">${esc(f.rule)}</code><h4 id="finding-title-${i}">${esc(f.title)}</h4><p>${esc(f.reason)}</p><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label></article>`,
         )
         .join("")
     : `<div class="empty-state"><strong>${report.findings.length ? "No signals match these filters." : "A focused patch. No heuristic flags."}</strong><p>${report.findings.length ? "Change the search or filters to see more prompts." : "Review the change and run the relevant tests as usual."}</p></div>`;
@@ -203,7 +204,12 @@ $("clearFilters").onclick = () => {
   $("search").focus();
 };
 $("filePicker").onchange = () => inspectFile(Number($("filePicker").value));
-$("findings").onclick = (event) => {
+$("findings").onclick = async (event) => {
+  const copyButton = event.target.closest("[data-copy-rule]");
+  if (copyButton) {
+    await copyRuleChecklist(copyButton.dataset.copyRule);
+    return;
+  }
   const id = event.target.closest("[data-finding]")?.dataset.finding;
   const finding = report?.findings.find((item) => item.id === id);
   if (finding) {
@@ -414,6 +420,22 @@ $("copyReport").onclick = async () => {
     notify("Clipboard unavailable. Use Markdown download instead.");
   }
 };
+
+// Copy one risk category (every finding of a rule) as a Markdown checklist.
+async function copyRuleChecklist(rule) {
+  const group = report?.findings.filter((finding) => finding.rule === rule) ?? [];
+  if (!group.length) return;
+  try {
+    await navigator.clipboard.writeText(
+      findingsMarkdown(group, { heading: `${rule} (${group.length})` }),
+    );
+    notify(
+      `Copied ${group.length.toLocaleString("en")} ${rule} finding${group.length === 1 ? "" : "s"} as Markdown.`,
+    );
+  } catch {
+    notify("Clipboard unavailable. Use Markdown download instead.");
+  }
+}
 
 $("copyLink").onclick = async () => {
   if (!report) return;

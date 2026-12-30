@@ -10,3 +10,26 @@ export function markdownText(value) {
 export function markdownLiteral(value) {
   return `<code>${markdownText(value)}</code>`;
 }
+
+// One finding as a Markdown checklist block, shared by the full report and
+// the per-category copy button in the Workbench.
+export function findingMarkdown(finding) {
+  return [
+    `### ${markdownText(finding.title)}`,
+    "",
+    `File: ${markdownLiteral(finding.path)}${finding.line ? ` · new line ${finding.line}` : ""}`,
+    "",
+    markdownText(finding.reason),
+    "",
+    `- [ ] ${markdownText(finding.action)}`,
+    "",
+  ];
+}
+
+// A Markdown PR checklist for one risk category, such as every finding of a
+// rule. The heading is repo-generated (rule ID and count), not user text.
+export function findingsMarkdown(findings, { heading } = {}) {
+  const lines = heading ? [`## ${heading}`, ""] : [];
+  for (const finding of findings) lines.push(...findingMarkdown(finding));
+  return lines.join("\n");
+}

@@ -5,7 +5,7 @@ import { dependencyMismatches } from "./dependencies.js";
 import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
 import { addsSlowRegex } from "./regex-backtracking.js";
-import { markdownLiteral, markdownText } from "./markdown.js";
+import { findingMarkdown, markdownLiteral, markdownText } from "./markdown.js";
 
 export const limits = Object.freeze({
   bytes: 2_000_000,
@@ -2047,14 +2047,7 @@ export function toMarkdown(report, { maxLength = Infinity } = {}) {
   const details = [...groups].flatMap(([severity, group]) =>
     group.map((f, index) => [
       ...(index ? [] : [`## ${severity.toUpperCase()} (${group.length})`, ""]),
-      `### ${markdownText(f.title)}`,
-      "",
-      `File: ${markdownLiteral(f.path)}${f.line ? ` · new line ${f.line}` : ""}`,
-      "",
-      markdownText(f.reason),
-      "",
-      `- [ ] ${markdownText(f.action)}`,
-      "",
+      ...findingMarkdown(f),
     ]));
   if (!report.findings.length)
     details.push(["No active heuristic flags. Review and test the patch normally.", ""]);
