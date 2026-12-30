@@ -26,12 +26,22 @@ export function criticalPath(path) {
 }
 
 const providerToken = /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{35})(?![\w-])/g;
-// Provider documentation uses fixed placeholder bodies (AKIAIOSFODNN7EXAMPLE, xoxb-XXXX..., ...).
-// Only skip a match whose own body looks like a placeholder, so a real token on the same line still flags.
-const providerPlaceholder = /(?:example|dummy|sample|placeholder|changeme|your[_-]|redacted|fake|x{4,}|0{8,})/i;
+// Only complete dummy values are exempt. A word inside a token is not evidence.
+const providerPrefix = /^(?:gh[pousr]_|github_pat_|AKIA|ASIA|xox[baprs]-|(?:sk|rk)_live_|AIza)/;
+function isProviderPlaceholder(value) {
+  const prefix = providerPrefix.exec(value)?.[0];
+  if (!prefix) return false;
+  const body = value.slice(prefix.length);
+  return value === "AKIAIOSFODNN7EXAMPLE" ||
+    /^(?:x+|0+)(?:[-_](?:x+|0+))*$/i.test(body) ||
+    /^(?:changeme|placeholder|example|dummy|sample|redacted)(?:[-_]?\d+)?$/i.test(body) ||
+    /^\d{12}-\d{12}-(?:dummy|example|sample)-secret$/i.test(body);
+}
 
 function hasProviderToken(text) {
-  return [...text.matchAll(providerToken)].some(([token]) => !providerPlaceholder.test(token));
+  for (const [token] of text.matchAll(providerToken))
+    if (!isProviderPlaceholder(token)) return true;
+  return false;
 }
 const namedSecret = /(?<![\w.-])[\w.-]*(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret|token|password)\b["']?\s*[:=]\s*(?:"([^"\s]{16,})"|'([^'\s]{16,})'|([\w/+.-]{16,})(?=\s*(?:[#;,}]|$)))/i;
 const placeholder = /example|sample|placeholder|changeme|your[_-]|^x+$|^0+$|^test/i;
@@ -90,7 +100,7 @@ export function secretRule(text, path) {
   const match = namedSecret.exec(text);
   const configPath = /(?:^|\/)\.env[^/]*$|\.(?:json|ya?ml|toml|ini|cfg|conf|properties)$/i.test(path);
   const value = match?.slice(1).find(Boolean);
-  if (value && !placeholder.test(value) && (!match[3] || configPath)) return "credential";
+  if (value && !isProviderPlaceholder(value) && !placeholder.test(value) && (!match[3] || configPath)) return "credential";
 
   // A source identifier or environment reference is not a literal credential.
   // Generic entropy applies to quoted assignments and bare config values.
@@ -98,7 +108,7 @@ export function secretRule(text, path) {
   const assignment = /[:=]\s*(?:"([\w/+.-]{24,128}={0,2})"|'([\w/+.-]{24,128}={0,2})'|([\w/+.-]{24,128}={0,2})\s*(?:[#;,}\])]|$))/.exec(text);
   if (!assignment || /\b(?:sha\d*|checksum|digest|integrity|hash|commit)\s*["']?\s*[:=]/i.test(text)) return null;
   const candidate = assignment[1] ?? assignment[2] ?? (configPath ? assignment[3] : "");
-  return candidate && !placeholder.test(candidate) && !/^[a-f\d]+$/i.test(candidate) &&
+  return candidate && !isProviderPlaceholder(candidate) && !placeholder.test(candidate) && !/^[a-f\d]+$/i.test(candidate) &&
     /[A-Z]/.test(candidate) && /[a-z]/.test(candidate) && /\d/.test(candidate) &&
     shannonEntropy(candidate) >= 4.1 ? "credential" : null;
 }

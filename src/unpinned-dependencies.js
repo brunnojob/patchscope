@@ -73,24 +73,29 @@ function requirementIsFloating(text) {
   return !/^(?:===|==)\s*[^\s;*]+(?:\s*;.*)?$/.test(spec);
 }
 
-function commandPackages(args, kind) {
-  const packages = [];
-  const valueOptions = new Set([
-    "-r", "--requirement", "-c", "--constraint", "-f", "--find-links",
-    "--index-url", "--extra-index-url", "--trusted-host", "--platform", "--group",
+const valueOptions = {
+  npm: new Set([
     "--install-strategy", "--tag", "--registry", "--omit", "--include",
     "--save-prefix", "--prefix", "--cache", "--userconfig", "--globalconfig",
-    "--script-shell", "--lockfile-version", "--report", "-t", "--target", "-w", "--workspace",
-    "--cpu", "--os", "--libc", "--loglevel", "--fetch-retries", "--fetch-timeout", "--before",
-    "-i", "--build-constraint", "--python-version", "--implementation", "--abi", "--root", "--src",
+    "--script-shell", "--lockfile-version", "-w", "--workspace", "--cpu", "--os", "--libc",
+    "--loglevel", "--fetch-retries", "--fetch-timeout", "--before",
+  ]),
+  pip: new Set([
+    "-r", "--requirement", "-c", "--constraint", "-f", "--find-links", "-i", "--index-url",
+    "--extra-index-url", "--trusted-host", "--platform", "--group", "--report", "-t", "--target",
+    "--build-constraint", "--python-version", "--implementation", "--abi", "--root", "--src",
     "--upgrade-strategy", "-C", "--config-settings", "--progress-bar", "--root-user-action",
     "--no-binary", "--only-binary", "--python", "--log", "--keyring-provider", "--proxy", "--retries",
     "--timeout", "--exists-action", "--cert", "--client-cert", "--cache-dir", "--use-feature", "--use-deprecated",
-  ]);
+  ]),
+  go: new Set(["-C"]),
+};
+
+function commandPackages(args, kind) {
+  const packages = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg.startsWith("--report=")) continue;
-    if (valueOptions.has(arg)) {
+    if (valueOptions[kind].has(arg)) {
       index++;
       continue;
     }

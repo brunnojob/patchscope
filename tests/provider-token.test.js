@@ -40,7 +40,15 @@ test("documented placeholder examples are not reported as credentials", () => {
   for (const placeholder of placeholders) {
     const report = analyzeDiff(change("src/config.js", "+", `  const value = "${placeholder}";`));
     assert.equal(report.findings.filter(({ rule }) => rule === "credential").length, 0, placeholder);
+    const assignment = analyzeDiff(change("config.yml", "+", `  api_key: "${placeholder}"`));
+    assert.equal(assignment.findings.filter(({ rule }) => rule === "credential").length, 0);
   }
+});
+
+test("partial matches do not establish that a credential is a placeholder", () => {
+  const token = tokens.stripe + "sample";
+  const report = analyzeDiff(change("src/config.js", "+", `  const value = "${token}";`));
+  assert.equal(report.findings.filter(({ rule }) => rule === "credential").length, 1);
 });
 
 test("provider token detection only reads added lines", () => {

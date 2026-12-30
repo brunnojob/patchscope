@@ -28,6 +28,8 @@ test("Python shell commands built from values are flagged", () => {
     'os.system(f"convert {src!r} out.png")',
     'os.popen("cat " + name).read()',
     'os.system(f"cp {shlex.quote(src)} {dst}")',
+    'os.system(f"{TOOL_PATH} --version")',
+    'os.system(f"ls {quote(path)}")',
   ]) assert.equal(found(line), 1, line);
 });
 
@@ -53,7 +55,6 @@ test("fixed commands, argument lists and quoted values are not flagged", () => {
     'subprocess.run(f"ls {shlex.quote(str(path))}", shell=True)',
     'os.system("kill " + str(int(pid)))',
     'os.system(f"sleep {seconds:d}")',
-    'os.system(f"{TOOL_PATH} --version")',
     'os.system(f"echo {{}}")',
     'os.system("clear")',
     "os.system(build_command(a + b))",

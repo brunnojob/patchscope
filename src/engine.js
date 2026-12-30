@@ -5,7 +5,7 @@ import { dependencyMismatches } from "./dependencies.js";
 import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
 import { addsSlowRegex } from "./regex-backtracking.js";
-import { markdownLiteral, markdownText } from "./markdown.js";
+import { findingMarkdown, markdownLiteral, markdownText } from "./markdown.js";
 
 export const limits = Object.freeze({
   bytes: 2_000_000,
@@ -1061,10 +1061,10 @@ const goShellCall = /(?<![\w.])exec\s*\.\s*Command(Context)?\s*\(/g;
 const pythonShellTokens = /#.*|([a-z]{0,2})("""|'''|["'])((?:\\.|(?!\2)[^\\])*?)(?:\2|$)/gi;
 const shellProgram = /^(?:\S*\/)?(?:(?:ba|da|z|k)?sh|(?:cmd|powershell|pwsh)(?:\.exe)?)$/i;
 const shellFlag = /^(?:-[a-z]*c|\/c|-command)$/i;
-const shellQuote = /(?<![\w.])(?:(?:shlex|pipes)\s*\.\s*)?quote\s*\((?:[^()]|\([^()]*\))*\)/g;
+const shellQuote = /(?<![\w.])(?:shlex|pipes)\s*\.\s*quote\s*\((?:[^()]|\([^()]*\))*\)/g;
 const formatCall = /^(?:fmt\s*\.\s*Sprintf|""\s*\.\s*format)\s*\(([\s\S]*)\)$/;
-// Literals, numbers and CONSTANT_CASE names carry no input.
-const fixedShellPart = /^(?:""|[\d.]+|(?:[A-Z]\w*\.)*_*[A-Z][A-Z\d_]+)?$/;
+// Literals and numbers carry no input.
+const fixedShellPart = /^(?:""|[\d.]+)?$/;
 
 // Blank comments and strings, and keep the values of an f-string as concatenation.
 function pythonShellCode(text) {
@@ -2134,14 +2134,7 @@ export function toMarkdown(report, { maxLength = Infinity } = {}) {
   const details = [...groups].flatMap(([severity, group]) =>
     group.map((f, index) => [
       ...(index ? [] : [`## ${severity.toUpperCase()} (${group.length})`, ""]),
-      `### ${markdownText(f.title)}`,
-      "",
-      `File: ${markdownLiteral(f.path)}${f.line ? ` · new line ${f.line}` : ""}`,
-      "",
-      markdownText(f.reason),
-      "",
-      `- [ ] ${markdownText(f.action)}`,
-      "",
+      ...findingMarkdown(f, f.line || null),
     ]));
   if (!report.findings.length)
     details.push(["No active heuristic flags. Review and test the patch normally.", ""]);

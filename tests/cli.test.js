@@ -353,17 +353,21 @@ test("CLI --max-findings rejects invalid limits", () => {
   }
 });
 
-test("CLI --no-color and NO_COLOR omit ANSI escape sequences", () => {
+test("CLI --no-color and NO_COLOR disable color on a terminal", () => {
   const ansi = /\x1b\[[0-9;]*m/;
-  const withFlag = spawnSync(process.execPath, ["bin/patchscope.js", "docs/example.diff", "--no-color"], { encoding: "utf8" });
-  assert.equal(withFlag.status, 0, withFlag.stderr);
-  assert.equal(ansi.test(withFlag.stdout), false);
-  const withEnv = spawnSync(process.execPath, ["bin/patchscope.js", "docs/example.diff"], {
-    encoding: "utf8",
-    env: { ...process.env, NO_COLOR: "1" },
-  });
-  assert.equal(withEnv.status, 0, withEnv.stderr);
-  assert.equal(ansi.test(withEnv.stdout), false);
+  const terminal = 'data:text/javascript,Object.defineProperty(process.stdout,"isTTY",{value:true})';
+  const env = { ...process.env, TERM: "xterm" };
+  delete env.NO_COLOR;
+  const scan = (args = [], variables = env) => spawnSync(process.execPath,
+    ["--import", terminal, "bin/patchscope.js", "docs/example.diff", ...args],
+    { encoding: "utf8", env: variables });
+  const normal = scan();
+  assert.equal(normal.status, 0, normal.stderr);
+  assert.match(normal.stdout, ansi);
+  for (const result of [scan(["--no-color"]), scan([], { ...env, NO_COLOR: "1" })]) {
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, ansi);
+  }
   const help = spawnSync(process.execPath, ["bin/patchscope.js", "--help"], { encoding: "utf8" });
   assert.equal(help.status, 0);
   assert.match(help.stdout, /--no-color/);
