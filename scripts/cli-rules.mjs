@@ -23,7 +23,7 @@ const catalog = {
   "breaking-schema": [["high"], "Changed GraphQL or OpenAPI schema"],
   "graphql-debug": [["low", "medium"], "GraphQL introspection or browser IDE enabled on an added line"],
   "workflow-secret": [["high"], "Secret interpolated into a workflow run script"],
-  "ci-check-removed": [["medium"], "Removed lint or typecheck command in a workflow"],
+  "ci-check-removed": [["medium"], "Removed test, lint, typecheck or security scan step in a workflow"],
   "critical-route": [["high"], "Changed declaration of a configured critical route"],
   "unpinned-action": [["medium"], "Workflow action not pinned to a full commit SHA"],
   "dockerfile-root-user": [["medium"], "Added USER root in a Dockerfile"],

@@ -34,6 +34,7 @@
     "src/cloud-exposure.js",
     "src/regex-backtracking.js",
     "src/route-guards.js",
+    "src/ci-checks.js",
     "src/markdown.js",
     "src/sarif.js",
     "src/github.js",

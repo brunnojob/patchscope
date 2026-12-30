@@ -225,7 +225,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `workflow-privilege` | Medium or high | Added privileged PR trigger, `write-all`, untrusted head checkout, or visible execution under `pull_request_target` |
 | `workflow-secret` | High | GitHub secret expression interpolated directly into a workflow `run` script |
 | `graphql-debug` | Low or medium | Added GraphQL introspection, Playground or GraphiQL setting enabled in source/config, dotenv, Compose or Kubernetes environment settings outside test/dev-only files (medium in production config paths) |
-| `ci-check-removed` | Medium | Recognized lint or typecheck commands removed from a workflow without visible replacement |
+| `ci-check-removed` | Medium | Recognized test, lint, typecheck or security scan step, such as `npm test`, `pytest`, `go test`, `cargo test`, CodeQL or PatchScope, removed from a workflow without visible replacement. See the `ci-check-removed` note below. |
 | `unpinned-action` | Medium | Added or changed workflow step `uses` reference not pinned to a full 40-character commit SHA |
 | `dockerfile-root-user`, `dockerfile-latest-tag` | Medium | Added `USER root` or `FROM <image>:latest` in a `Dockerfile*` |
 | `install-script` | Medium | Added or changed `preinstall`, `install` or `postinstall` command in the `scripts` object of a `package.json` file |
@@ -269,6 +269,8 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | `workflow`, `test-coverage` | Low | Diff material or context that warrants a separate check |
 
 The engine uses unified-diff context. Workspace lockfiles, hidden CI steps, incomplete hunks, and binary files can require manual review. Use the findings to prioritize review and testing. [Security policy](SECURITY.md)
+
+The `ci-check-removed` rule compares the recognized commands and actions on the removed and added lines of each file in `.github/workflows/`, and reports a kind of check once per file when more are removed than added. It stays quiet when another tool of the same kind takes the place in that file, or when the same tool is added to another workflow or composite action in the patch. It names the tool but no other text from the patch. It goes by the names of commands, scripts and actions. Checks behind a custom script, `docker run` or a matrix value, inside a quoted `bash -c` string, or in an unfamiliar tool are not recognized, so replacing `npm test` with `./ci.sh` is reported. A Gradle or Maven build counts as a test run unless it skips the tests. A script line is read only when its `run:` line is in the same hunk. When a matrix gets a new key, such as `os`, fewer steps of the same tool are not reported. A workflow that is renamed so that it no longer runs, or a step that stays but no longer fails the job, for example with `if: false` or `continue-on-error: true`, can require manual review.
 
 The `install-script` rule reports the first matching hook per file outside tests, docs and fixtures. It needs the opening `scripts` object in the same hunk. Missing context can hide a hook or make a nested `scripts` object look like a top-level one. The rule does not run or print the command.
 
