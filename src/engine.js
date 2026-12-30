@@ -374,6 +374,28 @@ const productionConfigPath = (path) =>
     /(?:^|\/)\.circleci\/config\.ya?ml$/i.test(path) ||
     /(?:^|\/)(?:netlify\.toml|vercel\.json)$/i.test(path));
 
+// RFC 1918 hosts. A CIDR range such as 10.0.0.0/16 describes a network, not a host.
+const ipv4Octet = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`;
+const privateIpv4 = new RegExp(String.raw`(?<![\w.])(?:10(?:\.${ipv4Octet}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.${ipv4Octet}){2}|192\.168(?:\.${ipv4Octet}){2})(?![\w.]|\/\d)`);
+const exampleMarker = /(?:^|[^a-z])(?:examples?|samples?|placeholders?|dummy)(?![a-z])|\be\.g\./i;
+const privateIpConfigPath = (path) => {
+  const name = path.split("/").at(-1);
+  if (isTest(path) || documentationOrFixturePath(path) || /(^|\/)examples?(\/|$)/i.test(path) ||
+      localConfigName.test(name) || /(?:^|[._-])(?:example|sample|template|dist)(?:[._-]|$)/i.test(name)) return false;
+  return productionConfigPath(path) || /(?:^|\/)\.env(?:\.[^/]+)?$/i.test(path) ||
+    (/\.(?:ya?ml|json|toml|ini|cfg|conf|properties|tf|tfvars|hcl)$/i.test(name) &&
+      /(?:^|\/)(?:config|configs|deploy|deployment|infra|k8s|kubernetes|helm|charts|terraform|ansible)\//i.test(path));
+};
+
+// The range of the first private address on a configuration line, ignoring comments and example lines.
+function privateIpRange(text, path) {
+  if (/^\s*;/.test(text) || exampleMarker.test(text)) return null;
+  const code = /\.json$/i.test(path) ? text : text.replace(/(?:^|\s)#.*$/, "");
+  const address = privateIpv4.exec(code)?.[0];
+  if (!address) return null;
+  return address.startsWith("10.") ? "10.0.0.0/8" : address.startsWith("172.") ? "172.16.0.0/12" : "192.168.0.0/16";
+}
+
 const graphqlFlagName = /^(?:GRAPHQL_)?(?:ENABLE_)?(?:INTROSPECTION|PLAYGROUND|GRAPHIQL)$/i;
 const graphqlProperty = /(?:^|[,{])\s*(?:(?:enable_?)?introspection|playground|graphiql)\s*:\s*true(?=\s*(?:[,}]|$))/i;
 function graphqlLiteralProperty(text, path) {
@@ -1907,6 +1929,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const shellCommandFile = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
+    const privateIpConfig = privateIpConfigPath(file.path);
     const seen = new Set();
     if (nonTestSource && kubernetesManifest(file)) {
       const escalation = kubernetesEscalation(file);
@@ -2018,6 +2041,15 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A local endpoint is hardcoded in a production config",
           "An added line in a deployment or production configuration points to localhost, 127.0.0.1, or 0.0.0.0.",
           "Use the production service hostname or an environment variable, and keep local defaults in development-only configuration.",
+        );
+      const privateRange = privateIpConfig && !devLines.has(line.new) && privateIpRange(text, file.path);
+      if (privateRange)
+        addOnce(
+          "private-ip",
+          "low",
+          "A private IPv4 address is hardcoded in a config",
+          `An added line in a configuration or deployment file contains an address in the private range ${privateRange}. The address is omitted from reports.`,
+          "Confirm that this environment should reach that internal host, or read the address from an environment variable or service discovery.",
         );
       if (destructiveSql(sqlStatements?.code.get(line.new) ?? text, file.path))
         addOnce(

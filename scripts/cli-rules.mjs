@@ -55,6 +55,7 @@ const catalog = {
   "open-redirect": [["medium"], "Added redirect or Location header whose target is taken from request data"],
   "xxe": [["medium"], "Added explicit XML parser settings that permit DTDs or external entities"],
   "pipe-to-shell": [["medium"], "Added curl or wget download piped into a shell or run through $(...) or <(...)"],
+  "private-ip": [["low"], "Private IPv4 address added to a config or deployment file"],
 };
 
 export const listRules = () => ruleIds.map((id) => {
