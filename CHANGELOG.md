@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `dynamic-code` reports JavaScript and TypeScript `setTimeout` and `setInterval` calls whose first argument is a string or template, which the browser runs as code (#232).
+- Added the configurable `private-ip` review prompt for private IPv4 addresses added to `.env` files and production, deployment or infrastructure configuration (#233).
 - Added the configurable `open-redirect` review prompt for added JavaScript, TypeScript and Python redirects and `Location` headers whose target comes from request input (#190).
 - Added the configurable `xxe` review prompt for explicit XML parser settings that permit DTDs or external entities in JavaScript, TypeScript, Python and Java (#192).
 - Added the configurable `pipe-to-shell` review prompt for added shell scripts, Dockerfiles and workflows that pipe a `curl` or `wget` download into a shell or run it through `$(...)` or `<(...)`, and made the `tls` rule recognize `wget --no-check-certificate` (#187).
