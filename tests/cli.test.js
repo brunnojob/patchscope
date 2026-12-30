@@ -359,7 +359,7 @@ test("CLI --no-color and NO_COLOR disable color on a terminal", () => {
   const env = { ...process.env, TERM: "xterm" };
   delete env.NO_COLOR;
   const scan = (args = [], variables = env) => spawnSync(process.execPath,
-    ["--import", terminal, "bin/patchscope.js", "docs/example.diff", ...args],
+    ["--import", terminal, "bin/patchscope.js", "docs/example.diff", "--format", "table", ...args],
     { encoding: "utf8", env: variables });
   const normal = scan();
   assert.equal(normal.status, 0, normal.stderr);
