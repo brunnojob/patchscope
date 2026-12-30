@@ -31,7 +31,7 @@ const catalog = {
   "unpinned-dependency": [["medium"], "Added npm, pip or Go dependency with a floating version"],
   "localhost-config": [["medium"], "Local endpoint in a production or deployment config"],
   "world-writable": [["medium"], "Added chmod that makes files world-writable"],
-  "debug-leftover": [["low"], "Added debugger statement or console.log"],
+  "debug-leftover": [["low"], "Added JavaScript, Python or Ruby breakpoint or console.log"],
   "untracked-todo": [["low"], "Added TODO, FIXME or HACK without an issue reference"],
   "linter-suppression": [["low"], "Added lint or type-check suppression without a reason"],
   "permissive-cors": [["medium", "high"], "Wildcard CORS origin (high when paired with credentials)"],
@@ -51,6 +51,10 @@ const catalog = {
   "shell-injection": [["medium"], "Added Python or Go shell command built from interpolated or concatenated values"],
   "route-guard-removed": [["medium"], "Removed authentication or rate-limit middleware from an Express or Fastify route"],
   "install-script": [["medium"], "Added or modified npm install lifecycle script"],
+  "sensitive-log": [["medium"], "Added logging call that prints a password, secret, token, API key, authorization or cookie value"],
+  "open-redirect": [["medium"], "Added redirect or Location header whose target is taken from request data"],
+  "xxe": [["medium"], "Added explicit XML parser settings that permit DTDs or external entities"],
+  "pipe-to-shell": [["medium"], "Added curl or wget download piped into a shell or run through $(...) or <(...)"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

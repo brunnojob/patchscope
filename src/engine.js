@@ -615,8 +615,73 @@ function curlDisablesVerification(text) {
   return false;
 }
 
+// wget has no short form of --no-check-certificate, so the long flag is enough.
+function wgetDisablesVerification(text) {
+  if (!/\bwget(?:\.exe)?\b/i.test(text)) return false;
+  const command = text.trimStart().replace(/^(?:RUN\s+|(?:-\s+)?run:\s*|-\s+)/, "");
+  const tokens = command.match(/(?:[^\s;&|"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+|[;&|]+/g) ?? [];
+  let atCommand = true;
+  let inWget = false;
+  for (const token of tokens) {
+    if (/^[;&|]+$/.test(token)) {
+      atCommand = true;
+      inWget = false;
+      continue;
+    }
+    if (token.startsWith("#")) break;
+    const argument = token.replace(/^("|')(.*)\1$/, "$2");
+    if (atCommand) {
+      if (/^(?:if|then|do|!|command|exec|sudo)$|^[A-Za-z_][A-Za-z_0-9]*=/.test(argument)) continue;
+      inWget = /(?:^|[/\\])wget(?:\.exe)?$/i.test(argument);
+      atCommand = false;
+    } else if (inWget) {
+      if (argument === "--") inWget = false;
+      else if (argument === "--no-check-certificate") return true;
+    }
+  }
+  return false;
+}
+
 const shellScriptPath = (path) =>
   /\.(?:sh|bash)$/i.test(path) || /(?:^|\/)Dockerfile[^/]*$/i.test(path) || isWorkflow(path);
+const downloadCommand = /(?:^|[/\\])(?:curl|wget)(?:\.exe)?$/i;
+const pipedShell = /^(?:\S*\/)?(?:ba|da|z|k)?sh$/;
+// sh -c "$(curl ...)" and bash <(curl ...) run a download without a pipe.
+const substitutedDownload = /^(?:"?\$\(|`|<\()\s*(?:\S*\/)?(?:curl|wget)(?:\s|$)/;
+
+// Inspect simple command lines for a download that a shell runs as it arrives,
+// either through a pipe or through command or process substitution.
+function pipesDownloadToShell(text) {
+  if (!/\b(?:curl|wget)\b/.test(text)) return false;
+  const command = text.trimStart()
+    .replace(/^(?:RUN\s+|(?:-\s+)?run:\s*|-\s+)/, "")
+    .replace(/^(["'])(.*)\1\s*$/, "$2");
+  const tokens = command.match(/(?:[^\s;&|"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+|[;&|]+/g) ?? [];
+  let atCommand = true;
+  let downloading = false;
+  let inShell = false;
+  for (const token of tokens) {
+    if (/^[;&|]+$/.test(token)) {
+      // Only a plain pipe carries the download into the next command.
+      if (token !== "|") downloading = false;
+      atCommand = true;
+      inShell = false;
+      continue;
+    }
+    if (token.startsWith("#")) break;
+    const argument = token.replace(/^("|')(.*)\1$/, "$2");
+    if (atCommand) {
+      if (/^(?:if|then|else|do|!|command|exec|sudo|env|time)$|^[A-Za-z_][A-Za-z_0-9]*=|^-/.test(argument)) continue;
+      atCommand = false;
+      if (downloadCommand.test(argument)) downloading = true;
+      else if (pipedShell.test(argument)) {
+        if (downloading) return true;
+        inShell = true;
+      }
+    } else if (inShell && substitutedDownload.test(token)) return true;
+  }
+  return false;
+}
 const worldWritableMode = /^(?:0*777|(?:a|ugo)[+=]rwx)$/;
 
 // Inspect simple chmod commands, including those run by find or xargs. A
@@ -779,12 +844,20 @@ function hasUntrackedTodo(text, syntax) {
   return false;
 }
 
-const debugLeftoverPath = (path) =>
-  /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path) && !/(^|\/)bin\//.test(path);
 const dynamicCodePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
 const legacyDynamicCode = /\b(?:eval|exec)\s*\(/;
 const dynamicCodeJs = /\bnew\s+Function\s*\(|(?:\bshell|["']shell["'])\s*:\s*true\b/;
 const debugLeftover = /(?<![\w$.])(?:debugger\s*(?:;|$|\/[/*]|\})|console\s*\.\s*log\s*\()/;
+
+function debugLeftoverCheck(path) {
+  if (isTest(path) || /(^|\/)bin\//.test(path)) return null;
+  if (dynamicCodePath(path)) return (text) => debugLeftover.test(text);
+  if (pythonPath(path))
+    return (text) => /(?<![\w.])(?:pdb\s*\.\s*set_trace|(?=breakpoint)(?<!\bdef\s+)breakpoint)\s*\(\s*\)/.test(text.replace(pythonTokens, "_"));
+  if (/\.rb$/i.test(path) && !/_spec\.rb$/i.test(path))
+    return (text) => /(?<![\w.$@:])binding\s*\.\s*pry(?![\w!?])/.test(text.replace(pythonTokens, "_"));
+  return null;
+}
 
 function runsDynamicJavaScript(text) {
   if (!/\b(?:eval|exec|execSync|Function|shell)\b/.test(text)) return false;
@@ -846,6 +919,32 @@ function insecureCookie(text) {
     if (options.get("httpOnly") === "false" || options.get("secure") === "false") return true;
     const sameSite = /^\x00(\d+)\x00$/.exec(options.get("sameSite"));
     if (sameSite && literals[sameSite[1]]?.toLowerCase() === "none" && !options.has("secure")) return true;
+  }
+  return false;
+}
+
+const javaPath = (path) => /\.java$/i.test(path);
+const javaCommentOrString = /"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|\/\/.*|\/\*.*?(?:\*\/|$)/g;
+const jsUnsafeXmlOption = /(?<![\w$.])(?:noent|resolveEntities|dtdload|loadExternalDtd)\s*:\s*true\b/;
+const jsXmlOptionKey = /^(['"])(noent|resolveEntities|dtdload|loadExternalDtd)\1$/;
+const pythonUnsafeXmlOption = /(?<![\w.])resolve_entities\s*=\s*True\b|\bfeature_external_(?:ges|pes)\s*,\s*True\b/;
+const javaXmlOption = /^"(?:[^"\\]*\/)?(?:disallow-doctype-decl|external-(?:general|parameter)-entities)"$/;
+const javaUnsafeXmlFeature = /\.\s*setFeature\s*\(\s*"(?:[^"\\]*\/)?(?:disallow-doctype-decl"\s*,\s*(?:false|Boolean\.FALSE)|external-(?:general|parameter)-entities"\s*,\s*(?:true|Boolean\.TRUE))\b|\.\s*setProperty\s*\(\s*(?:XMLInputFactory\s*\.\s*)?(?:SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES)\s*,\s*(?:true|Boolean\.TRUE)\b/;
+
+function parsesUnsafeXml(text, path) {
+  if (dynamicCodePath(path)) {
+    if (!/(?:noent|resolveEntities|dtdload|loadExternalDtd)/.test(text)) return false;
+    const code = text.replace(jsPathTokens, (token) => jsXmlOptionKey.exec(token)?.[2] ?? '""');
+    return jsUnsafeXmlOption.test(code);
+  }
+  if (pythonPath(path)) {
+    if (!/(?:resolve_entities|feature_external_)/.test(text)) return false;
+    return pythonUnsafeXmlOption.test(text.replace(pythonTokens, '""'));
+  }
+  if (javaPath(path)) {
+    if (!/(?:doctype|external-|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES)/.test(text)) return false;
+    const code = text.replace(javaCommentOrString, (token) => javaXmlOption.test(token) ? token : '""');
+    return javaUnsafeXmlFeature.test(code);
   }
   return false;
 }
@@ -998,6 +1097,49 @@ function opensRequestPath(text, path) {
 // Matched per name style, so that "sessionId" and "API_TOKEN" count but "tokenizer" does not.
 const secretName = /(?:[Tt]oken|TOKEN|[Pp]assword|PASSWORD|[Ss]ession|SESSION|[Ss]ecret|SECRET)(?:s|S)?(?![a-z])/;
 
+const logCall = /(?<![\w$])(?:console|_?logger|logging)\s*\.\s*(?:log|trace|debug|verbose|info|warn|warning|error|critical|fatal|exception|dir|table)\s*\(/g;
+const sensitiveName = /(?:^|_)(?:password|passwd|secret|token|api_?key|authorization|cookie)$/;
+const stateName = /^_*(?:is|has|had|needs|requires|require|show|hide|use|uses|valid|invalid|missing)_/;
+const snakeCase = (name) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z])([A-Z][a-z])/g, "$1_$2").replaceAll("-", "_").toLowerCase();
+
+// Blank comments and strings, but keep inserted values and mark strings that name a header or key.
+// Inserted values over 200 characters are skipped to keep long lines fast.
+function logValues(text, python) {
+  return text.replace(python ? pythonPathTokens : jsPathTokens, (token) => {
+    const values = token[0] === "`" ? token.match(/\$\{[^{}]{0,200}\}/g) : python && /^r?f/i.test(token) ? token.match(/\{[^{}]{0,200}\}/g) : null;
+    if (values) return `(${values.map((value) => {
+      const code = value.replace(/^\$?\{|\}$/g, "");
+      return logValues(python ? code.replace(/\s*=?(?:![rsa])?(?::[^\]]*)?$/, "") : code, python);
+    }).join("+")})`;
+    const key = /^(["'])([\w-]+)\1$/.exec(token);
+    return key ? `@${snakeCase(key[2])}` : '""';
+  });
+}
+
+function logsSensitiveValue(text, path) {
+  const python = pythonPath(path);
+  if (!python && !dynamicCodePath(path)) return false;
+  if (!/console|logg/.test(text)) return false;
+  const code = logValues(text, python)
+    .replace(/\[\s*@(\w+)\s*\]/g, ".$1")
+    .replace(/\.\s*(?:get|header)\s*\(\s*@(\w+)\s*(?:,[^()]*)?\)/g, ".$1");
+  // Read the first 50 calls on a line, so that minified input stays fast.
+  for (const match of [...code.matchAll(logCall)].slice(0, 50)) {
+    let args = callArguments(code, match.index + match[0].length).join(",");
+    // A nested call may redact or derive its value, so its arguments and result do not count.
+    for (let previous = ""; previous !== args;) {
+      previous = args;
+      args = args.replace(/([\w$\])])\s*\([^()]*\)/g, "$1_call");
+    }
+    const values = args.replace(/([{,]\s*)[\w$]+\s*:/g, "$1").split(/[,+%{}():]|\|\||\?\?/);
+    for (const value of values) {
+      const name = /^(?:[\w$]+(?:\[[^\][]*\])*\s*\??\.\s*)*([\w$]+)!?$/.exec(value.trim())?.[1];
+      if (name && sensitiveName.test(snakeCase(name)) && !stateName.test(snakeCase(name))) return true;
+    }
+  }
+  return false;
+}
+
 function weakCryptoJs(text) {
   if (!/createHash|Math/.test(text)) return false;
   // Blank comments and strings, except a weak algorithm name and the code inside a template literal.
@@ -1027,8 +1169,8 @@ const fixedUrl = /^\s*\(*\s*(?:(?!(?:req|request|ctx)\b|self\s*\.\s*request\b)[\
 
 // Blank comments and strings. A literal that fixes the host becomes "/", and
 // inserted values of template literals and f-strings are kept as concatenation.
-function urlCode(text, python) {
-  const literal = (part) => fixedUrlStart.test(part) ? '"/"' : '""';
+function urlCode(text, python, fixedStart = fixedUrlStart) {
+  const literal = (part) => fixedStart.test(part) ? '"/"' : '""';
   return text.replace(python ? pythonPathTokens : jsPathTokens, (token) => {
     if (/^(?:#|\/\/|\/\*)/.test(token)) return "";
     const [, prefix, body] = /^([a-z]*)["'`]([\s\S]*?)["'`]?$/i.exec(token);
@@ -1052,6 +1194,38 @@ function requestsRequestUrl(text, path) {
       target = /(?<![\w$])(?:url|baseURL|host|hostname)\s*(?::\s*([^,}]*)|(?=[,}]))/.exec(target)?.[1] ?? "";
     target = target.replace(encodedUrl, "");
     if (!fixedUrl.test(target) && (python ? pythonRequestValue : jsRequestValue).test(target)) return true;
+  }
+  return false;
+}
+
+// Redirects. Express and Fastify accept a status code beside the URL, and the
+// Location header is matched by its name, which redirectsToRequestUrl keeps as LOCATION.
+const jsRedirectCall = /(?<![\w$.])(?:(?:res|response|reply|ctx(?:\s*\.\s*response)?)\s*\.\s*(redirect|location)|(?:res|response|ctx)\s*\.\s*(?:setHeader|set|header|append|writeHead))\s*\(/g;
+const pythonRedirectCall = /(?<![\w.])(?:(?:flask|shortcuts)\s*\.\s*)?(?:redirect|HttpResponse(?:Permanent)?Redirect|RedirectResponse)\s*\(/g;
+const locationKey = /(?<![\w$])location\s*:\s*([^,}]*)/i;
+// A browser reads //host and /\host as another site, so a lone "/" does not fix the host.
+const fixedRedirectStart = /^(?:https?:\/\/[^/?#@\s\\]+[/?#]|\/[^/\\])/i;
+// URLs that Flask and Django build from a view name stay on this site.
+const internalUrl = /(?<![\w.])(?:url_for|reverse)\s*\((?:[^()]|\([^()]*\))*\)/g;
+
+function redirectsToRequestUrl(text, path) {
+  const python = pythonPath(path);
+  if (!python && !dynamicCodePath(path)) return false;
+  if (!/\breq(?:uest)?\b|\bctx\b/.test(text)) return false;
+  const code = urlCode(text.replace(/(["'`])location\1/gi, "LOCATION"), python, fixedRedirectStart);
+  for (const match of code.matchAll(python ? pythonRedirectCall : jsRedirectCall)) {
+    const args = callArguments(code, match.index + match[0].length);
+    let targets;
+    if (python) {
+      const named = args.find((arg) => /^\s*(?:location|to|url|redirect_to)\s*=/.test(arg));
+      targets = [named ? named.replace(/^\s*\w+\s*=/, "") : args[0]];
+    } else if (match[1] === "redirect") targets = args;
+    else if (match[1] === "location") targets = [args[0]];
+    else targets = /^\s*LOCATION\s*$/.test(args[0]) ? [args[1]] : args.map((arg) => locationKey.exec(arg)?.[1]);
+    for (const value of targets) {
+      const target = (value ?? "").replace(encodedUrl, "").replace(internalUrl, "");
+      if (!fixedUrl.test(target) && (python ? pythonRequestValue : jsRequestValue).test(target)) return true;
+    }
   }
   return false;
 }
@@ -1688,7 +1862,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);
-    const debugLeftoverRelevant = debugLeftoverPath(file.path);
+    const hasDebugLeftover = debugLeftoverCheck(file.path);
     const sourceFile = !documentationOrFixturePath(file.path);
     const nonTestSource = sourceFile && !isTest(file.path);
     if (nonTestSource && config.rules["permissive-cors"] !== "off" &&
@@ -1723,10 +1897,12 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const sqlSource = nonTestSource && config.rules["sql-injection"] !== "off" && sqlConcatPath(file.path);
     const pythonSource = nonTestSource && config.rules["unsafe-deserialization"] !== "off" && pythonPath(file.path);
     const ruamel = pythonSource && usesRuamel(file);
+    const xxeSource = nonTestSource && config.rules.xxe !== "off" &&
+      (jsDynamicCode || pythonPath(file.path) || javaPath(file.path));
     const sqlStatements = sqlFile(file.path) ? readSqlFile(file) : null;
     const sqlLiterals = nonTestSource && sqlConcatPath(file.path);
     const htmlSource = nonTestSource && (dynamicCodePath(file.path) || markupPath(file.path));
-    const chmodRelevant = shellScriptPath(file.path) && sourceFile;
+    const shellCommandFile = shellScriptPath(file.path) && sourceFile;
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
     const seen = new Set();
@@ -1869,7 +2045,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added skip or exclusive-test marker can change which tests run.",
           "Remove temporary focus markers and explain any intentional skips.",
         );
-      if (sourceFile && (disabledTlsVerification.test(text) || curlDisablesVerification(text)))
+      if (sourceFile && (disabledTlsVerification.test(text) || curlDisablesVerification(text) ||
+          wgetDisablesVerification(text)))
         addOnce(
           "tls",
           "high",
@@ -1877,13 +2054,21 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line matches a known TLS-verification bypass pattern.",
           "Keep verification enabled and fix the trust or certificate configuration.",
         );
-      if (chmodRelevant && makesWorldWritable(text))
+      if (shellCommandFile && makesWorldWritable(text))
         addOnce(
           "world-writable",
           "medium",
           "A command makes files world-writable",
           "An added chmod command lets every user on the system change the files.",
           "Grant the least access that works, such as 755 for directories and executables or 644 for other files.",
+        );
+      if (shellCommandFile && pipesDownloadToShell(text))
+        addOnce(
+          "pipe-to-shell",
+          "medium",
+          "A downloaded script runs without verification",
+          "An added command pipes curl or wget output into a shell, or runs it through $(...) or <(...), so whatever the server returns runs with no checksum or signature check.",
+          "Download the script to a file, verify its checksum or signature against a pinned value, then run it, or install a pinned package instead.",
         );
       if (nonTestSource && (jsDynamicCode ? runsDynamicJavaScript(text) : legacyDynamicCode.test(text)))
         addOnce(
@@ -1917,6 +2102,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line calls pickle or loads YAML without SafeLoader, which can build arbitrary Python objects; context determines whether it is unsafe.",
           "Use yaml.safe_load() for YAML and json.loads() for data exchange, or confirm that the input can only come from a trusted source.",
         );
+      if (xxeSource && parsesUnsafeXml(text, file.path))
+        addOnce(
+          "xxe",
+          "medium",
+          "An XML parser may resolve external entities",
+          "An added parser setting permits DTDs or external entities. Check whether the parser handles untrusted XML.",
+          "Use defusedxml in Python, disable resolveEntities/noent in Node.js, or enable disallow-doctype-decl and disable external DTDs in Java.",
+        );
       if (nonTestSource && opensRequestPath(text, file.path))
         addOnce(
           "path-traversal",
@@ -1941,6 +2134,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line uses MD5 or SHA-1, or Math.random() beside a token, password, session or secret name; context determines whether it is unsafe.",
           "Use SHA-256 for hashes, crypto.randomBytes() or crypto.randomUUID() for random values, and a password hash such as scrypt for passwords.",
         );
+      if (nonTestSource && logsSensitiveValue(text, file.path))
+        addOnce(
+          "sensitive-log",
+          "medium",
+          "A logging call prints a sensitive value",
+          "An added line passes a variable or header named like a password, secret, token, API key, authorization or cookie to a logger; anyone who can read the logs may see it.",
+          "Remove the value from the log call, or log a redacted form or a non-secret identifier.",
+        );
       if (nonTestSource && requestsRequestUrl(text, file.path))
         addOnce(
           "ssrf",
@@ -1948,6 +2149,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An outbound request URL comes from request data",
           "An added line passes request input to an HTTP client, so a caller may make the server reach internal hosts (SSRF); a check on another line may already prevent it.",
           "Parse the URL and compare its scheme and host with an allowlist before the request, including after redirects.",
+        );
+      if (nonTestSource && redirectsToRequestUrl(text, file.path))
+        addOnce(
+          "open-redirect",
+          "medium",
+          "A redirect target comes from request data",
+          "An added line passes request input to a redirect or a Location header, so a link to this site can send visitors to another site (open redirect); a check on another line may already prevent it.",
+          "Redirect only to a path that starts with a single / (not // or /\\), or compare the host with an allowlist before redirecting.",
         );
       if (nonTestSource && buildsShellCommand(text, file.path))
         addOnce(
@@ -1973,12 +2182,12 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line passes a value to an HTML sink that does not escape it; context determines whether it is unsafe.",
           "Trace where the value comes from. Render it as text, or sanitize it with a maintained library first.",
         );
-      if (debugLeftoverRelevant && debugLeftover.test(text))
+      if (hasDebugLeftover?.(text))
         addOnce(
           "debug-leftover",
           "low",
           "Debug statement was added",
-          "An added line contains a debugger statement or console.log call that may be a leftover.",
+          "An added line contains a breakpoint or console.log call that may be a debugging leftover.",
           "Remove it, or keep it only if the output or breakpoint is intentional.",
         );
     }

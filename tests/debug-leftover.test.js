@@ -58,3 +58,28 @@ test("similar identifiers are not flagged", () => {
 test("the rule id is registered", () => {
   assert.ok(ruleIds.includes("debug-leftover"));
 });
+
+test("added Python and Ruby breakpoints are low-severity debug leftovers", () => {
+  for (const [path, lines] of [
+    ["app.py", ["    pdb.set_trace()", "if debug: breakpoint()", "import pdb; pdb.set_trace( )"]],
+    ["app.rb", ["  binding.pry", "binding.pry if debug", "binding.pry()"]],
+  ]) {
+    for (const line of lines) {
+      const findings = leftovers(added(path, ["# setup", line]));
+      assert.equal(findings.length, 1, line);
+      assert.equal(findings[0].line, 2);
+      assert.equal(findings[0].severity, "low");
+    }
+  }
+});
+
+test("debug calls ignore comments, strings, similar names and unrelated files", () => {
+  for (const [path, lines] of [
+    ["app.py", ["# breakpoint()", "pass  # pdb.set_trace()", "print('breakpoint()')", "def breakpoint():", "obj.breakpoint()", "mypdb.set_trace()", "binding.pry"]],
+    ["app.rb", ["# binding.pry", "puts \"binding.pry\"", "other.binding.pry", "binding.prying", "breakpoint()"]],
+    ["test_app.py", ["breakpoint()"]],
+    ["app_spec.rb", ["binding.pry"]],
+    ["bin/app.rb", ["binding.pry"]],
+    ["app.js", ["breakpoint()", "binding.pry"]],
+  ]) assert.deepEqual(leftovers(added(path, lines)), [], path);
+});
