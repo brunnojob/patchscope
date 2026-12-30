@@ -1164,3 +1164,151 @@ html[data-theme="dark"] .diff-line.hunk code { color: #a9a3c0; }
 html[data-theme="dark"] .finding:focus-visible { background: #181924; }
 html[data-theme="dark"] .diff-line.is-target { background: #2a2450; outline-color: #8a7df5; }
 html[data-theme="dark"] :is(.diff-line.is-target > span, .diff-line.is-target > b, .diff-line.is-target > code) { color: #f0ecff; }
+
+@media print {
+  @page {
+    margin: 1.2cm;
+  }
+
+  :root,
+  html,
+  body {
+    color: #111;
+    background: #fff;
+    color-scheme: light;
+  }
+
+  body {
+    font-size: 10pt;
+  }
+
+  .skip,
+  .nav,
+  .hero,
+  footer,
+  .input-layout,
+  .export-actions,
+  .finding-tools,
+  .finding-actions,
+  .copy-checklist-btn,
+  .file-picker,
+  #toast,
+  button,
+  input,
+  textarea,
+  select {
+    display: none !important;
+  }
+
+  main {
+    max-width: none;
+    padding: 0;
+  }
+
+  .workspace {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .workspace-header {
+    margin-bottom: 1rem;
+  }
+
+  .workspace-header h2,
+  .results-heading h2,
+  .panel-title h3,
+  .finding h4,
+  .stats strong {
+    color: #111;
+  }
+
+  .results-heading {
+    margin: 1rem 0 0.75rem;
+  }
+
+  .stats,
+  .findings-panel,
+  .diff-panel,
+  .finding-group-header,
+  .finding,
+  .scope-note,
+  .warning {
+    background: #fff;
+    color: #111;
+    border-color: #888;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .review-layout {
+    display: block;
+  }
+
+  .diff-panel {
+    margin-top: 1rem;
+  }
+
+  #diff {
+    max-height: none;
+    overflow: visible;
+    background: #fff;
+  }
+
+  .finding p,
+  .finding-rule,
+  .check-action,
+  .path-button,
+  .scope-note,
+  .diff-panel .panel-title > span,
+  .stats > div > span {
+    color: #333;
+  }
+
+  .panel-title,
+  .finding,
+  .file-picker,
+  .stats > div + div {
+    border-color: #aaa;
+  }
+
+  .severity,
+  .severity.critical,
+  .severity.high,
+  .severity.medium,
+  .severity.low,
+  .diff-line,
+  .diff-line.add,
+  .diff-line.remove,
+  .diff-line.hunk,
+  .diff-line.is-target {
+    color: #111;
+    background: #fff;
+    border-color: #555;
+  }
+
+  .diff-line > span,
+  .diff-line > b,
+  .diff-line > code,
+  .diff-line.add > code,
+  .diff-line.add > b,
+  .diff-line.remove > code,
+  .diff-line.remove > b,
+  .diff-line.hunk code,
+  .diff-line.is-target > span,
+  .diff-line.is-target > b,
+  .diff-line.is-target > code {
+    color: #111;
+  }
+
+  .finding,
+  .finding-group-header,
+  .stats,
+  .diff-panel {
+    box-shadow: none;
+  }
+
+  a {
+    color: #111;
+    text-decoration: none;
+  }
+}
