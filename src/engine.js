@@ -5,7 +5,7 @@ import { dependencyMismatches } from "./dependencies.js";
 import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
 import { addsSlowRegex } from "./regex-backtracking.js";
-import { markdownLiteral, markdownText } from "./markdown.js";
+import { findingMarkdown, markdownLiteral, markdownText } from "./markdown.js";
 
 export const limits = Object.freeze({
   bytes: 2_000_000,
@@ -1055,6 +1055,85 @@ function requestsRequestUrl(text, path) {
   return false;
 }
 
+// Calls that hand a command to a shell. The subprocess functions captured here need shell=True.
+const pythonShellCall = /(?<![\w.])(?:os\s*\.\s*(?:system|popen)|subprocess\s*\.\s*(?:getoutput|getstatusoutput|(run|call|check_call|check_output|Popen)))\s*\(/g;
+const goShellCall = /(?<![\w.])exec\s*\.\s*Command(Context)?\s*\(/g;
+const pythonShellTokens = /#.*|([a-z]{0,2})("""|'''|["'])((?:\\.|(?!\2)[^\\])*?)(?:\2|$)/gi;
+const shellProgram = /^(?:\S*\/)?(?:(?:ba|da|z|k)?sh|(?:cmd|powershell|pwsh)(?:\.exe)?)$/i;
+const shellFlag = /^(?:-[a-z]*c|\/c|-command)$/i;
+const shellQuote = /(?<![\w.])(?:shlex|pipes)\s*\.\s*quote\s*\((?:[^()]|\([^()]*\))*\)/g;
+const formatCall = /^(?:fmt\s*\.\s*Sprintf|""\s*\.\s*format)\s*\(([\s\S]*)\)$/;
+// Literals and numbers carry no input.
+const fixedShellPart = /^(?:""|[\d.]+)?$/;
+
+// Blank comments and strings, and keep the values of an f-string as concatenation.
+function pythonShellCode(text) {
+  const code = text.replace(pythonShellTokens, (token, prefix, quote, body) => {
+    if (token[0] === "#") return "";
+    const values = /f/i.test(prefix) ? body.replace(/\{\{|\}\}/g, "").match(/\{[^{}]+\}/g) : null;
+    if (!values) return '""';
+    return `(""+${values.map((value) => value.slice(1, -1)
+      .replace(/"[^"]*"|'[^']*'/g, '""')
+      .replace(/^.*:[\d,.]*[df]$/, "0")
+      .replace(/(?:![rsa])?(?::[^\]):]*)?$/, "")).join("+")})`;
+  });
+  // Adjacent literals are one string in Python.
+  return code.replace(/(""|\))\s*(?=\(?"")/g, "$1+");
+}
+
+// Split an expression at the operators that build a string, outside brackets.
+function joinedParts(expression) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  let grouped = 0;
+  for (let index = 0; index < expression.length; index++) {
+    const char = expression[index];
+    if ("([{".includes(char)) depth++;
+    else if (")]}".includes(char)) {
+      if (!--depth && !grouped) grouped = index + 1;
+    } else if (!depth && "+%,".includes(char)) {
+      parts.push(expression.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  // An outer pair of parentheses only groups its content.
+  if (expression[0] === "(" && grouped === expression.length) return joinedParts(expression.slice(1, -1).trim());
+  return [...parts, expression.slice(start).trim()];
+}
+
+// A command held in one variable is not reported, only a value that is joined to it.
+function insertsValue(expression, joined = false) {
+  if (!joined && !/[+%]|format|Sprintf/.test(expression)) return false;
+  const parts = joinedParts(expression.trim());
+  if (parts.length > 1) return parts.some((part) => insertsValue(part, true));
+  const format = formatCall.exec(parts[0]);
+  if (format) return callArguments(format[1], 0).some((part) => insertsValue(part.replace(/^\s*\w+\s*=/, ""), true));
+  return joined && !fixedShellPart.test(parts[0]);
+}
+
+function buildsShellCommand(text, path) {
+  const python = pythonPath(path);
+  if (python ? !/\b(?:os|subprocess)\b/.test(text) : !/\.go$/i.test(path) || !/\bexec\b/.test(text)) return false;
+  const code = (python ? pythonShellCode(text) : text.replace(jsPathTokens, (token) => {
+    if (token[0] === "/") return " ";
+    const value = token.slice(1, -1);
+    return shellProgram.test(value) ? "SHELL" : shellFlag.test(value) ? "SHELL_FLAG" : '""';
+  })).replace(shellQuote, '""').replace(numericCall, "0");
+  for (const match of code.matchAll(python ? pythonShellCall : goShellCall)) {
+    const args = callArguments(code, match.index + match[0].length);
+    if (python) {
+      if (match[1] && !args.some((arg) => /^\s*shell\s*=\s*True\s*$/.test(arg))) continue;
+      const named = args.find((arg) => /^\s*(?:args|cmd|command)\s*=/.test(arg));
+      if (insertsValue(named ? named.replace(/^\s*\w+\s*=/, "") : args[0])) return true;
+    } else {
+      const [program, flag, script] = args.slice(match[1] ? 1 : 0).map((arg) => arg.trim());
+      if (program === "SHELL" && flag === "SHELL_FLAG" && script && insertsValue(script)) return true;
+    }
+  }
+  return false;
+}
+
 // Languages that join strings with +. Template literals are read in JS and TS only.
 const sqlConcatPath = (path) => /\.(?:[cm]?[jt]s|[jt]sx|py|rb|go|java|kt|cs|scala|swift)$/i.test(path);
 const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
@@ -1809,6 +1888,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line passes request input to an HTTP client, so a caller may make the server reach internal hosts (SSRF); a check on another line may already prevent it.",
           "Parse the URL and compare its scheme and host with an allowlist before the request, including after redirects.",
         );
+      if (nonTestSource && buildsShellCommand(text, file.path))
+        addOnce(
+          "shell-injection",
+          "medium",
+          "A shell command is built from values",
+          "An added line inserts a value into a command that a shell runs, so characters such as ; or $() in the value can start other commands; context determines whether it is unsafe.",
+          "Pass the program and its arguments as a list without a shell, or quote each value with shlex.quote() in Python.",
+        );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(
           "sql-injection",
@@ -2047,14 +2134,7 @@ export function toMarkdown(report, { maxLength = Infinity } = {}) {
   const details = [...groups].flatMap(([severity, group]) =>
     group.map((f, index) => [
       ...(index ? [] : [`## ${severity.toUpperCase()} (${group.length})`, ""]),
-      `### ${markdownText(f.title)}`,
-      "",
-      `File: ${markdownLiteral(f.path)}${f.line ? ` · new line ${f.line}` : ""}`,
-      "",
-      markdownText(f.reason),
-      "",
-      `- [ ] ${markdownText(f.action)}`,
-      "",
+      ...findingMarkdown(f, f.line || null),
     ]));
   if (!report.findings.length)
     details.push(["No active heuristic flags. Review and test the patch normally.", ""]);

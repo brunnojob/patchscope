@@ -83,7 +83,8 @@
         "path-traversal": { "$ref": "#/$defs/severity" },
         "regex-backtracking": { "$ref": "#/$defs/severity" },
         "weak-crypto": { "$ref": "#/$defs/severity" },
-        "ssrf": { "$ref": "#/$defs/severity" }
+        "ssrf": { "$ref": "#/$defs/severity" },
+        "shell-injection": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -172,7 +173,8 @@
         "path-traversal",
         "regex-backtracking",
         "weak-crypto",
-        "ssrf"
+        "ssrf",
+        "shell-injection"
       ]
     },
     "relativePath": {

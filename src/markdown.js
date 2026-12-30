@@ -20,21 +20,23 @@ export function groupFindingsByRule(findings) {
   return [...groups].map(([rule, items]) => ({ rule, findings: items }));
 }
 
+export function findingMarkdown(finding, line = finding.line) {
+  return [
+    `### ${markdownText(finding.title)}`,
+    "",
+    `File: ${markdownLiteral(finding.path)}${line == null ? "" : ` · new line ${line}`}`,
+    "",
+    markdownText(finding.reason),
+    "",
+    `- [ ] ${markdownText(finding.action)}`,
+    "",
+  ];
+}
+
 export function toChecklistMarkdown(findings, label) {
   if (!findings.length) return "";
   const heading = label ?? findings[0].rule;
   const lines = [`## ${markdownLiteral(heading)} (${findings.length})`, ""];
-  for (const finding of findings) {
-    lines.push(
-      `### ${markdownText(finding.title)}`,
-      "",
-      `File: ${markdownLiteral(finding.path)}${finding.line == null ? "" : ` · new line ${finding.line}`}`,
-      "",
-      markdownText(finding.reason),
-      "",
-      `- [ ] ${markdownText(finding.action)}`,
-      "",
-    );
-  }
+  for (const finding of findings) lines.push(...findingMarkdown(finding));
   return lines.join("\n").trimEnd() + "\n";
 }

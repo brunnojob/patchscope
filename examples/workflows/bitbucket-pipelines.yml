@@ -1,0 +1,37 @@
+# Copy to bitbucket-pipelines.yml to review pull requests with PatchScope.
+# Uses the published CLI pinned to 2.1.0, requires no API token, and runs
+# PatchScope from a temporary directory outside the checked-out repository.
+# For offline review, preinstall the Node image and mount a reviewed 2.1.0
+# tarball on the runner. Set PATCHSCOPE_OFFLINE_TARBALL to its absolute path.
+image: node:22-bookworm
+
+pipelines:
+  pull-requests:
+    '**':
+      - step:
+          name: PatchScope review
+          script:
+            - |
+              set -euo pipefail
+              rm -f -- patchscope.md
+              base="${BITBUCKET_PR_DESTINATION_COMMIT:?Missing PR destination commit}"
+              if [[ -n "${PATCHSCOPE_OFFLINE_TARBALL:-}" ]]; then
+                [[ "$PATCHSCOPE_OFFLINE_TARBALL" = /* && -f "$PATCHSCOPE_OFFLINE_TARBALL" && -r "$PATCHSCOPE_OFFLINE_TARBALL" ]]
+                cli=(npx --offline --yes "--package=$PATCHSCOPE_OFFLINE_TARBALL" patchscope)
+              else
+                cli=(npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0)
+              fi
+              review_dir="$(mktemp -d)"
+              trap 'rm -rf "$review_dir"' EXIT
+              git diff --no-ext-diff --no-textconv "$base" HEAD -- > "$review_dir/patchscope.diff"
+              status=0
+              (cd "$review_dir" && "${cli[@]}" - --format markdown --fail-on high) \
+                < "$review_dir/patchscope.diff" > "$review_dir/patchscope.md" || status=$?
+              mv -fT "$review_dir/patchscope.md" patchscope.md
+              exit "$status"
+          artifacts:
+            upload:
+              - name: patchscope-review
+                paths:
+                  - patchscope.md
+                capture-on: always

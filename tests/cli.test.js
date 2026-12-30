@@ -352,3 +352,23 @@ test("CLI --max-findings rejects invalid limits", () => {
     assert.match(result.stderr, /--max-findings must be a non-negative integer/);
   }
 });
+
+test("CLI --no-color and NO_COLOR disable color on a terminal", () => {
+  const ansi = /\x1b\[[0-9;]*m/;
+  const terminal = 'data:text/javascript,Object.defineProperty(process.stdout,"isTTY",{value:true})';
+  const env = { ...process.env, TERM: "xterm" };
+  delete env.NO_COLOR;
+  const scan = (args = [], variables = env) => spawnSync(process.execPath,
+    ["--import", terminal, "bin/patchscope.js", "docs/example.diff", "--format", "table", ...args],
+    { encoding: "utf8", env: variables });
+  const normal = scan();
+  assert.equal(normal.status, 0, normal.stderr);
+  assert.match(normal.stdout, ansi);
+  for (const result of [scan(["--no-color"]), scan([], { ...env, NO_COLOR: "1" })]) {
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, ansi);
+  }
+  const help = spawnSync(process.execPath, ["bin/patchscope.js", "--help"], { encoding: "utf8" });
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /--no-color/);
+});

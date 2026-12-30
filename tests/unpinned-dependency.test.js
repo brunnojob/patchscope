@@ -147,6 +147,41 @@ test("install option values are not mistaken for package names", () => {
   }
 });
 
+test("values of other pip and npm options are not package names", () => {
+  for (const option of [
+    "-i https://pypi.example.com/simple", "--timeout 100", "--retries 5", "--python-version 3.12",
+    "--only-binary numpy", "--no-binary numpy", "--upgrade-strategy eager", "--progress-bar off",
+    "--cache-dir cache", "--cert ca.pem", "--root-user-action ignore",
+  ]) {
+    assert.equal(findings(".github/workflows/ci.yml", `  - run: pip install ${option} requests==2.32.3`).length, 0, option);
+    assert.equal(findings(".github/workflows/ci.yml", `  - run: pip install ${option} requests`).length, 1, option);
+  }
+  for (const option of ["--loglevel error", "--fetch-timeout 100", "--fetch-retries 5", "--before 2026-01-01"]) {
+    assert.equal(findings(".github/workflows/ci.yml", `  - run: npm install ${option} foo@1.2.3`).length, 0, option);
+    assert.equal(findings(".github/workflows/ci.yml", `  - run: npm install ${option} foo`).length, 1, option);
+  }
+});
+
+test("local paths and archives are not floating packages", () => {
+  for (const command of [
+    "pip install dist/*.whl",
+    "pip install 'dist/app-1.0.0-py3-none-any.whl[test]'",
+    "pip install app-1.0.0-py3-none-any.whl",
+    "pip install app-1.0.0.tar.gz",
+    "pip install -e packages/api",
+    "npm install app-1.0.0.tgz",
+    "npm install -g app-1.0.0.tar.gz",
+  ]) assert.equal(findings(".github/workflows/ci.yml", "  - run: " + command).length, 0, command);
+  assert.equal(findings("requirements.txt", "wheels/app-1.0.0-py3-none-any.whl\napp.whl ; python_version > '3.9'").length, 0);
+  for (const command of [
+    "pip install dist/app.whl requests",
+    "pip install https://example.invalid/app.whl",
+    "npm install app.tgz left-pad",
+    // npm reads this as the GitHub repository dist/app.tgz, not as a file.
+    "npm install dist/app.tgz",
+  ]) assert.equal(findings(".github/workflows/ci.yml", "  - run: " + command).length, 1, command);
+});
+
 test("folded workflow run blocks join context and added YAML lines", () => {
   const patch = [
     "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml",

@@ -61,6 +61,8 @@ function requirementIsFloating(text) {
   if (directArchive && hasSha256) return false;
   const match = line.match(/^[A-Za-z0-9][A-Za-z0-9_.-]*(?:\[[^\]]+\])?\s*(.*)$/);
   if (!match) return false;
+  // Paths such as packages/api or dist/app.whl and bare archive names are local files.
+  if (match[1].startsWith("/") || /^[\w.-]+\.(?:whl|zip|tar\.(?:gz|bz2|xz)|tgz)(?:\[[^\]]+\])?(?:\s|;|$)/i.test(line)) return false;
   const spec = match[1].trim().split(/\s+--hash[= ]|\s+\\$/)[0];
   if (spec.startsWith("@")) {
     const directUrl = spec.slice(1).split(/\s*;/, 1)[0].trim();
@@ -71,20 +73,29 @@ function requirementIsFloating(text) {
   return !/^(?:===|==)\s*[^\s;*]+(?:\s*;.*)?$/.test(spec);
 }
 
-function commandPackages(args, kind) {
-  const packages = [];
-  const valueOptions = new Set([
-    "-r", "--requirement", "-c", "--constraint", "-f", "--find-links",
-    "--index-url", "--extra-index-url", "--trusted-host", "--platform", "--group",
+const valueOptions = {
+  npm: new Set([
     "--install-strategy", "--tag", "--registry", "--omit", "--include",
     "--save-prefix", "--prefix", "--cache", "--userconfig", "--globalconfig",
-    "--script-shell", "--lockfile-version", "--report", "-t", "--target", "-w", "--workspace",
-    "--cpu", "--os", "--libc",
-  ]);
+    "--script-shell", "--lockfile-version", "-w", "--workspace", "--cpu", "--os", "--libc",
+    "--loglevel", "--fetch-retries", "--fetch-timeout", "--before",
+  ]),
+  pip: new Set([
+    "-r", "--requirement", "-c", "--constraint", "-f", "--find-links", "-i", "--index-url",
+    "--extra-index-url", "--trusted-host", "--platform", "--group", "--report", "-t", "--target",
+    "--build-constraint", "--python-version", "--implementation", "--abi", "--root", "--src",
+    "--upgrade-strategy", "-C", "--config-settings", "--progress-bar", "--root-user-action",
+    "--no-binary", "--only-binary", "--python", "--log", "--keyring-provider", "--proxy", "--retries",
+    "--timeout", "--exists-action", "--cert", "--client-cert", "--cache-dir", "--use-feature", "--use-deprecated",
+  ]),
+  go: new Set(["-C"]),
+};
+
+function commandPackages(args, kind) {
+  const packages = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg.startsWith("--report=")) continue;
-    if (valueOptions.has(arg)) {
+    if (valueOptions[kind].has(arg)) {
       index++;
       continue;
     }
@@ -96,6 +107,7 @@ function commandPackages(args, kind) {
   if (kind === "npm") {
     return packages.some((pkg) => {
       if (npmGitSpec.test(pkg)) return floatingNpmSpec(pkg);
+      if (/^[\w.-]+\.(?:tgz|tar|tar\.gz)$/i.test(pkg)) return false;
       if (!/^(?:@[\w.-]+\/)?[\w.-]+(?:@.*)?$/.test(pkg)) return false;
       const at = pkg.indexOf("@", 1);
       if (at < 0) return true;
