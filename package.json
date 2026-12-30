@@ -37,6 +37,7 @@
     "src/sarif.js",
     "src/github.js",
     "src/junit.js",
+    "src/csv.js",
     "src/examples.js"
   ],
   "repository": {

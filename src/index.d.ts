@@ -118,3 +118,4 @@ export function toMarkdown(report: Report, options?: { maxLength?: number }): st
 export function toSarif(report: Report): SarifLog;
 export function toGitHubAnnotations(report: Report): string;
 export function toJUnit(report: Report): string;
+export function toCsv(report: Report): string;

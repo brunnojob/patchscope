@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `--format csv` and a `toCsv` export, so that findings can be opened in a spreadsheet (#197).
 - Added a **Copy checklist** button next to each Workbench finding rule group (and per-item copy in multi-finding groups) to copy ready-to-paste Markdown PR checklists offline (#201).
 - Files that Git reports as copied and then edited keep the `copied` status. They counted as renamed, so lines left out of the copy were reported as removed from the original file, for example by `gitignore-secret`, `breaking-signature` and `lockfile`.
 - Read complete paths from patches made with Git's `diff.noprefix` setting. Binary and mode-only changes lost the part of the path before a space, and paths in a top-level `a/` or `b/` folder lost that folder.

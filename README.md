@@ -109,6 +109,7 @@ Use Git and Node.js 22 or newer. These commands install the `v2.5.0` release fro
 | Write Markdown and fail on high or critical findings | `npx --yes github:brunnojob/patchscope#v2.5.0 scan --staged --format markdown --fail-on high > review.md` |
 | Convert a saved diff to SARIF | `npx --yes github:brunnojob/patchscope#v2.5.0 scan changes.diff --format sarif > review.sarif` |
 | Write a JUnit XML report for a CI test dashboard | `node bin/patchscope.js scan --base main --format junit > patchscope.xml` |
+| Export findings to a spreadsheet | `node bin/patchscope.js scan --base main --format csv > patchscope.csv` |
 | Scan stdin with a specific policy | `git diff --cached \| npx --yes github:brunnojob/patchscope#v2.5.0 scan - --config team-policy.json --format json` |
 | Install the PR workflow and default policy | `npx --yes github:brunnojob/patchscope#v2.5.0 init --action-ref 0c9f80f5f093863999ab0e9d73522dbd0d63c757` |
 
@@ -125,6 +126,8 @@ The default scan compares tracked working-tree content to `HEAD`. Stage a new fi
 On a CLI version that supports it, `patchscope scan --format github --fail-on high` emits native workflow annotations and applies the usual exit codes. `--quiet` (`-q`) prints only findings to stdout in terminal mode and keeps report warnings on stderr. GitHub annotation output already contains only findings and warnings.
 
 `--format junit` writes JUnit XML for the test dashboards of Jenkins, GitLab, Azure Pipelines and similar tools. Each finding is a failed test case with its location, severity, reason and suggested action. A suppressed finding is a skipped test case, and a scan without findings has one passing test case. The exit code still depends only on `--fail-on`, so without it the job passes while the dashboard shows the findings. Like `--format github`, it needs a CLI version that supports it.
+
+`--format csv` writes one RFC 4180 row per finding with the columns `severity,rule_id,file,line,message`, for spreadsheets and metrics dashboards. Suppressed findings are left out, a scan without findings writes only the header, report warnings go to stderr, and a cell that would start with `=`, `+`, `-` or `@` gets a leading `'` so a spreadsheet does not run it as a formula.
 
 `--copy` also copies the Markdown report to the clipboard, ready to paste into a pull request description. It uses `pbcopy` on macOS, `clip.exe` on Windows, and `wl-copy`, `xclip` or `xsel` on Linux. The normal output and the exit code stay the same. If no clipboard command works, a notice goes to stderr.
 
