@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `cloud-exposure` also reports Terraform storage that is opened with a `public-read` or `public-read-write` ACL, or that turns off encryption with `encrypted`, `storage_encrypted` or `at_rest_encryption_enabled` (#227).
 - `dynamic-code` reports JavaScript and TypeScript `setTimeout` and `setInterval` calls whose first argument is a string or template, which the browser runs as code (#232).
 - Added the configurable `private-ip` review prompt for private IPv4 addresses added to `.env` files and production, deployment or infrastructure configuration (#233).
 - The Workbench downloads the review as a self-contained HTML file, with escaped report text, light and dark themes, and no scripts or external assets (#243).
