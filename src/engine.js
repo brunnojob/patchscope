@@ -6,6 +6,7 @@ import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
 import { addsSlowRegex } from "./regex-backtracking.js";
 import { addedAppGuards, removedGuards } from "./route-guards.js";
+import { removedCiChecks } from "./ci-checks.js";
 import { findingMarkdown, markdownLiteral, markdownText } from "./markdown.js";
 
 export const limits = Object.freeze({
@@ -1737,6 +1738,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
   }
   const findings = [];
   const movedTests = movedTestFiles(parsed.files);
+  const removedChecks = removedCiChecks(parsed.files);
   let appGuards = null;
   const readAppGuards = () => appGuards ??= addedAppGuards(parsed.files.filter(({ path }) => !isTest(path) && !documentationOrFixturePath(path)));
   let findingPathSize = 0;
@@ -1859,7 +1861,9 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Restore the pattern or add an equivalent one, and check that no secret file is staged or already tracked.",
         );
     }
-    const workflowFindings = workflowReview(reviewed, { checkActionPins: config.rules["unpinned-action"] !== "off" });
+    const workflowFindings = workflowReview(reviewed, {
+      checkActionPins: config.rules["unpinned-action"] !== "off", removedChecks: removedChecks.get(file.path),
+    });
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
     const productionConfig = productionConfigPath(file.path);

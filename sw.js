@@ -3,7 +3,7 @@ const cacheName = "patchscope-workbench-v1";
 const assets = [
   "./", "./src/style.css", "./docs/icon.svg", "./src/app.js", "./src/examples.js",
   "./src/engine.js", "./src/config.js", "./src/change-risk.js", "./src/dependencies.js",
-  "./src/cloud-exposure.js", "./src/unpinned-dependencies.js", "./src/regex-backtracking.js", "./src/route-guards.js",
+  "./src/cloud-exposure.js", "./src/unpinned-dependencies.js", "./src/regex-backtracking.js", "./src/route-guards.js", "./src/ci-checks.js",
   "./src/markdown.js", "./src/review-context.js", "./src/sarif.js", "./src/share.js",
   "./src/findings-filter.js",
 ].map((path) => new URL(path, self.registration.scope).href);

@@ -46,7 +46,7 @@ const runsProjectCode = (value) => /(?:^|[\n;&|])\s*(?:npm\s+(?:ci|install|test|
 
 // Read the visible indentation structure, not a full YAML document. Reset at
 // gaps so separate jobs or missing steps cannot be joined into a high signal.
-function workflowEntries(file, side = "new") {
+export function workflowEntries(file, side = "new") {
   const entries = [];
   let parents = [], block = null, previous = null, segment = 0, sequence = 0;
   for (const line of file.lines) {
@@ -59,6 +59,7 @@ function workflowEntries(file, side = "new") {
     if (indent < 0) continue;
     if (block && indent > block.indent) {
       block.value += `\n${line.text}`;
+      block.script.push({ text: line.text, changed: line.kind !== "context" });
       if (line.kind !== "context") {
         block.changed = true;
         block.changedScript.push(line.text);
@@ -83,7 +84,8 @@ function workflowEntries(file, side = "new") {
     const value = match[2].replace(/(?<!\s)\s+#.*$/, "").trim();
     const changed = line.kind !== "context";
     const entry = { key, value, path: [...parents.map((p) => p.key), key],
-      indent: indent + (sequenceItem ? 2 : 0), line: line[side], changed, segment, changedScript: changed ? [value] : [] };
+      indent: indent + (sequenceItem ? 2 : 0), line: line[side], changed, segment, changedScript: changed ? [value] : [],
+      script: /^[|>]/.test(value) ? [] : [{ text: value, changed }] };
     entries.push(entry);
     if (/^[|>](?:[+-][1-9]?|[1-9][+-]?)?$/.test(entry.value)) block = entry;
     else if (!entry.value && parents.length < 64) parents.push({ key, indent: entry.indent });
@@ -170,16 +172,7 @@ const unpinnedAction = (entry) => {
 
 const runStep = (entry) => entry.key === "run" && entry.path.at(-2)?.startsWith("@") &&
   (entry.path.length === 2 || entry.path.at(-3) === "steps");
-const checks = {
-  lint: /^(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?lint(?:[\s:]|$)|(?:npx\s+|pnpm\s+exec\s+)?(?:eslint|stylelint|shellcheck|golangci-lint|actionlint)(?:\s|$)|ruff\s+check\b)/i,
-  typecheck: /^(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:type[-:]?check|check:types)(?:[\s:]|$)|(?:npx\s+|pnpm\s+exec\s+)?(?:tsc|pyright|mypy)(?:\s|$))/i,
-};
-
-function commandChecks(script, pattern) {
-  return script.split(/\n|&&|\|\||;/).some((command) => pattern.test(unquote(command.trim())));
-}
-
-export function workflowReview(file, { checkActionPins = true } = {}) {
+export function workflowReview(file, { checkActionPins = true, removedChecks = [] } = {}) {
   if (!isWorkflow(file.path)) return [];
   const entries = workflowEntries(file);
   const findings = [];
@@ -198,17 +191,12 @@ export function workflowReview(file, { checkActionPins = true } = {}) {
     title: "A secret is interpolated into a workflow script",
     reason: "An added run command references GitHub Actions secrets directly. The command and secret names are omitted.",
     action: "Pass secrets through a step environment variable and keep values out of arguments, traces, and logs." });
-  if (file.deletions) {
-    const before = workflowEntries(file, "old").filter(runStep);
-    for (const [check, pattern] of Object.entries(checks)) {
-      const removed = before.filter((entry) => commandChecks(entry.changedScript.join("\n"), pattern));
-      const added = runs.filter((entry) => entry.changed && commandChecks(entry.value, pattern) &&
-        commandChecks(entry.changedScript.join("\n"), pattern));
-      if (removed.length > added.length) findings.push({ rule: "ci-check-removed", severity: "medium", line: null,
-        title: `A CI ${check} command was removed`,
-        reason: `The workflow diff removes more recognized ${check} commands than it adds.`,
-        action: "Confirm that equivalent checks still run on every relevant pull request." });
-    }
+  for (const { kind, tools } of removedChecks) {
+    const wording = { scan: "security scan" }[kind] ?? `${kind} command`;
+    findings.push({ rule: "ci-check-removed", severity: "medium", line: null,
+      title: `A CI ${wording} was removed`,
+      reason: `The workflow diff removes more recognized ${wording}s than it adds (${tools.join(", ")}).`,
+      action: "Confirm that the removal is intentional and that equivalent checks still run on every relevant pull request." });
   }
   if (!findings.length) findings.push({ rule: "workflow", severity: "low", line: null,
     title: "GitHub Actions behavior changed",
