@@ -74,6 +74,75 @@ function wildcardGrant(frame) {
   };
 }
 
+// Record only complete literal assignments. Comments and heredoc examples are not settings.
+function markStorageSettings(lines) {
+  let blockComment = false;
+  let heredoc;
+  for (const line of lines) {
+    if (line.restart) { blockComment = false; heredoc = undefined; }
+    if (heredoc) {
+      if (line.text.trim() === heredoc) heredoc = undefined;
+      continue;
+    }
+    let code = "";
+    let start = 0;
+    const tokens = /"(?:\\.|[^"\\])*(?:"|$)|\/\*|\/\/|#|<<-?([\w-]+)/g;
+    while (tokens.lastIndex < line.text.length) {
+      if (blockComment) {
+        const end = line.text.indexOf("*/", tokens.lastIndex);
+        if (end < 0) break;
+        blockComment = false;
+        start = tokens.lastIndex = end + 2;
+        continue;
+      }
+      const token = tokens.exec(line.text);
+      if (!token) break;
+      if (token[0].startsWith('"')) continue;
+      code += line.text.slice(start, token.index);
+      if (token[0] === "/*") { blockComment = true; code += " "; continue; }
+      if (token[1]) heredoc = token[1];
+      start = line.text.length;
+      break;
+    }
+    if (!blockComment) code += line.text.slice(start);
+    if (line.kind !== "add") continue;
+    const assignment = /(?:^|\{)\s*(acl|encrypted|storage_encrypted|at_rest_encryption_enabled)\s*=\s*("public-read(?:-write)?"|false)\s*\}*\s*$/.exec(code);
+    if (assignment) line.storageKey = assignment[1];
+  }
+}
+
+function publicAcl(frame) {
+  if (frame.header && !/^aws_s3_(?:bucket(?:_acl|_object)?|object)$/.test(frame.header)) return null;
+  const setting = collect(frame, "acl").find(value => value.line.storageKey === "acl" && /^public-read(?:-write)?$/.test(value.text));
+  if (!setting) return null;
+  const acl = setting.text;
+  const line = setting.line.new;
+  const writable = acl === "public-read-write";
+  return {
+    severity: writable ? "critical" : "high",
+    line,
+    title: "Review a public storage ACL",
+    reason: `The visible ACL requests public ${writable ? "read and write" : "read"} access.`,
+    action: "Use a private ACL and block public access, or serve public files through a CDN.",
+  };
+}
+
+const encryptionArguments = ["encrypted", "storage_encrypted", "at_rest_encryption_enabled"];
+
+function unencryptedStorage(frame) {
+  if (frame.header && !/^(?:aws_[\w]+|root_block_device|ebs_block_device)$/.test(frame.header)) return null;
+  const line = firstAdded(encryptionArguments.flatMap(key =>
+    collect(frame, key).filter(value => value.line.storageKey === key && value.text === "false")));
+  if (!line) return null;
+  return {
+    severity: "high",
+    line,
+    title: "Storage encryption is turned off",
+    reason: "The visible block turns off encryption at rest.",
+    action: "Turn encryption on, with a customer managed key if your policy needs one. Existing storage may have to be replaced.",
+  };
+}
+
 const bracedToken = /\s+|(#|\/\/)|"((?:[^"\\]|\\.|\\$)*)(?:"|$)|([\w.*-]+)|([{}[\]:=,])|./gy;
 
 // Reads HCL and JSON, including JSON inside a heredoc or jsonencode().
@@ -163,12 +232,13 @@ function readYaml(lines, close) {
   closeFrom(-1);
 }
 
-// Reports the most severe wildcard grant and the most severe open ingress rule of a file.
+// Reports the most severe finding of each check in a file.
 export function cloudExposure(file) {
   const terraform = /\.tf$/i.test(file.path);
   const yaml = /\.ya?ml$/i.test(file.path);
   if (!terraform && !yaml && !/\.(?:json|template)$/i.test(file.path)) return [];
-  if (!file.lines.some(({ kind, text }) => kind !== "remove" && /["'\s[]\*["'\s\],]|["'\s[]\*$|\*:\*|0\.0\.0\.0\/0|::\/0/.test(text))) return [];
+  if (!file.lines.some(({ kind, text }) => kind !== "remove" && /["'\s[]\*["'\s\],]|["'\s[]\*$|\*:\*|0\.0\.0\.0\/0|::\/0/.test(text)
+    || (terraform && /public-read|encrypt/.test(text)))) return [];
 
   let restart = false;
   const lines = [];
@@ -179,9 +249,11 @@ export function cloudExposure(file) {
     lines.push({ text, kind, new: number, restart });
     restart = false;
   }
+  if (terraform && lines.some(line => line.kind === "add" && /public-read|encrypt/.test(line.text))) markStorageSettings(lines);
+  const checks = { openIngress, wildcardGrant, ...(terraform && { publicAcl, unencryptedStorage }) };
   const found = {};
   const close = (frame) => {
-    for (const [name, check] of Object.entries({ openIngress, wildcardGrant })) {
+    for (const [name, check] of Object.entries(checks)) {
       const finding = check(frame);
       if (finding && (!found[name] || rank[finding.severity] > rank[found[name].severity])) found[name] = finding;
     }

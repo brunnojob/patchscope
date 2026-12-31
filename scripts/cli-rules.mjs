@@ -39,7 +39,7 @@ const catalog = {
   "unsafe-html": [["medium"], "Added raw HTML sink such as innerHTML"],
   "mobile-config": [["medium", "high"], "Debuggable build or insecure transport in a mobile app"],
   "kubernetes-privileged": [["medium", "high"], "Privileged container, host namespace or root user"],
-  "cloud-exposure": [["high", "critical"], "IAM wildcard or internet-facing security group rule"],
+  "cloud-exposure": [["high", "critical"], "IAM wildcard, internet-facing security group rule, public ACL or unencrypted storage"],
   "prototype-pollution": [["medium"], "Added write to __proto__ or constructor.prototype, or merge of request data"],
   "insecure-cookie": [["medium"], "Cookie set with httpOnly: false, secure: false or SameSite=None without secure: true"],
   "unsafe-deserialization": [["medium"], "Added Python pickle load, or yaml.load without SafeLoader"],
