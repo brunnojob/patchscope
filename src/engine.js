@@ -249,19 +249,33 @@ const sqlFile = (path) => /\.sql$/i.test(path);
 // "Drop column" is also a UI label, so outside .sql files it needs SQL casing or context.
 const dropColumn = /\bDROP\s+COLUMN\b|\balter\s+table\b.*\b[Dd][Rr][Oo][Pp]\s+[Cc][Oo][Ll][Uu][Mm][Nn]\b/;
 const sqlFileDropColumn = /\bdrop\s+column\b/i;
+// COLUMN is optional in ALTER TABLE. What DROP removes here is not a column.
+const notColumn = "(?:constraint|index|key|primary|foreign|check|partition|subpartition|period|system|projection|statistics|row)\\b";
+const bareDropColumn = new RegExp(
+  `(["'\`]\\s*)?\\balter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?[^\\s;]*[^\\s;,](?:\\s[^;]{0,200},)?\\s+drop\\s+(?!${notColumn})(?:if\\s+exists\\s+)?[\\w"\`\\[(\\\\]`, "i");
+const dropsBareColumn = (text) => {
+  const match = bareDropColumn.exec(text);
+  return match != null && (match[1] != null || match[0].startsWith("ALTER"));
+};
 const destructiveSql = (text, path) =>
   explicitDestructiveSql.test(text) || uppercaseTruncate.test(text) ||
   inlineSqlTruncate.test(text) || dropColumn.test(text) ||
-  (sqlFile(path) && (sqlFileTruncate.test(text) || sqlFileDropColumn.test(text)));
+  (sqlFile(path) && (sqlFileTruncate.test(text) || sqlFileDropColumn.test(text))) ||
+  (!sqlFile(path) && dropsBareColumn(text));
 
 const sqlFileTokens = /--.*|\/\*|'(?:[^']|'')*(?:'|$)|"[^"]*(?:"|$)|`[^`]*(?:`|$)|\[[^\]]*\]|[();]|(?:[^\s();'"`[/\-]|\/(?!\*)|-(?!-))+/g;
 
+const notColumnName = new RegExp(`^(?:if$|${notColumn})`, "i");
+const tableName = /^(?:IF EXISTS )?(?:ONLY )?(?:[^.\s"`[]+|"[^"]*"|`[^`]*`|\[[^\]]*\])(?: ?\. ?(?:\. ?)?(?:[^.\s"`[]+|"[^"]*"|`[^`]*`|\[[^\]]*\]))*(?: \*)?$/i;
+
 // Read the statements of a .sql file from the visible lines. Returns the added
-// lines without comments, and the first added line of each DELETE or UPDATE
-// that ends inside its hunk without a WHERE clause.
+// lines without comments, the first added line of each DELETE or UPDATE that
+// ends inside its hunk without a WHERE clause, and the added lines on which an
+// ALTER TABLE drops a column without the word COLUMN.
 function readSqlFile(file) {
   const code = new Map();
   const unfiltered = new Set();
+  const droppedColumns = new Set();
   let statement = [];
   let comment = false;
   let line = null;
@@ -276,6 +290,17 @@ function readSqlFile(file) {
       if (added) unfiltered.add(added.line);
     }
     statement = [];
+  };
+  // Called with the token after DROP, or after DROP IF EXISTS, in place.
+  const markDroppedColumn = () => {
+    const word = (index) => statement[index]?.text.toUpperCase();
+    if (word(0) !== "ALTER" || word(1) !== "TABLE") return;
+    let drop = statement.length - 2;
+    if (word(drop) === "EXISTS" && word(drop - 1) === "IF") drop -= 2;
+    if (word(drop) !== "DROP" || statement[drop].depth > 0 || notColumnName.test(statement.at(-1).text)) return;
+    const first = drop <= 12 && tableName.test(statement.slice(2, drop).map((token) => token.text).join(" "));
+    if (!first && !statement[drop - 1].text.endsWith(",")) return;
+    if (statement[drop].line != null) droppedColumns.add(statement[drop].line);
   };
   let depth = 0;
   for (const { kind, text, new: number } of file.lines) {
@@ -312,6 +337,7 @@ function readSqlFile(file) {
       } else {
         if (token === ")") depth = Math.max(0, depth - 1);
         statement.push({ text: token, depth, line });
+        markDroppedColumn();
         if (token === "(") depth++;
       }
     }
@@ -319,7 +345,7 @@ function readSqlFile(file) {
   }
   // Nothing follows the only hunk of an added file.
   if (file.status === "added") end();
-  return { code, unfiltered };
+  return { code, unfiltered, droppedColumns };
 }
 
 // A whole DELETE or UPDATE in one string literal, passed to a query call or
@@ -2115,7 +2141,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           `An added line in a configuration or deployment file contains an address in the private range ${privateRange}. The address is omitted from reports.`,
           "Confirm that this environment should reach that internal host, or read the address from an environment variable or service discovery.",
         );
-      if (destructiveSql(sqlStatements?.code.get(line.new) ?? text, file.path))
+      if (sqlStatements?.droppedColumns.has(line.new) ||
+          destructiveSql(sqlStatements?.code.get(line.new) ?? text, file.path))
         addOnce(
           "destructive-sql",
           "high",

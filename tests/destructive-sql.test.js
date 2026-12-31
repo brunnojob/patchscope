@@ -46,6 +46,47 @@ test("statements that name their rows, and other uses of the words, stay quiet",
   ]) assert.deepEqual(lines("db/001.sql", ...text), [], text.join("\n"));
 });
 
+test("a column dropped without the word COLUMN is reported", () => {
+  for (const [line, ...text] of [
+    [1, "ALTER TABLE users DROP email;"],
+    [1, "alter table users drop email"],
+    [2, "ALTER TABLE users", "  DROP email;"],
+    [2, "ALTER TABLE users", "  DROP IF EXISTS email;"],
+    [1, "ALTER TABLE IF EXISTS ONLY app.users DROP email CASCADE;"],
+    [1, 'ALTER TABLE "app"."users" DROP "email";'],
+    [1, "ALTER TABLE `users` DROP `email`;"],
+    [1, "ALTER TABLE [dbo].[users] DROP [email];"],
+    [1, "ALTER TABLE users DROP (email, phone);"],
+    [3, "ALTER TABLE users", "  ADD phone varchar(20),", "  DROP email;"],
+  ]) assert.deepEqual(lines("db/001.sql", ...text), [line], text.join("\n"));
+
+  for (const text of [
+    ["ALTER TABLE users DROP CONSTRAINT users_email_key;"],
+    ["ALTER TABLE users", "  DROP CONSTRAINT IF EXISTS users_email_key;"],
+    ["ALTER TABLE users DROP INDEX email_idx, DROP PRIMARY KEY, DROP FOREIGN KEY fk;"],
+    ["ALTER TABLE users ALTER COLUMN email DROP NOT NULL;"],
+    ["ALTER TABLE users ALTER email DROP DEFAULT, ALTER age DROP IDENTITY IF EXISTS;"],
+    ["ALTER TABLE users ADD phone text;", "DROP VIEW active_users;"],
+    ["ALTER TABLE users ADD note text DEFAULT 'a, DROP b';"],
+    ["-- ALTER TABLE users DROP email;"],
+    ["DROP INDEX email_idx;"],
+  ]) assert.deepEqual(lines("db/001.sql", ...text), [], text.join("\n"));
+
+  for (const text of [
+    'await knex.raw("ALTER TABLE users DROP email");',
+    'await knex.raw("alter table users drop email");',
+    "cursor.execute('ALTER TABLE users ADD phone text, DROP email')",
+  ]) assert.deepEqual(lines("migrations/003.js", text), [1], text);
+
+  for (const text of [
+    'await knex.raw("ALTER TABLE users DROP CONSTRAINT users_email_key");',
+    'await knex.raw("ALTER TABLE users ALTER COLUMN email DROP NOT NULL");',
+    "// You can alter table rows, drop them or sort them.",
+    "// To alter table widths drop the handle.",
+    'const hint = "Alter table rows, drop them or sort them";',
+  ]) assert.deepEqual(lines("src/a.js", text), [], text);
+});
+
 test("only whole statements with an added line count", () => {
   const patch = (...body) => destructive(`diff --git a/db/a.sql b/db/a.sql\n--- a/db/a.sql\n+++ b/db/a.sql\n@@ -1,${body.filter((l) => l[0] !== "+").length} +1,${body.filter((l) => l[0] !== "-").length} @@\n${body.join("\n")}`).map(({ line }) => line);
   assert.deepEqual(patch(" DELETE FROM a;", "+SELECT 1;"), []);
@@ -86,10 +127,17 @@ test("long lines are read in linear time", () => {
   lines("db/001.sql", "UPDATE a SET " + "x = '".repeat(12_000));
   lines("src/a.js", 'q("UPDATE a SET ' + "x ".repeat(30_000) + 'WHER")');
   lines("src/a.js", "alter table ".repeat(5_000));
+  lines("src/a.js", "alter table a ,".repeat(4_000));
+  lines("db/001.sql", "ALTER TABLE a " + "DROP CONSTRAINT b, ".repeat(3_000));
   assert.ok(performance.now() - started < 2_000);
 });
 
 test("SQL comments can start directly after a token", () => {
   assert.deepEqual(lines("db/001.sql", "SELECT 1/* DROP TABLE sample; */;"), []);
   assert.deepEqual(lines("db/001.sql", "SELECT 1-- DROP TABLE sample;", ";"), []);
+});
+
+test("qualified table names keep dots inside quoted identifiers", () => {
+  assert.deepEqual(lines("db/a.sql", 'ALTER TABLE catalog.schema."table.with.dots" DROP old_name;'), [1]);
+  assert.deepEqual(lines("db/a.sql", 'ALTER TABLE catalog..items DROP old_name;'), [1]);
 });
