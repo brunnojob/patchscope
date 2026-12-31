@@ -4,7 +4,7 @@ import { branchPoints, breakingChanges, criticalPath, moduleFor, secretRule, sev
 import { dependencyMismatches } from "./dependencies.js";
 import { unpinnedDependency } from "./unpinned-dependencies.js";
 import { cloudExposure } from "./cloud-exposure.js";
-import { addsSlowRegex } from "./regex-backtracking.js";
+import { addsSlowPythonRegex, addsSlowRegex } from "./regex-backtracking.js";
 import { addedAppGuards, removedGuards } from "./route-guards.js";
 import { removedCiChecks } from "./ci-checks.js";
 import { findingMarkdown, markdownLiteral, markdownText } from "./markdown.js";
@@ -2252,7 +2252,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line passes request parameters to a file operation, so a value such as ../../ can reach files outside the intended directory; a check on another line may already prevent it.",
           "Resolve the path with path.resolve() or os.path.realpath() and verify that it stays inside the base directory, or accept only a plain file name.",
         );
-      if (nonTestSource && jsDynamicCode && !seen.has("regex-backtracking") && addsSlowRegex(text))
+      if (nonTestSource && !seen.has("regex-backtracking") &&
+          ((jsDynamicCode && addsSlowRegex(text)) || (pythonPath(file.path) && addsSlowPythonRegex(text))))
         addOnce(
           "regex-backtracking",
           "medium",
