@@ -35,6 +35,25 @@ async function fixture(t) {
   return { root, directory, git };
 }
 
+test("explicit repositories use their own worktree and index even inside a Git hook", async (t) => {
+  const caller = await fixture(t);
+  const target = await fixture(t);
+  await writeFile(join(target.directory, "demo.sql"), "DROP TABLE example;\n");
+  target.git("add", ".");
+  const env = {
+    GIT_DIR: join(caller.directory, ".git"),
+    GIT_WORK_TREE: caller.directory,
+    GIT_INDEX_FILE: join(caller.directory, ".git", "index"),
+  };
+  for (const args of [["--repo", target.directory], [target.directory]]) {
+    const report = json(invoke(caller.directory, [...args, "--staged", "--json"], env));
+    assert.ok(report.findings.some(({ rule, path }) => rule === "destructive-sql" && path === "demo.sql"));
+  }
+  // An implicit scan must still use the temporary index supplied by a hook.
+  const implicit = json(invoke(target.directory, ["--staged", "--json"], { GIT_INDEX_FILE: env.GIT_INDEX_FILE }));
+  assert.equal(implicit.files.length, 0);
+});
+
 test("stdin patches give the same review with diff.mnemonicPrefix", async (t) => {
   const { directory, git } = await fixture(t);
   const workflow = join(directory, ".github", "workflows", "ci.yml");

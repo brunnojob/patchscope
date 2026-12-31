@@ -14,11 +14,20 @@ const diffOptions = [
   "--indent-heuristic", "--inter-hunk-context=0", "--unified=8",
 ];
 
-async function git(cwd, args, { overrides = [], noMatch = false, hooksPath = false } = {}) {
+async function git(location, args, { overrides = [], noMatch = false, hooksPath = false } = {}) {
+  const { cwd, explicit } = typeof location === "string" ? { cwd: location } : location;
+  const env = { ...process.env, GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };
+  // Hooks export paths for the calling repository. Keep them for implicit scans
+  // (including temporary indexes), but never let them redirect an explicit path.
+  if (explicit) {
+    for (const key of ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
+      "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_PREFIX"])
+      delete env[key];
+  }
   try {
     const { stdout } = await exec("git", ["-c", "core.fsmonitor=false", "-c", "diff.suppressBlankEmpty=false", ...(hooksPath ? [] : ["-c", "core.hooksPath="]), "--no-pager", ...overrides, ...args], {
       cwd, encoding: "buffer", maxBuffer: limits.bytes, timeout: 10_000, windowsHide: true,
-      env: { ...process.env, GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
+      env,
     });
     return decodeText(stdout);
   } catch (error) {
@@ -194,6 +203,8 @@ export async function selectInput({ target, repo, pr, staged, unstaged, base, co
   if (revision && localMode) throw new Error("A revision cannot be combined with local diff options.");
   if (revision && /\.(?:diff|patch)$/i.test(revision))
     throw new Error("Patch file not found. Check the path.");
-  const root = await gitRoot(repoPath ?? (targetStatus?.isDirectory() ? targetPath : process.cwd()));
-  return { kind: "local", root, read: () => localPatch(root, { revision, staged, unstaged, base, commit, range }) };
+  const directory = repoPath ?? (targetStatus?.isDirectory() ? targetPath : undefined);
+  const explicit = directory !== undefined;
+  const root = await gitRoot({ cwd: directory ?? process.cwd(), explicit });
+  return { kind: "local", root, read: () => localPatch({ cwd: root, explicit }, { revision, staged, unstaged, base, commit, range }) };
 }
