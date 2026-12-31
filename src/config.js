@@ -11,6 +11,7 @@ export const ruleIds = Object.freeze([
   "route-guard-removed", "install-script", "sensitive-log", "open-redirect", "xxe", "pipe-to-shell", "private-ip",
   "local-data-file",
   "security-headers",
+  "kubernetes-resource-limits",
 ]);
 export const configLimit = 256_000;
 

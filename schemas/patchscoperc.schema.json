@@ -93,7 +93,8 @@
         "pipe-to-shell": { "$ref": "#/$defs/severity" },
         "private-ip": { "$ref": "#/$defs/severity" },
         "local-data-file": { "$ref": "#/$defs/severity" },
-        "security-headers": { "$ref": "#/$defs/severity" }
+        "security-headers": { "$ref": "#/$defs/severity" },
+        "kubernetes-resource-limits": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -192,7 +193,8 @@
         "pipe-to-shell",
         "private-ip",
         "local-data-file",
-        "security-headers"
+        "security-headers",
+        "kubernetes-resource-limits"
       ]
     },
     "relativePath": {
