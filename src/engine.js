@@ -266,7 +266,7 @@ const destructiveSql = (text, path) =>
 const sqlFileTokens = /--.*|\/\*|'(?:[^']|'')*(?:'|$)|"[^"]*(?:"|$)|`[^`]*(?:`|$)|\[[^\]]*\]|[();]|(?:[^\s();'"`[/\-]|\/(?!\*)|-(?!-))+/g;
 
 const notColumnName = new RegExp(`^(?:if$|${notColumn})`, "i");
-const tableName = /^(?:IF EXISTS )?(?:ONLY )?(?:[^.\s"`[]+|"[^"]*"|`[^`]*`|\[[^\]]*\])(?: ?\. ?(?:[^.\s"`[]+|"[^"]*"|`[^`]*`|\[[^\]]*\]))*(?: \*)?$/i;
+const tableName = /^(?:IF EXISTS )?(?:ONLY )?(?:[^.\s"`[]+|"[^"]*"|`[^`]*`|\[[^\]]*\])(?: ?\. ?(?:\. ?)?(?:[^.\s"`[]+|"[^"]*"|`[^`]*`|\[[^\]]*\]))*(?: \*)?$/i;
 
 // Read the statements of a .sql file from the visible lines. Returns the added
 // lines without comments, the first added line of each DELETE or UPDATE that

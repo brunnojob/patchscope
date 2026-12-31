@@ -139,5 +139,5 @@ test("SQL comments can start directly after a token", () => {
 
 test("qualified table names keep dots inside quoted identifiers", () => {
   assert.deepEqual(lines("db/a.sql", 'ALTER TABLE catalog.schema."table.with.dots" DROP old_name;'), [1]);
-  assert.deepEqual(lines("db/a.sql", 'ALTER TABLE catalog..items DROP old_name;'), []);
+  assert.deepEqual(lines("db/a.sql", 'ALTER TABLE catalog..items DROP old_name;'), [1]);
 });
