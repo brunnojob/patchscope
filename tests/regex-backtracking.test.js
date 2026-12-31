@@ -138,6 +138,43 @@ test("the rule can be configured and suppressed inline, and reports omit the pat
   assert.ok(!JSON.stringify(findings(added("src/parse.js", ["const pattern = /(secretname+)+$/;"]))).includes("secretname"));
 });
 
+test("Python re and regex calls with nested quantifiers are flagged", () => {
+  for (const line of [
+    String.raw`pattern = re.compile(r"(a+)+")`,
+    String.raw`pattern = re.compile(r"^(\w+\s?)*$")`,
+    String.raw`pattern = re.compile("(\\w+\\s?)*")`,
+    String.raw`pattern = re.compile(r"""((ab)+)+c""")`,
+    String.raw`pattern = re.compile(rb"(a+)+")`,
+    String.raw`pattern = re.compile(pattern=r"(.*a){10}")`,
+    String.raw`re.match(r"(\w+)+$", value)`,
+    String.raw`re.search(r"(?P<name>[^=]+=?)+;", text)`,
+    String.raw`re.fullmatch(r"\A(a+)+\Z", text)`,
+    String.raw`re.findall(r"(x+x+)+y", text)`,
+    String.raw`re.sub(r"(a+)+", "", text)`,
+    String.raw`re.split(r"(\s*\w+\s+)+;", text)`,
+    String.raw`re.compile(r"(?:.*\n)*x", re.DOTALL)`,
+    String.raw`re.search(r"(?:.*\n)*x", text, re.I | re.S)`,
+    String.raw`regex.compile(r"(a+)+")`,
+  ]) assert.equal(found(line, "app/validate.py"), 1, line);
+
+  for (const line of [
+    String.raw`pattern = re.compile(r"^\d+(?:,\d+)*$")`,
+    String.raw`pattern = re.compile(r"^[a-z]+(?:-[a-z0-9]+)*$")`,
+    String.raw`pattern = re.compile(r"(?:.*\n)*x")`,
+    String.raw`pattern = re.compile(f"({name}+)+")`,
+    String.raw`pattern = re.compile(source, r"(a+)+")`,
+    String.raw`pattern = other.re.compile(r"(a+)+")`,
+    String.raw`# pattern = re.compile(r"(a+)+")`,
+    String.raw`log('re.compile(r"(a+)+")')`,
+    String.raw`pattern = re.compile(r"(a+)+`,
+  ]) assert.equal(found(line, "app/validate.py"), 0, line);
+
+  for (const path of ["tests/test_validate.py", "docs/example.py", "fixtures/validate.py"])
+    assert.equal(found('re.compile(r"(a+)+")', path), 0, path);
+  assert.equal(found('re.compile(r"(a+)+") # patchscope-ignore regex-backtracking -- Bounded length', "app/validate.py",
+    { inlineSuppressions: ["regex-backtracking"] }), 0);
+});
+
 test("hostile lines are read quickly", () => {
   const start = performance.now();
   const wide = `/(?:${Array.from({ length: 90 }, (_, index) => `\\u{${(index + 256).toString(16)}}?`).join("")}-)+/`;
@@ -148,4 +185,19 @@ test("hostile lines are read quickly", () => {
     "/* ".repeat(20_000) + "\u2028 )+",
   ]) found(text);
   assert.ok(performance.now() - start < 3000);
+});
+
+test("hostile Python lines are read quickly", () => {
+  const start = performance.now();
+  for (const text of [
+    "re.compile('".repeat(4000) + ")+",
+    "re.compile('a', ".repeat(2500) + ")+",
+  ]) found(text, "app/validate.py");
+  assert.ok(performance.now() - start < 3000);
+});
+
+test("Python string escapes and JavaScript identity escapes retain their language semantics", () => {
+  const separatedDigits = String.raw`re.compile("(?:\d+d)*")`;
+  assert.equal(found(separatedDigits, "app/validate.py"), 0);
+  assert.equal(literal(String.raw`(\A+)+`), 1);
 });
