@@ -30,7 +30,7 @@ const overlap = (a, b) => a.some(([from, to]) => b.some(([start, end]) => from <
 
 // Read a pattern into sets of characters, sequences, choices and repeats.
 // Throws on syntax it does not know; the caller then reports nothing.
-function parsePattern(source, flags) {
+function parsePattern(source, flags, python) {
   let at = 0;
   const repeats = [];
   const properties = [];
@@ -49,7 +49,7 @@ function parsePattern(source, flags) {
     }
     if (inClass && char === "b") return [[8, 8]];
     // Assertions and backreferences.
-    if (/[bBk1-9]/.test(char)) return null;
+    if (/[bBk1-9]/.test(char) || (python && /[AZ]/.test(char))) return null;
     const code = /^(?:x([\da-f]{2})|u([\da-f]{4})|u\{([\da-f]{1,6})\})/i.exec(source.slice(at - 1, at + 9));
     if (code) at += code[0].length - 1;
     const value = code ? parseInt(code[1] ?? code[2] ?? code[3], 16)
@@ -79,7 +79,8 @@ function parsePattern(source, flags) {
   function atom() {
     const char = source[at++];
     if (char === "(") {
-      const group = /^\?(?:(<?[=!])|[a-z]*(?:-[a-z]+)?:|<[^<>=!]*>)/.exec(source.slice(at, at + 100));
+      const group = /^\?(?:(<?[=!])|[a-z]*(?:-[a-z]+)?:|P?<[^<>=!]*>)/.exec(source.slice(at, at + 100));
+      if (!python && group?.[0].startsWith("?P<")) fail();
       if (group) at += group[0].length;
       else if (source[at] === "?") fail();
       const body = choice();
@@ -208,11 +209,11 @@ function isAmbiguous(body, budget) {
   return false;
 }
 
-function isSlowPattern(source, flags = "") {
+function isSlowPattern(source, flags = "", python = false) {
   if (source.length > maxPattern || !/\)[*+{]/.test(source)) return false;
   let repeats;
   try {
-    repeats = parsePattern(source, flags);
+    repeats = parsePattern(source, flags, python);
   } catch {
     return false;
   }
@@ -266,6 +267,51 @@ export function addsSlowRegex(text) {
     const source = /^["'`]/.test(read[start] ?? "") ? stringValue(read[start], raw) : null;
     const flags = read[start + 1] === "," && /^(["'`])[a-z]*\1$/.test(read[start + 2] ?? "") ? read[start + 2].slice(1, -1) : "";
     if (source !== null && isSlowPattern(source, flags)) return true;
+  }
+  return false;
+}
+
+const pythonTokens = /#.*|([a-z]{0,2})("""|'''|["'])((?:\\.|(?!\2)[^\\])*?)(?:\2|\\?$)|[\w]+|\S/gi;
+const pythonRegexMethods = new Set(["compile", "match", "search", "fullmatch", "findall", "finditer", "sub", "subn", "split"]);
+
+function pythonStringValue(token) {
+  const match = /^([a-z]{0,2})("""|'''|["'])([\s\S]*?)(\2)?$/i.exec(token);
+  if (!match || !match[4]) return null;
+  const [, prefix, , body] = match;
+  if (/f/i.test(prefix) && /[{}]/.test(body)) return null;
+  if (/r/i.test(prefix)) return body;
+  return body.replace(/\\(?:x([\da-f]{2})|u([\da-f]{4})|(.))/gi, (escape, hex, unicode, char) =>
+    char === undefined ? String.fromCharCode(parseInt(hex ?? unicode, 16)) : escapes[char] ?? (/^[\\\x22\x27]$/.test(char) ? char : escape));
+}
+
+// Read re.<method>("...") and regex.<method>("...") calls on one line of Python.
+export function addsSlowPythonRegex(text) {
+  if (!/\)[*+{]/.test(text) || !/\b(?:re|regex)\s*\./.test(text)) return false;
+  const read = [];
+  for (const match of text.matchAll(pythonTokens)) {
+    const token = match[0];
+    if (token[0] === "#") continue;
+    read.push(token);
+  }
+  for (let index = 0; index < read.length; index++) {
+    if ((read[index] !== "re" && read[index] !== "regex") || read[index - 1] === "." ||
+        read[index + 1] !== "." || !pythonRegexMethods.has(read[index + 2]) || read[index + 3] !== "(")
+      continue;
+    let start = index + 4;
+    if (read[start] === "pattern" && read[start + 1] === "=") start += 2;
+    const source = pythonStringValue(read[start] ?? "");
+    if (source === null) continue;
+    let depth = 1;
+    let dotall = false;
+    const limit = Math.min(read.length, start + 64);
+    for (let cursor = start + 1; cursor < limit && depth > 0; cursor++) {
+      if (read[cursor] === "(" || read[cursor] === "[" || read[cursor] === "{") depth++;
+      else if (read[cursor] === ")" || read[cursor] === "]" || read[cursor] === "}") depth--;
+      else if (depth === 1 && (read[cursor] === "DOTALL" || read[cursor] === "S") &&
+          read[cursor - 1] === "." && (read[cursor - 2] === "re" || read[cursor - 2] === "regex"))
+        dotall = true;
+    }
+    if (isSlowPattern(source, dotall ? "s" : "", true)) return true;
   }
   return false;
 }
