@@ -28,6 +28,7 @@ Pass - to read a unified diff from stdin.
 
   --demo                   Review a built-in sample diff, offline and outside Git
   --staged                 Review only changes staged for commit
+  --diff-staged            Alias for --staged
   --commit SHA             Review the patch introduced by a single commit
   --range BASE..HEAD       Review the diff between two Git refs (also BASE...HEAD)
   --unstaged               Review only tracked changes outside the index
@@ -62,6 +63,7 @@ const optionTypes = {
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
   staged: { type: "boolean" },
+  "diff-staged": { type: "boolean" },
   commit: { type: "string" },
   range: { type: "string" },
   unstaged: { type: "boolean" },
@@ -101,6 +103,12 @@ function parseOptions() {
     if (!optionTypes[token.name]?.multiple && seen.has(token.name)) throw new Error(`Duplicate option --${token.name}.`);
     if (token.value === "") throw new Error(`Missing value for --${token.name}.`);
     seen.add(token.name);
+  }
+  // --diff-staged is an alias of --staged.
+  if (values["diff-staged"]) {
+    if (values.staged) throw new Error("Duplicate option --staged (also given as --diff-staged).");
+    values.staged = true;
+    delete values["diff-staged"];
   }
   const command = ["scan", "init", "hook"].includes(positionals[0]) ? positionals.shift() : "scan";
   if (command === "init") {

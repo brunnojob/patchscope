@@ -97,6 +97,7 @@ test("help and version work outside Git", async (t) => {
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /^Usage: patchscope/);
   assert.match(help.stdout, /--staged/);
+  assert.match(help.stdout, /--diff-staged/);
   assert.match(help.stdout, /--commit SHA/);
   assert.match(help.stdout, /--range BASE\.\.HEAD/);
   const version = invoke(root, ["--version"]);
@@ -228,6 +229,28 @@ test("scan chooses staged, unstaged or merge-base changes and validates conflict
   assert.match(table.stdout, /Impact\s+Files\s+Added/);
   for (const flags of [["--base", "base", "--staged"], ["--base", "--help"], ["--staged", "--unstaged"], ["--base=-n"]])
     assert.equal(invoke(directory, ["scan", ...flags]).status, 1);
+});
+
+test("scan --diff-staged aliases --staged and reports an empty index", async (t) => {
+  const { directory, git } = await fixture(t);
+  await writeFile(join(directory, "README.md"), "initial\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+  const empty = invoke(directory, ["scan", "--diff-staged"]);
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.match(empty.stdout, /No changes to review\./);
+  assert.deepEqual(json(invoke(directory, ["scan", "--diff-staged", "--json"])), json(invoke(directory, ["scan", "--staged", "--json"])));
+  await writeFile(join(directory, "staged.md"), "staged\n");
+  git("add", "staged.md");
+  const files = (flag) => json(invoke(directory, ["scan", "--json", flag])).files.map((file) => file.path);
+  assert.deepEqual(files("--diff-staged"), ["staged.md"]);
+  assert.deepEqual(files("--diff-staged"), files("--staged"));
+  for (const flags of [["--diff-staged", "--staged"], ["--diff-staged", "--unstaged"], ["--diff-staged", "HEAD~1..HEAD"], ["--diff-staged", "--watch"]]) {
+    const run = invoke(directory, ["scan", ...flags]);
+    assert.equal(run.status, 1, flags.join(" "));
+    assert.match(run.stderr, /^PatchScope:/);
+    assert.equal(run.stdout, "");
+  }
 });
 
 test("scan --commit selects only the commit's patch, not the index or working tree", async (t) => {
