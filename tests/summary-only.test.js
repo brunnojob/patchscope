@@ -68,3 +68,46 @@ test("CLI --summary-only respects NO_COLOR and rejects conflicting flags", () =>
   assert.equal(conflict.status, 1);
   assert.match(conflict.stderr, /--summary-only/);
 });
+
+const benignDiff = `diff --git a/docs/notes.md b/docs/notes.md
+--- a/docs/notes.md
++++ b/docs/notes.md
+@@ -1 +1,2 @@
+ # Notes
++Some additional prose.
+`;
+
+test("renderSummary reports zero findings as CLEAR with empty severity counts", () => {
+  const report = analyzeDiff(benignDiff);
+  const plain = renderSummary(report, { color: false });
+  assert.match(plain, /CLEAR/);
+  assert.match(plain, /0 findings/);
+  assert.match(plain, /Critical: 0/);
+  assert.match(plain, /High: 0/);
+  assert.match(plain, /Medium: 0/);
+  assert.match(plain, /Low: 0/);
+});
+
+test("CLI --summary-only preserves exit codes with --fail-on", () => {
+  const run = (...args) =>
+    spawnSync(process.execPath, ["scripts/cli.mjs", "--demo", "--summary-only", ...args], { encoding: "utf8" });
+  assert.equal(run().status, 0);
+  assert.equal(run("--fail-on", "low").status, 2);
+  assert.equal(run("--fail-on", "high").status, 2);
+  assert.equal(run("--fail-on", "critical").status, 0);
+});
+
+test("CLI --summary-only with zero findings exits 0 even with --fail-on low", () => {
+  const result = spawnSync(process.execPath, ["scripts/cli.mjs", "scan", "-", "--summary-only", "--fail-on", "low"], {
+    input: benignDiff,
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /CLEAR/);
+  assert.match(result.stdout, /0 findings/);
+});
+
+test("CLI --help documents --summary-only", () => {
+  const out = execFileSync(process.execPath, ["scripts/cli.mjs", "--help"], { encoding: "utf8" });
+  assert.match(out, /--summary-only/);
+});
