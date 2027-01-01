@@ -48,7 +48,7 @@ const catalog = {
   "regex-backtracking": [["medium"], "Added regular expression with nested quantifiers that can match one text in many ways"],
   "weak-crypto": [["medium"], "Added MD5 or SHA-1 hash, createCipher(), or Math.random() for a token, password, session or secret"],
   "ssrf": [["medium"], "Added outbound HTTP request to a URL taken from request data"],
-  "shell-injection": [["medium"], "Added Python or Go shell command built from interpolated or concatenated values"],
+  "shell-injection": [["medium"], "Added Python, Go or JavaScript shell command built from interpolated or concatenated values"],
   "route-guard-removed": [["medium"], "Removed authentication or rate-limit middleware from an Express or Fastify route"],
   "install-script": [["medium"], "Added or modified npm install lifecycle script"],
   "sensitive-log": [["medium"], "Added logging call that prints a password, secret, token, API key, authorization or cookie value"],

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `shell-injection` also reports JavaScript and TypeScript `exec` and `execSync` calls whose command contains a `${...}` template value or `+` concatenation, such as `child_process.exec(\`ls ${dir}\`)` or `execSync(\`git checkout ${branch}\`)`.
 - Added the configurable `csrf-disabled` review prompt for disabled CSRF protection (`csrf: false`, `WTF_CSRF_ENABLED = False`, `@csrf_exempt`, `skip_before_action :verify_authenticity_token`, Spring `.csrf().disable()`) and removed `protect_from_forgery` / `CsrfViewMiddleware` (#301).
 - Added a **Copy comment** button on each Workbench finding card to copy a single finding as a ready-to-paste Markdown PR review comment with severity, rule ID, file/line reference and suggested check (#282).
 - Added a clickable severity count summary bar (**All**, **Critical**, **High**, **Medium**, **Low**) to the Workbench that toggles live severity filtering and stays synced with the severity dropdown and filter reset (#283).
