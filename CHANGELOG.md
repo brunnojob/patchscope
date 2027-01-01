@@ -9,6 +9,7 @@
 - Added the configurable `private-ip` review prompt for private IPv4 addresses added to `.env` files and production, deployment or infrastructure configuration (#233).
 - The Workbench downloads the review as a self-contained HTML file, with escaped report text, light and dark themes, and no scripts or external assets (#243).
 - Added the configurable `local-data-file` review prompt for newly added databases, dumps, backups and key stores, such as `app.sqlite3`, `users.sql.gz` or `release.p12` (#234).
+- `local-data-file` also reports newly added credential files by name, such as `id_rsa`, `id_ed25519`, `credentials.json`, `.netrc` or `.aws/credentials`, but not public keys or example files (#277).
 - Added the configurable `security-headers` review prompt for Helmet options that turn off a security header, such as `contentSecurityPolicy: false`, and for removed Helmet middleware (#236).
 - `ci-check-removed` now also reports test and security scan steps removed from a workflow, such as `npm test`, `pytest`, `go test`, `cargo test`, CodeQL and PatchScope, as commands or as `uses` steps. The finding names the tools. A check that moves to another workflow or composite action in the same patch is no longer reported (#235).
 - Added the configurable `open-redirect` review prompt for added JavaScript, TypeScript and Python redirects and `Location` headers whose target comes from request input (#190).

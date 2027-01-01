@@ -1213,11 +1213,18 @@ const secretFiles = [
   "secrets.yml", "secrets.yaml", "service-account.json", "terraform.tfstate", "terraform.tfvars", ".npmrc", ".netrc", ".pypirc", ".htpasswd",
 ];
 
+// SSH keys and the login files of common tools, by their exact name, so id_rsa.pub and credentials.example.json do not match.
+const credentialFile = /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|credentials\.json|service-account\.json|\.aws\/credentials|\.netrc|\.pypirc|\.htpasswd)$/;
+// Here credentials.json holds interface texts or a schema.
+const translationOrSchemaPath = /(?:^|\/)(?:locales?|i18n|l10n|lang|languages?|translations?|messages|schemas?)\//i;
 // Local databases, dumps and backups, then key stores. The patch has no readable content for most of them.
 const localDataFile = /(?:\.(sqlite3?|db3?|dump|bak|sql\.(?:gz|bz2|xz|zip))|\.(p12|pfx|jks|keystore|pem))$/i;
 
 function addedDataFile(file) {
-  const match = file.status === "added" && localDataFile.exec(file.path);
+  if (file.status !== "added") return null;
+  if (credentialFile.test(file.path) && !(/\.json$/.test(file.path) && translationOrSchemaPath.test(file.path)))
+    return { credential: file.path.endsWith(".aws/credentials") ? ".aws/credentials" : file.path.split("/").at(-1) };
+  const match = localDataFile.exec(file.path);
   if (!match) return null;
   const text = file.lines.map((line) => line.text).join("\n");
   // Certificates and public keys are meant to be shared.
@@ -2018,7 +2025,17 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const oversized = addedBytes > assetLimit;
     const dataFile = config.rules["local-data-file"] !== "off" && !isTest(file.path) && !documentationOrFixturePath(file.path)
       ? addedDataFile(file) : null;
-    if (dataFile)
+    if (dataFile?.credential)
+      emit(
+        "local-data-file",
+        "high",
+        file,
+        null,
+        "A credential file was added",
+        "Files with this name usually hold a private key, password or access token, and a commit keeps it in the Git history.",
+        `Check what it holds. If it has a real credential, remove the file, add ${dataFile.credential} to .gitignore and replace the credential.`,
+      );
+    else if (dataFile)
       emit(
         "local-data-file",
         dataFile.keyStore ? "high" : "medium",
