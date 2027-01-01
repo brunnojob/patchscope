@@ -9,6 +9,10 @@ const hashLiteral = new RegExp(`${quotedLiteral}|#.*$`, "g");
 const slashLiteral = new RegExp(`${quotedLiteral}|//.*$`, "g");
 const mixedLiteral = new RegExp(`${quotedLiteral}|(?://|#).*$`, "g");
 const jwtLiteral = new RegExp(`${quotedLiteral}|/\\*.*?(?:\\*/|$)|//.*$`, "g");
+// jwt.sign(payload, secret) and jwt.verify(token, secret) both take the key second.
+const jwtCall = /(?<![\w$])jwt\s*\.\s*(?:sign|verify)\s*\(/g;
+// Nonempty static strings are masked to "" and empty ones to 0.
+const literalKey = /^(?:""|0)$/;
 const branch = /\b(?:if|elif|else\s+if|for|while|case|catch|except)\b|&&|\|\||\?\?/g;
 
 export const severityRank = Object.freeze({ clear: 0, low: 1, info: 1, medium: 2, high: 3, critical: 4 });
@@ -68,25 +72,39 @@ function shannonEntropy(value) {
   return entropy;
 }
 
+// Returns the masked text of the second argument, or null when the line has none.
+function jwtKey(masked, start) {
+  let from = null;
+  const stack = [];
+  for (const { 0: token, index } of masked.slice(start).matchAll(/[()[\]{},]/g)) {
+    const at = start + index;
+    if ("([{".includes(token)) stack.push(token);
+    else if (")]}".includes(token) && stack.length) stack.pop();
+    else if (stack.length) continue;
+    else if (from === null && token === ",") from = at + 1;
+    else if (from !== null) return masked.slice(from, at);
+    else if (token === ")") return null;
+  }
+  return null;
+}
+
+const bare = (value) => value.trim().replace(/^\(+|\)+$/g, "");
+
 function hasLiteralJwtKey(text) {
   if (!text.includes("jwt") || /^\s*[#*]/.test(text)) return false;
   // Mask strings before counting delimiters. Only nonempty static strings become "".
   const code = text.replace(jwtLiteral, (value) => {
     if (value.startsWith("/")) return " ";
-    if (value.length === 2 || (value.startsWith("`") && value.replace(/\\./g, "").includes("${"))) return "0";
+    if (value.length === 2) return "0";
+    // A template with a live interpolation is not a literal.
+    if (value.startsWith("`") && value.replace(/\\./g, "").includes("${")) return "x";
     return '""';
   });
-  // A true entry marks a jwt.sign call still parsing its payload.
-  const stack = [];
-  for (const { 0: token, index } of code.matchAll(/(?<![\w$])jwt\s*\.\s*sign\s*\(|[()\[\]{},]/g)) {
-    if (token.startsWith("jwt")) stack.push(true);
-    else if ("([{".includes(token)) stack.push(false);
-    else if (")]}".includes(token)) stack.pop();
-    else if (stack.at(-1)) {
-      // Only the second argument is the signing key, never an options argument.
-      if (/^\s*""\s*[,)]/.test(code.slice(index + 1))) return true;
-      stack[stack.length - 1] = false;
-    }
+  for (const { 0: call, index } of code.matchAll(jwtCall)) {
+    const key = jwtKey(code, index + call.length);
+    if (key === null) continue;
+    // Only the key argument is checked, and only a literal branch of it counts.
+    if (key.split(/\|\||\?\?/).some((part) => literalKey.test(bare(part)))) return true;
   }
   return false;
 }
