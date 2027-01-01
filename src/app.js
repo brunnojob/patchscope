@@ -93,6 +93,7 @@ function renderSeverityBar() {
     bar.innerHTML = "";
     return;
   }
+  const focusedSeverity = document.activeElement?.dataset?.severityFilter;
   const counts = severityCounts(report.findings);
   const active = $("filter").value || "all";
   bar.hidden = false;
@@ -106,6 +107,9 @@ function renderSeverityBar() {
       return `<button type="button" class="${classes}" data-severity-filter="${key}" aria-pressed="${pressed}"><span>${label}</span><span class="severity-count">${count}</span></button>`;
     })
     .join("");
+  if (focusedSeverity) {
+    bar.querySelector(`[data-severity-filter="${CSS.escape(focusedSeverity)}"]`)?.focus({ preventScroll: true });
+  }
 }
 
 function renderFindings() {
