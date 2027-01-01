@@ -15,6 +15,7 @@
 - Added the configurable `xxe` review prompt for explicit XML parser settings that permit DTDs or external entities in JavaScript, TypeScript, Python and Java (#192).
 - Added the configurable `pipe-to-shell` review prompt for added shell scripts, Dockerfiles and workflows that pipe a `curl` or `wget` download into a shell or run it through `$(...)` or `<(...)`, and made the `tls` rule recognize `wget --no-check-certificate` (#187).
 - `destructive-sql` also reports a column dropped without the word `COLUMN`, such as `ALTER TABLE users DROP email` (#229).
+- `sql-injection` also reports Python statements built with an f-string, `%` or `.format()`, and strings that stand next to each other. Bound parameters, generated placeholders, constants and number formats stay quiet (#276).
 - The `tls` rule reports Go settings that explicitly skip certificate verification (#186).
 - An opt-in cache entry older than 24 hours is refreshed on the next cached scan.
 

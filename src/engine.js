@@ -1544,6 +1544,7 @@ const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
 const sqlTokens = {
   c: /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
   hash: /#.*|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
+  python: /#.*|("""|'''|["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
 };
 // Uppercase keywords read as SQL. Other casing needs more structure, or a query
 // call around it, because prose such as "Select a file from" looks similar.
@@ -1561,22 +1562,58 @@ const numericCall = /(?<![\w$.])(?:str\(\s*int\([^()]*\)\s*\)|(?:Number|parseInt
 // "$" + index writes a numbered placeholder, "$" + req.query.id does not.
 const inputField = /^[\s()]*[\w$]+(?:\.[\w$]+)*(?:\[|\.(?![\w$]*(?:length|index|idx|count)\b)[\w$]+[\s()]*$)/i;
 
+const pythonPrefix = /(?<!\w)[bfrtu]{1,2}$/i;
+// ",".join("?" * len(ids)), ",".join(["%s"] * n) and ",".join("?" for _ in ids).
+const pythonPlaceholderList = /(?:"[^"]*"|'[^']*')\.join\(\s*[[(]?\s*(["'])(?:\?|%s)\1\s*(?:,?\s*[\])]\s*)?(?:\*\s*(?:\w+\([^()]*\)|[\w.]+)|for\s+\w+\s+in\s+(?:\w+\([^()]*\)|[\w.]+))\s*\]?\s*\)/g;
+const pythonLength = /(?<![\w.])len\([^()]*\)/g;
+// A class constant, a table name of SQLAlchemy, a placeholder list, a literal or a choice between two literals.
+const pythonFixedPart = /^(?:(?:self|cls)\._*[A-Z][A-Z\d_]+|(?:\w+\.)*__tablename__|(?:\w+_)?placeholders?|(["'])[^"']*\1(?:\s+if\s.+\selse\s+(["'])[^"']*\2)?)$/;
+const fixedPythonSqlPart = (value) => fixedSqlPart.test(value) || pythonFixedPart.test(value.trim());
+
+// Whether % or .format() after a SQL string puts a value into it. In
+// execute("... %s", (id,)) a comma follows the string, and the driver binds the value.
+function formatsPythonSql(sql, rest) {
+  let fields;
+  let values;
+  if (/^\s*%(?!=)/.test(rest)) {
+    fields = [...sql.matchAll(/%(?:\(\w*\))?[-+ #\d.]*([a-z%])/gi)].map((field) => field[1]).filter((type) => type !== "%")
+      .map((type) => /[sra]/.test(type));
+    const right = rest.replace(/^\s*%\s*/, "");
+    values = right[0] === "(" ? callArguments(right, 1) : callArguments(right, 0).slice(0, 1);
+  } else if (/^\s*\.format\(/.test(rest)) {
+    fields = [...sql.replace(/\{\{|\}\}/g, "").matchAll(/\{([^{}]*)\}/g)].map((field) => !/:[\d,.]*[df]$/.test(field[1]));
+    values = callArguments(rest, rest.indexOf("(") + 1).map((value) => value.replace(/^\s*\w+\s*=(?!=)/, ""));
+  } else return false;
+  values = values.filter((value) => value.trim());
+  // With as many values as fields, a value for %d does not count.
+  const paired = rest.trimStart()[0] === "%" && fields.length === values.length;
+  return fields.includes(true) && values.some((value, index) => (!paired || fields[index]) && !fixedPythonSqlPart(value));
+}
+
 // Follow each string and the values joined to it on one line. Tagged templates
 // are skipped because tags such as sql`...` normally bind values as parameters.
 function buildsSqlFromValues(text, path) {
   if (!sqlKeyword.test(text)) return false;
   text = text.replace(placeholderList, "placeholders").replace(numericCall, "0");
-  const hash = todoSyntax(path) === "hash";
-  const tokens = [...text.matchAll(sqlTokens[hash ? "hash" : "c"])];
+  const python = pythonPath(path);
+  if (python) text = text.replace(pythonPlaceholderList, "placeholders").replace(pythonLength, "0");
+  const syntax = python ? "python" : todoSyntax(path) === "hash" ? "hash" : "c";
+  const tokens = [...text.matchAll(sqlTokens[syntax])];
   const isString = (token) => token && /^["'`]/.test(token[0]);
+  // The code between two tokens. The f of an f-string belongs to the string.
+  const codeBetween = (start, next) => {
+    const code = text.slice(start, next?.index);
+    return python && isString(next) ? code.replace(pythonPrefix, "") : code;
+  };
   for (let i = 0; i < tokens.length; i++) {
     if (!isString(tokens[i])) continue;
-    const before = text.slice(i ? tokens[i - 1].index + tokens[i - 1][0].length : 0, tokens[i].index);
+    const before = codeBetween(i ? tokens[i - 1].index + tokens[i - 1][0].length : 0, tokens[i]);
     let sql = "";
     let dynamic = false;
     for (let token = tokens[i]; ; token = tokens[++i]) {
-      let body = token[0].slice(1);
-      if (body.endsWith(token[0][0])) body = body.slice(0, -1);
+      const quote = token[1];
+      let body = token[0].slice(quote.length);
+      if (body.endsWith(quote)) body = body.slice(0, -quote.length);
       if (token[0][0] === "`" && dynamicCodePath(path)) {
         const code = text.slice(Math.max(0, token.index - 80), token.index);
         const tagged = templateTag.test(code) && !templateKeyword.test(code) && !/\bString\.raw\s*$/.test(code);
@@ -1587,14 +1624,26 @@ function buildsSqlFromValues(text, path) {
           return "?";
         });
       } else body = body.replace(/\\[nrt]/g, " ");
+      if (python && /f/i.test(pythonPrefix.exec(text.slice(Math.max(0, token.index - 3), token.index))?.[0] ?? ""))
+        body = body.replace(/\{\{|\}\}|\{([^{}]*)\}?/g, (match, value) => {
+          if (value === undefined) return " ";
+          // A format such as :d only accepts a number.
+          if (!/:[\d,.]*[df]$/.test(value) &&
+              !fixedPythonSqlPart(value.replace(/=$/, "").replace(/(?:![rsa])?(?::[^\]):'"]*)?$/, ""))) dynamic = true;
+          return "?";
+        });
       sql += body;
       const next = tokens[i + 1];
-      const gap = text.slice(token.index + token[0].length, next?.index);
+      const end = token.index + token[0].length;
+      const gap = codeBetween(end, next);
+      if (python && formatsPythonSql(sql, text.slice(end))) dynamic = true;
       // Python joins a list with ",".join(ids).
       const list = sql !== body && /^\.join\(\s*(\w[^)]*)/.exec(gap);
       if (list && !fixedSqlPart.test(list[1])) dynamic = true;
-      if (!/^\s*\+/.test(gap)) break;
-      const joined = isString(next) && /\+\s*$/.test(gap);
+      // Python also joins two strings that stand next to each other.
+      const adjacent = python && isString(next) && !gap.trim();
+      if (!adjacent && !/^\s*\+/.test(gap)) break;
+      const joined = adjacent || (isString(next) && /\+\s*$/.test(gap));
       const values = (joined ? gap : gap.split(/[,;]/)[0].replace(/^([\s+\w$.]*)\).*/, "$1")).split("+");
       // "$" + index writes a numbered placeholder; later values are not part of it.
       if (sql.endsWith("$") && !inputField.test(values[1])) values.splice(1, 1);
