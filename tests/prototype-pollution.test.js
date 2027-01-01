@@ -28,6 +28,13 @@ test("writes to __proto__ and constructor.prototype are flagged on added JS and 
       "deepExtend({}, req.params);",
       "lodash.merge(a, req.body);",
       "Object.assign({}, req.body.user);",
+      "Object.assign(target, req.body);",
+      "Object.assign(user, req.query, { updated: true });",
+      "Object.assign(this.config, request.body.settings);",
+      "Object.assign(target, ctx.request.body);",
+      "_.merge(target, ctx.query);",
+      "_.set(target, req.body.path, req.body.value);",
+      "lodash.setWith(target, req.query.key, value, Object);",
     ]) {
       const findings = found(line, `src/app.${extension}`);
       assert.equal(findings.length, 1, `${extension}: ${line}`);
@@ -56,6 +63,10 @@ test("comments, strings, constants, reads, literals and other files are not flag
     "if (x.__proto__.y == 1) run();",
     "Object.assign({}, defaults, { id: req.params.id });",
     "_.merge({}, defaults, { name: req.body.name });",
+    "Object.assign(Object.create(null), req.body);",
+    "Object.assign(target, defaults);",
+    '_.set(target, "profile.name", req.body.name);',
+    'lodash.setWith(target, "safe.key", req.query.val, Object);',
   ])
     assert.equal(found(line).length, 0, line);
   for (const path of ["README.md", "docs/guide.js", "src/__fixtures__/a.js", "fixtures/a.js", "tests/a.test.js", "src/app.py"])
@@ -67,4 +78,13 @@ test("removed and unchanged lines are not flagged, and the rule can be turned of
   assert.equal(analyzeDiff(diff).findings.filter(({ rule }) => rule === "prototype-pollution").length, 0);
   assert.equal(found("target.__proto__ = source;", "src/app.js", { rules: { "prototype-pollution": "off" } }).length, 0);
   assert.equal(found("target.__proto__ = source;", "src/app.js", { rules: { "prototype-pollution": "high" } })[0].severity, "high");
+});
+
+test("long lines are read in linear time", () => {
+  const start = performance.now();
+  for (const text of [
+    "Object.assign(target, ".repeat(2500) + "defaults);",
+    "_.merge(a, ".repeat(4000) + "b);",
+  ]) found(text);
+  assert.ok(performance.now() - start < 3000);
 });
