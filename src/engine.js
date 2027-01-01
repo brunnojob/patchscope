@@ -853,6 +853,7 @@ const k8sLimitEntry = /^\s*(?:cpu|memory|ephemeral-storage|nvidia\.com\/\S+)\s*:
 const k8sInlineLimits = /\blimits\s*:\s*\{[^}]*\S[^}]*\}/;
 
 function missingKubernetesResourceLimits(file) {
+  if (file.status === "deleted") return null;
   // Ephemeral containers cannot specify resources. A path alone (e.g. infra/)
   // also does not establish that an empty map belongs to a workload.
   let workload = false;
@@ -882,7 +883,12 @@ function missingKubernetesResourceLimits(file) {
 
   let removedLimitsLine = null;
   let addedLimits = false;
+  let deletedItemIndent = null;
   for (const { kind, text, old: oldLine, new: newLine } of scoped) {
+    if (kind === "remove" && /^\s*-\s+/.test(text)) deletedItemIndent = text.search(/\S/);
+    else if (kind !== "remove" || (text.trim() && text.search(/\S/) <= deletedItemIndent)) deletedItemIndent = null;
+    // A removed list item takes its nested resources with it.
+    if (deletedItemIndent !== null) continue;
     if (kind === "remove" && /^\s*limits\s*:(?:\s+#.*)?$/.test(text) && removedLimitsLine === null)
       removedLimitsLine = newLine ?? oldLine;
     if (kind === "add" && (/^\s*limits\s*:(?!\s*\{\s*\})/.test(text) || k8sInlineLimits.test(text)))
