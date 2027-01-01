@@ -59,7 +59,7 @@ test("detects provider tokens, private key headers and unquoted settings without
   }
 });
 
-test("flags literal JWT signing keys without including source or key values in reports", () => {
+test("flags literal JWT keys and literal fallbacks without including source or key values in reports", () => {
   const key = "dummy-jwt-key";
   for (const line of [
     `jwt.sign(payload, '${key}');`,
@@ -67,6 +67,14 @@ test("flags literal JWT signing keys without including source or key values in r
     `jwt.sign(this.#payload, /* signing key */ '${key}');`,
     "jwt.sign(makePayload(user, 'a,b'), `" + key + "`);",
     "jwt.sign(payload, `" + key + "\\${label}`);",
+    `jwt.verify(token, '${key}');`,
+    `jwt.verify(token, "${key}", { algorithms: ["HS256"] });`,
+    `jwt.sign(payload, process.env.JWT_SECRET || '${key}');`,
+    `jwt.verify(token, process.env.JWT_SECRET ?? "${key}");`,
+    `jwt.sign(payload, (config.jwt || '${key}'), { expiresIn: "1h" });`,
+    `jwt.sign(payload, '');`,
+    `jwt.verify(token, "");`,
+    `jwt.sign(payload, process.env.JWT_SECRET || '');`,
   ]) {
     const report = analyzeDiff(diff("src/session.js", [], [line]));
     const match = report.findings.find((item) => item.rule === "credential");
@@ -75,18 +83,25 @@ test("flags literal JWT signing keys without including source or key values in r
     for (const output of [JSON.stringify(report), toMarkdown(report), JSON.stringify(toSarif(report))]) {
       assert.ok(!output.includes(key));
       assert.ok(!output.includes("jwt.sign"));
+      assert.ok(!output.includes("jwt.verify"));
     }
   }
 });
 
-test("ignores removed JWT calls, indirect keys and literals outside the signing key", () => {
+test("ignores removed JWT calls, indirect keys and literals outside the key argument", () => {
   const removed = ["jwt.sign(payload, 'dummy-old-key');"];
   const added = [
     "jwt.sign(payload, process.env.JWT_KEY);",
     "jwt.sign(lookup(user, 'role'), key, 'options');",
     "jwt.sign('user,role', `${key}`);",
     "jwt.sign(payload, 'prefix-' + key);",
-    "jwt.verify(token, 'dummy-key');",
+    "jwt.verify(token, process.env.JWT_KEY);",
+    "jwt.verify(token, `${key}`, { algorithms: ['HS256'] });",
+    "jwt.verify(token, keys[0]);",
+    "jwt.verify(token, getKey(config.keyName || 'default'));",
+    "jwt.verify(token, keyStore[config.name ?? 'default']);",
+    "jwt.verify(token, 0);",
+    "jwt.sign(payload, key || 'prefix-' + suffix);",
     "$jwt.sign(payload, 'dummy-key');",
     " * jwt.sign(payload, 'dummy-key');",
     "// jwt.sign(payload, 'dummy-key');",

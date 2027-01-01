@@ -221,7 +221,7 @@ Run `patchscope --list-rules` to print every rule ID with its default severity a
 | Rule ID | Default severity | Signal |
 | --- | --- | --- |
 | `private-key` | Critical | Added PEM, OpenSSH, or PGP private-key header |
-| `credential` | High | Known token formats, credential-bearing URLs, suspicious literals, or a hardcoded signing key in a same-line `jwt.sign(...)` call |
+| `credential` | High | Known token formats, credential-bearing URLs, suspicious literals, or a hardcoded or empty signing key in a same-line `jwt.sign(...)` or `jwt.verify(...)` call, including a literal `\|\|`/`??` fallback |
 | `workflow-privilege` | Medium or high | Added privileged PR trigger, `write-all`, untrusted head checkout, or visible execution under `pull_request_target` |
 | `workflow-secret` | High | GitHub secret expression interpolated directly into a workflow `run` script |
 | `workflow-script-injection` | High | Event field that outsiders can write, such as `${{ github.event.issue.title }}` or `${{ github.head_ref }}`, interpolated directly into a workflow `run` script. See the `workflow-script-injection` note below. |
