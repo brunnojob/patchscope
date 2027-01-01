@@ -1559,6 +1559,10 @@ function redirectsToRequestUrl(text, path) {
 // Calls that hand a command to a shell. The subprocess functions captured here need shell=True.
 const pythonShellCall = /(?<![\w.])(?:os\s*\.\s*(?:system|popen)|subprocess\s*\.\s*(?:getoutput|getstatusoutput|(run|call|check_call|check_output|Popen)))\s*\(/g;
 const goShellCall = /(?<![\w.])exec\s*\.\s*Command(Context)?\s*\(/g;
+// child_process exec and execSync always hand their command to a shell. A method on
+// another name, such as RegExp.exec, is not a command.
+const jsShellCall = /(?<![\w$.])(?:(?:child_process|childProcess|cp)\s*\.\s*)?exec(?:Sync)?\s*\(/g;
+const jsChildProcessImport = /\brequire\s*\(\s*(["'])(?:node:)?child_process\1\s*\)/g;
 const pythonShellTokens = /#.*|([a-z]{0,2})("""|'''|["'])((?:\\.|(?!\2)[^\\])*?)(?:\2|$)/gi;
 const shellProgram = /^(?:\S*\/)?(?:(?:ba|da|z|k)?sh|(?:cmd|powershell|pwsh)(?:\.exe)?)$/i;
 const shellFlag = /^(?:-[a-z]*c|\/c|-command)$/i;
@@ -1580,6 +1584,15 @@ function pythonShellCode(text) {
   });
   // Adjacent literals are one string in Python.
   return code.replace(/(""|\))\s*(?=\(?"")/g, "$1+");
+}
+
+// Blank comments and strings, and keep the values of a template literal as concatenation.
+function jsShellCode(text) {
+  return text.replace(jsChildProcessImport, "child_process").replace(jsPathTokens, (token) => {
+    if (token[0] === "/") return " ";
+    const values = token[0] === "`" ? token.replace(/\\./g, "").match(/\$\{[^{}]*\}/g) : null;
+    return values ? `(""+${values.map((value) => value.slice(2, -1)).join("+")})` : '""';
+  });
 }
 
 // Split an expression at the operators that build a string, outside brackets.
@@ -1615,18 +1628,25 @@ function insertsValue(expression, joined = false) {
 
 function buildsShellCommand(text, path) {
   const python = pythonPath(path);
-  if (python ? !/\b(?:os|subprocess)\b/.test(text) : !/\.go$/i.test(path) || !/\bexec\b/.test(text)) return false;
-  const code = (python ? pythonShellCode(text) : text.replace(jsPathTokens, (token) => {
-    if (token[0] === "/") return " ";
-    const value = token.slice(1, -1);
-    return shellProgram.test(value) ? "SHELL" : shellFlag.test(value) ? "SHELL_FLAG" : '""';
-  })).replace(shellQuote, '""').replace(numericCall, "0");
-  for (const match of code.matchAll(python ? pythonShellCall : goShellCall)) {
+  const js = dynamicCodePath(path);
+  if (python ? !/\b(?:os|subprocess)\b/.test(text)
+    : js ? !/\bexec/.test(text)
+    : !/\.go$/i.test(path) || !/\bexec\b/.test(text)) return false;
+  const code = (python ? pythonShellCode(text)
+    : js ? jsShellCode(text)
+    : text.replace(jsPathTokens, (token) => {
+      if (token[0] === "/") return " ";
+      const value = token.slice(1, -1);
+      return shellProgram.test(value) ? "SHELL" : shellFlag.test(value) ? "SHELL_FLAG" : '""';
+    })).replace(shellQuote, '""').replace(numericCall, "0");
+  for (const match of code.matchAll(python ? pythonShellCall : js ? jsShellCall : goShellCall)) {
     const args = callArguments(code, match.index + match[0].length);
     if (python) {
       if (match[1] && !args.some((arg) => /^\s*shell\s*=\s*True\s*$/.test(arg))) continue;
       const named = args.find((arg) => /^\s*(?:args|cmd|command)\s*=/.test(arg));
       if (insertsValue(named ? named.replace(/^\s*\w+\s*=/, "") : args[0])) return true;
+    } else if (js) {
+      if (insertsValue(args[0] ?? "")) return true;
     } else {
       const [program, flag, script] = args.slice(match[1] ? 1 : 0).map((arg) => arg.trim());
       if (program === "SHELL" && flag === "SHELL_FLAG" && script && insertsValue(script)) return true;
@@ -2644,7 +2664,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "medium",
           "A shell command is built from values",
           "An added line inserts a value into a command that a shell runs, so characters such as ; or $() in the value can start other commands; context determines whether it is unsafe.",
-          "Pass the program and its arguments as a list without a shell, or quote each value with shlex.quote() in Python.",
+          "Pass the program and its arguments as a list without a shell, for example with execFile or spawn in Node.js, or quote each value with shlex.quote() in Python.",
         );
       if (sqlSource && buildsSqlFromValues(text, file.path))
         addOnce(

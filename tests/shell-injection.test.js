@@ -33,6 +33,43 @@ test("Python shell commands built from values are flagged", () => {
   ]) assert.equal(found(line), 1, line);
 });
 
+test("JavaScript and TypeScript shell commands built from values are flagged", () => {
+  for (const extension of ["js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx"])
+    for (const line of [
+      "child_process.exec(`ls ${dir}`, cb);",
+      "execSync(`git checkout ${branch}`);",
+      "cp.exec( `printf ${label}`, cb)",
+      'const out = execSync(`rm -rf ${target}`, { encoding: "utf8" });',
+      'require("node:child_process").execSync(`cp ${src} ${dst}`);',
+      'exec("tar xf " + file);',
+    ]) {
+      const reported = findings(added(`src/run.${extension}`, ["", line]));
+      assert.equal(reported.length, 1, `${extension}: ${line}`);
+      assert.equal(reported[0].line, 2);
+      assert.equal(reported[0].severity, "medium");
+    }
+});
+
+test("JavaScript commands without inserted values, and other exec methods, are not flagged", () => {
+  for (const line of [
+    "child_process.exec(`ls -la`);",
+    'execSync("git status");',
+    "exec(command);",
+    "execFile(`ls`, [dir], { shell: true });",
+    "spawn(`ls ${dir}`, { shell: true });",
+    "const match = pattern.exec(`^${prefix}$`);",
+    "const { exec } = require(\"child_process\");",
+    "// execSync(`rm -rf ${target}`);",
+    "/* child_process.exec(`ls ${dir}`) */",
+    'const note = "avoid execSync(`rm ${path}`)";',
+    "execSync(`printf \\${label}`);",
+    "helper.cp.exec(`ls ${dir}`);",
+  ])
+    assert.equal(found(line, "src/run.js"), 0, line);
+  for (const path of ["tests/run.js", "src/run.test.ts", "docs/run.js", "fixtures/run.js"])
+    assert.equal(found("execSync(`ls ${dir}`)", path), 0, path);
+});
+
 test("Go shell commands built from values are flagged", () => {
   for (const line of [
     'cmd := exec.Command("sh", "-c", "ls "+dir)',
