@@ -3,7 +3,7 @@ import { toSarif } from "./sarif.js";
 import { toHtml } from "./html-report.js";
 import { decodeReview, encodeReview, isReviewLink, shareLimit } from "./share.js";
 import { validateConfig, configLimit } from "./config.js";
-import { filterFindings, ruleIds } from "./findings-filter.js";
+import { filterFindings, ruleIds, severityCounts } from "./findings-filter.js";
 import { groupFindingsByRule, toChecklistMarkdown } from "./markdown.js";
 import { examples, productionHotfixPolicy } from "./examples.js";
 const $ = (id) => document.getElementById(id);
@@ -77,8 +77,40 @@ function inspectFile(index, finding, { moveFocus = true } = {}) {
     diff.scrollTop = Math.max(0, (target.offsetTop ?? 0) - (diff.clientHeight ?? 0) / 3);
   }
 }
+const severityPills = [
+  ["all", "All"],
+  ["critical", "Critical"],
+  ["high", "High"],
+  ["medium", "Medium"],
+  ["low", "Low"],
+];
+
+function renderSeverityBar() {
+  const bar = $("severityBar");
+  if (!bar) return;
+  if (!report || !report.findings.length) {
+    bar.hidden = true;
+    bar.innerHTML = "";
+    return;
+  }
+  const counts = severityCounts(report.findings);
+  const active = $("filter").value || "all";
+  bar.hidden = false;
+  bar.innerHTML = severityPills
+    .map(([key, label]) => {
+      const count = counts[key];
+      const pressed = active === key;
+      const classes = ["severity-pill", key, pressed ? "is-active" : "", count === 0 && key !== "all" ? "is-empty" : ""]
+        .filter(Boolean)
+        .join(" ");
+      return `<button type="button" class="${classes}" data-severity-filter="${key}" aria-pressed="${pressed}"><span>${label}</span><span class="severity-count">${count}</span></button>`;
+    })
+    .join("");
+}
+
 function renderFindings() {
   if (!report) return;
+  renderSeverityBar();
   findingIndex = -1;
   const findings = filterFindings(report.findings, {
     query: $("search").value,
@@ -119,6 +151,10 @@ function showError(error) {
   visibleFindings = [];
   findingIndex = -1;
   $("results").hidden = true;
+  if ($("severityBar")) {
+    $("severityBar").hidden = true;
+    $("severityBar").innerHTML = "";
+  }
   $("error").hidden = false;
   $("error").textContent = error.message;
 }
@@ -213,6 +249,16 @@ document
     (button) => (button.onclick = () => example(button.dataset.example)),
   );
 $("filter").onchange = $("ruleFilter").onchange = $("search").oninput = renderFindings;
+if ($("severityBar")) {
+  $("severityBar").onclick = (event) => {
+    const button = event.target.closest?.("[data-severity-filter]");
+    if (!button || !report) return;
+    const chosen = button.dataset.severityFilter;
+    const current = $("filter").value || "all";
+    $("filter").value = chosen === current && chosen !== "all" ? "all" : chosen;
+    renderFindings();
+  };
+}
 $("clearFilters").onclick = () => {
   resetFilters();
   renderFindings();

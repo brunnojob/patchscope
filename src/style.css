@@ -575,6 +575,68 @@ h1 em {
 .severity-summary.low {
   color: #674ba3;
 }
+.severity-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: -10px 0 22px;
+}
+.severity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  padding: 5px 11px;
+  border: 1px solid #ddd9e4;
+  border-radius: 999px;
+  background: white;
+  color: #554877;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.severity-pill:hover {
+  border-color: var(--purple);
+  background: #faf8fc;
+}
+.severity-pill.is-empty {
+  opacity: 0.6;
+}
+.severity-pill .severity-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #efedf3;
+  color: #4c4266;
+  font: 10px ui-monospace, monospace;
+}
+.severity-pill.critical { border-color: #dec8f2; color: #761d9d; }
+.severity-pill.critical .severity-count { background: #f3e8ff; color: #761d9d; }
+.severity-pill.high { border-color: #efc9b9; color: #9b5035; }
+.severity-pill.high .severity-count { background: #fceee8; color: #9b5035; }
+.severity-pill.medium { border-color: #ebd9a7; color: #866218; }
+.severity-pill.medium .severity-count { background: #fbf4df; color: #866218; }
+.severity-pill.low { border-color: #d8cef0; color: #674ba3; }
+.severity-pill.low .severity-count { background: #f1ecfb; color: #674ba3; }
+.severity-pill.is-active {
+  border-color: var(--purple);
+  background: var(--purple);
+  color: white;
+  opacity: 1;
+}
+.severity-pill.is-active .severity-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: white;
+}
+.severity-pill.critical.is-active { border-color: #761d9d; background: #761d9d; }
+.severity-pill.high.is-active { border-color: #9b5035; background: #9b5035; }
+.severity-pill.medium.is-active { border-color: #866218; background: #866218; }
+.severity-pill.low.is-active { border-color: #674ba3; background: #674ba3; }
 .review-layout {
   display: grid;
   grid-template-columns: 1fr 1.08fr;
@@ -1054,6 +1116,14 @@ footer > div > span {
   .stats > div > span {
     font-size: 7px;
   }
+  .severity-bar {
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  .severity-pill {
+    padding: 5px 9px;
+    font-size: 10px;
+  }
   footer {
     grid-template-columns: 1fr 1fr;
     gap: 24px;
@@ -1145,6 +1215,19 @@ html[data-theme="dark"] .severity-summary.critical { color: #c9b2ff; }
 html[data-theme="dark"] .severity-summary.high { color: #ffa07a; }
 html[data-theme="dark"] .severity-summary.medium { color: #e0bf67; }
 html[data-theme="dark"] .severity-summary.low { color: #b3a2f0; }
+html[data-theme="dark"] .severity-pill { border-color: var(--line); background: #14151a; color: #d5d2e2; }
+html[data-theme="dark"] .severity-pill:hover { border-color: #5e6ad2; background: #1d1f29; }
+html[data-theme="dark"] .severity-pill .severity-count { background: #22232c; color: #c6c3d2; }
+html[data-theme="dark"] .severity-pill.critical { border-color: #4a3a75; color: #d6c1ff; }
+html[data-theme="dark"] .severity-pill.critical .severity-count { background: #2a2140; color: #d6c1ff; }
+html[data-theme="dark"] .severity-pill.high { border-color: #5a3a2e; color: #ffb494; }
+html[data-theme="dark"] .severity-pill.high .severity-count { background: #33231f; color: #ffb494; }
+html[data-theme="dark"] .severity-pill.medium { border-color: #55482a; color: #e6c66a; }
+html[data-theme="dark"] .severity-pill.medium .severity-count { background: #302a1a; color: #e6c66a; }
+html[data-theme="dark"] .severity-pill.low { border-color: #3d375e; color: #b9a8f0; }
+html[data-theme="dark"] .severity-pill.low .severity-count { background: #232136; color: #b9a8f0; }
+html[data-theme="dark"] .severity-pill.is-active { border-color: #7c6cf0; background: #5e4cc2; color: #fff; }
+html[data-theme="dark"] .severity-pill.is-active .severity-count { background: rgba(255, 255, 255, 0.2); color: #fff; }
 html[data-theme="dark"] :is(.line-totals i, .local-badge) { color: #8fd0ac; }
 html[data-theme="dark"] .local-badge { border-color: #2c3a32; }
 html[data-theme="dark"] .line-totals em { color: #ff9e9e; }
@@ -1188,6 +1271,7 @@ html[data-theme="dark"] :is(.diff-line.is-target > span, .diff-line.is-target > 
   .findings-panel .panel-title label,
   .finding-tools,
   .copy-checklist-btn,
+  .severity-bar,
   .check-action input,
   .path-button > span,
   .diff-panel,
