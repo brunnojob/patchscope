@@ -23,7 +23,7 @@ patchscope:
   variables:
     GIT_DEPTH: "0"
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
   script:
     - base="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-${CI_MERGE_REQUEST_DIFF_BASE_SHA:?Missing merge request diff base}}"
     - review_dir="$(mktemp -d)"
@@ -40,7 +40,8 @@ patchscope:
       - patchscope.md
 ```
 
-See [GitLab merge request pipelines](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/).
+See [GitLab merge request pipelines](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/)
+and the copyable template at [`.gitlab-ci.yml`](../examples/workflows/.gitlab-ci.yml).
 
 ## Bitbucket Pipelines
 
@@ -73,8 +74,9 @@ pipelines:
                 capture-on: always
 ```
 
-See [Bitbucket PR variables](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/)
-and [artifact settings](https://support.atlassian.com/bitbucket-cloud/docs/use-artifacts-in-steps/).
+See [Bitbucket PR variables](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/),
+[artifact settings](https://support.atlassian.com/bitbucket-cloud/docs/use-artifacts-in-steps/),
+and the copyable template at [`bitbucket-pipelines.yml`](../examples/workflows/bitbucket-pipelines.yml).
 
 ## Azure Pipelines, CircleCI, and Jenkins
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added `--format annotations` as an alias of `--format github`, which emits `::error` and `::warning` GitHub Actions workflow commands for each finding, so findings appear inline on pull request diffs.
+- Added the configurable `workflow-script-injection` review prompt for workflow `run` steps that interpolate event text, such as an issue title, a comment body or `github.head_ref`, directly into the script (#272).
+- `weak-crypto` also reports `crypto.createCipher` and `crypto.createDecipher` in JavaScript and TypeScript, which derive the key with unsalted MD5 and were removed in Node.js 22. The `node-forge` method with the same name is not reported (#275).
 - Added the configurable `kubernetes-resource-limits` review prompt for Kubernetes containers added without `resources.limits`, empty `resources: {}` or `limits: {}`, or removed `limits` blocks (#228).
 - `regex-backtracking` now also checks Python `re` and `regex` calls (`compile`, `match`, `search`, `fullmatch`, `findall`, `finditer`, `sub`, `subn`, `split`), including raw strings, `(?P<name>...)` named groups and `re.DOTALL`/`re.S` (#238).
 - `cloud-exposure` also reports Terraform storage that is opened with a `public-read` or `public-read-write` ACL, or that turns off encryption with `encrypted`, `storage_encrypted` or `at_rest_encryption_enabled` (#227).
@@ -9,12 +12,15 @@
 - Added the configurable `private-ip` review prompt for private IPv4 addresses added to `.env` files and production, deployment or infrastructure configuration (#233).
 - The Workbench downloads the review as a self-contained HTML file, with escaped report text, light and dark themes, and no scripts or external assets (#243).
 - Added the configurable `local-data-file` review prompt for newly added databases, dumps, backups and key stores, such as `app.sqlite3`, `users.sql.gz` or `release.p12` (#234).
+- `local-data-file` also reports newly added credential files by name, such as `id_rsa`, `id_ed25519`, `credentials.json`, `.netrc` or `.aws/credentials`, but not public keys or example files (#277).
 - Added the configurable `security-headers` review prompt for Helmet options that turn off a security header, such as `contentSecurityPolicy: false`, and for removed Helmet middleware (#236).
 - `ci-check-removed` now also reports test and security scan steps removed from a workflow, such as `npm test`, `pytest`, `go test`, `cargo test`, CodeQL and PatchScope, as commands or as `uses` steps. The finding names the tools. A check that moves to another workflow or composite action in the same patch is no longer reported (#235).
 - Added the configurable `open-redirect` review prompt for added JavaScript, TypeScript and Python redirects and `Location` headers whose target comes from request input (#190).
 - Added the configurable `xxe` review prompt for explicit XML parser settings that permit DTDs or external entities in JavaScript, TypeScript, Python and Java (#192).
+- `unsafe-deserialization` also reports PHP `unserialize()` calls that do not limit `allowed_classes` (#274).
 - Added the configurable `pipe-to-shell` review prompt for added shell scripts, Dockerfiles and workflows that pipe a `curl` or `wget` download into a shell or run it through `$(...)` or `<(...)`, and made the `tls` rule recognize `wget --no-check-certificate` (#187).
 - `destructive-sql` also reports a column dropped without the word `COLUMN`, such as `ALTER TABLE users DROP email` (#229).
+- `sql-injection` also reports Python statements built with an f-string, `%` or `.format()`, and strings that stand next to each other. Bound parameters, generated placeholders, constants and number formats stay quiet (#276).
 - The `tls` rule reports Go settings that explicitly skip certificate verification (#186).
 - An opt-in cache entry older than 24 hours is refreshed on the next cached scan.
 

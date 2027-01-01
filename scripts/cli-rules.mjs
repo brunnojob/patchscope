@@ -42,11 +42,11 @@ const catalog = {
   "cloud-exposure": [["high", "critical"], "IAM wildcard, internet-facing security group rule, public ACL or unencrypted storage"],
   "prototype-pollution": [["medium"], "Added write to __proto__ or constructor.prototype, or merge of request data"],
   "insecure-cookie": [["medium"], "Cookie set with httpOnly: false, secure: false or SameSite=None without secure: true"],
-  "unsafe-deserialization": [["medium"], "Added Python pickle load, or yaml.load without SafeLoader"],
+  "unsafe-deserialization": [["medium"], "Added Python pickle load, yaml.load without SafeLoader, or PHP unserialize without allowed_classes"],
   "gitignore-secret": [["high"], "Removed .gitignore line that covered secret files"],
   "path-traversal": [["medium"], "Added file operation on a path built from request data"],
   "regex-backtracking": [["medium"], "Added regular expression with nested quantifiers that can match one text in many ways"],
-  "weak-crypto": [["medium"], "Added MD5 or SHA-1 hash, or Math.random() for a token, password, session or secret"],
+  "weak-crypto": [["medium"], "Added MD5 or SHA-1 hash, createCipher(), or Math.random() for a token, password, session or secret"],
   "ssrf": [["medium"], "Added outbound HTTP request to a URL taken from request data"],
   "shell-injection": [["medium"], "Added Python or Go shell command built from interpolated or concatenated values"],
   "route-guard-removed": [["medium"], "Removed authentication or rate-limit middleware from an Express or Fastify route"],
@@ -56,9 +56,10 @@ const catalog = {
   "xxe": [["medium"], "Added explicit XML parser settings that permit DTDs or external entities"],
   "pipe-to-shell": [["medium"], "Added curl or wget download piped into a shell or run through $(...) or <(...)"],
   "private-ip": [["low"], "Private IPv4 address added to a config or deployment file"],
-  "local-data-file": [["medium", "high"], "Added database, dump, backup or key store file"],
+  "local-data-file": [["medium", "high"], "Added database, dump, backup, key store or credential file"],
   "security-headers": [["medium"], "Helmet removed, or one of its security headers set to false"],
   "kubernetes-resource-limits": [["medium"], "Kubernetes container added without resources.limits, or resource limits removed"],
+  "workflow-script-injection": [["high"], "Untrusted event field interpolated into a workflow run script"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

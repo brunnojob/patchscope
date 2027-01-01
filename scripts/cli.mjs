@@ -38,7 +38,7 @@ Pass - to read a unified diff from stdin.
   --pr URL|NUMBER          Review a public GitHub PR (number requires --repo)
   --json                   Emit a JSON report
   --markdown               Emit a Markdown checklist
-  --format FORMAT          table, json, markdown, sarif, github, junit, csv, or ndjson
+  --format FORMAT          table, json, markdown, sarif, github (also annotations), junit, csv, or ndjson
   --copy                   Also copy the Markdown report to the clipboard
   --interactive            Inspect finding details in a terminal
   --ci                     Disable color and prompts
@@ -148,8 +148,10 @@ function parseOptions() {
     values.format ??= "table";
   }
   if (values.format === "terminal") values.format = "table";
+  // --format annotations is an alias of the GitHub workflow command output.
+  if (values.format === "annotations") values.format = "github";
   if (values.format && !["table", "markdown", "json", "sarif", "github", "junit", "csv", "ndjson"].includes(values.format))
-    throw new Error("Format must be table, markdown, json, sarif, github, junit, csv or ndjson.");
+    throw new Error("Format must be table, markdown, json, sarif, github (also annotations), junit, csv or ndjson.");
   if (values.quiet && values.format && !["table", "github"].includes(values.format))
     throw new Error("--quiet is only supported with table or github output.");
   if (values["summary-only"] && (values.quiet || values.interactive || (values.format && values.format !== "table")))

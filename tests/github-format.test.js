@@ -142,6 +142,22 @@ test("CLI --format github emits workflow annotations and preserves exit codes 0,
   assert.match(bad.stderr, /PatchScope:/);
 });
 
+test("CLI --format annotations is an alias of the github workflow command output", () => {
+  const example = cli(["docs/example.diff", "--format", "annotations"]);
+  assert.equal(example.status, 0, example.stderr);
+  assert.equal(example.stderr, "");
+  assert.equal(example.stdout, cli(["docs/example.diff", "--format", "github"]).stdout);
+  assert.match(example.stdout, /^::error file=src\/db\/migrate\.sql,line=\d+,/m);
+
+  const fail = cli(["docs/example.diff", "--format", "annotations", "--fail-on", "high"]);
+  assert.equal(fail.status, 2, fail.stderr);
+  assert.equal(fail.stdout, example.stdout);
+
+  const quiet = cli(["docs/example.diff", "--format", "annotations", "--quiet"]);
+  assert.equal(quiet.status, 0, quiet.stderr);
+  assert.equal(quiet.stdout, example.stdout);
+});
+
 test("CLI --quiet suppresses banners, defaults patch/stdin scans to table, and rejects incompatible flags", () => {
   const withFindings = cli(["docs/example.diff", "--format", "table", "--quiet", "--fail-on", "high"]);
   assert.equal(withFindings.status, 2, withFindings.stderr);

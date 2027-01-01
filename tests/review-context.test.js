@@ -59,7 +59,7 @@ test("zero-indented step sequences are supported", () => {
 });
 test("missing diff context cannot join an execution path across gaps", () => {
   const diff = `--- a/.github/workflows/test.yml\n+++ b/.github/workflows/test.yml\n@@ -1 +1 @@\n-on: push\n+on: pull_request_target\n@@ -20,1 +20,1 @@\n-old\n+      - run: echo "\${{ github.event.pull_request.title }}"`;
-  assert.equal(analyzeDiff(diff).summary.level, "medium");
+  assert.equal(analyzeDiff(diff).findings.find(({ rule }) => rule === "workflow-privilege").severity, "medium");
 });
 const body = "import assert from 'node:assert/strict';\ntest('logout', () => {\n  assert.equal(logout(), true);\n});";
 test("complete unchanged test moves are quiet with a traceable suppression", () => {

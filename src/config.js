@@ -12,6 +12,7 @@ export const ruleIds = Object.freeze([
   "local-data-file",
   "security-headers",
   "kubernetes-resource-limits",
+  "workflow-script-injection",
 ]);
 export const configLimit = 256_000;
 
