@@ -13,6 +13,7 @@ export const ruleIds = Object.freeze([
   "security-headers",
   "kubernetes-resource-limits",
   "workflow-script-injection",
+  "csrf-disabled",
 ]);
 export const configLimit = 256_000;
 

@@ -95,7 +95,8 @@
         "local-data-file": { "$ref": "#/$defs/severity" },
         "security-headers": { "$ref": "#/$defs/severity" },
         "kubernetes-resource-limits": { "$ref": "#/$defs/severity" },
-        "workflow-script-injection": { "$ref": "#/$defs/severity" }
+        "workflow-script-injection": { "$ref": "#/$defs/severity" },
+        "csrf-disabled": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -196,7 +197,8 @@
         "local-data-file",
         "security-headers",
         "kubernetes-resource-limits",
-        "workflow-script-injection"
+        "workflow-script-injection",
+        "csrf-disabled"
       ]
     },
     "relativePath": {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the configurable `csrf-disabled` review prompt for disabled CSRF protection (`csrf: false`, `WTF_CSRF_ENABLED = False`, `@csrf_exempt`, `skip_before_action :verify_authenticity_token`, Spring `.csrf().disable()`) and removed `protect_from_forgery` / `CsrfViewMiddleware` (#301).
 - Added a **Copy comment** button on each Workbench finding card to copy a single finding as a ready-to-paste Markdown PR review comment with severity, rule ID, file/line reference and suggested check (#282).
 - Added a clickable severity count summary bar (**All**, **Critical**, **High**, **Medium**, **Low**) to the Workbench that toggles live severity filtering and stays synced with the severity dropdown and filter reset (#283).
 - Added `--format annotations` as an alias of `--format github`, which emits `::error` and `::warning` GitHub Actions workflow commands for each finding, so findings appear inline on pull request diffs.
