@@ -862,7 +862,11 @@ function missingKubernetesResourceLimits(file) {
   const scoped = [];
   for (const entry of file.lines) {
     const { kind, text, new: line } = entry;
-    if (kind === "hunk") workload = ephemeral = resourceBlock = false;
+    if (kind === "hunk") {
+      workload = ephemeral = resourceBlock = false;
+      scoped.push(entry);
+      continue;
+    }
     if (/^\s*ephemeralContainers\s*:/.test(text)) ephemeral = true;
     if (k8sContainerList.test(text)) {
       workload = true;
@@ -885,10 +889,11 @@ function missingKubernetesResourceLimits(file) {
   let addedLimits = false;
   let deletedItemIndent = null;
   for (const { kind, text, old: oldLine, new: newLine } of scoped) {
-    if (kind === "remove" && /^\s*-\s+/.test(text)) deletedItemIndent = text.search(/\S/);
-    else if (kind !== "remove" || (text.trim() && text.search(/\S/) <= deletedItemIndent)) deletedItemIndent = null;
-    // A removed list item takes its nested resources with it.
-    if (deletedItemIndent !== null) continue;
+    // A removed list item takes its nested resources with it. Keep the
+    // outer indentation even when a child (such as env) is itself a list.
+    const indent = text.search(/\S/);
+    if (kind === "remove" && deletedItemIndent !== null && (indent < 0 || indent > deletedItemIndent)) continue;
+    deletedItemIndent = kind === "remove" && /^\s*-\s+/.test(text) ? indent : null;
     if (kind === "remove" && /^\s*limits\s*:(?:\s+#.*)?$/.test(text) && removedLimitsLine === null)
       removedLimitsLine = newLine ?? oldLine;
     if (kind === "add" && (/^\s*limits\s*:(?!\s*\{\s*\})/.test(text) || k8sInlineLimits.test(text)))
