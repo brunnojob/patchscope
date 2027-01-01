@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a clickable severity count summary bar (**All**, **Critical**, **High**, **Medium**, **Low**) to the Workbench that toggles live severity filtering and stays synced with the severity dropdown and filter reset (#283).
 - Added `--format annotations` as an alias of `--format github`, which emits `::error` and `::warning` GitHub Actions workflow commands for each finding, so findings appear inline on pull request diffs.
 - Added the configurable `workflow-script-injection` review prompt for workflow `run` steps that interpolate event text, such as an issue title, a comment body or `github.head_ref`, directly into the script (#272).
 - `weak-crypto` also reports `crypto.createCipher` and `crypto.createDecipher` in JavaScript and TypeScript, which derive the key with unsalted MD5 and were removed in Node.js 22. The `node-forge` method with the same name is not reported (#275).

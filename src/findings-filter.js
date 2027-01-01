@@ -12,3 +12,11 @@ export function filterFindings(findings, { query = "", severity = "all", rule = 
 export function ruleIds(findings) {
   return [...new Set(findings.map((finding) => finding.rule))].sort();
 }
+
+export function severityCounts(findings) {
+  const counts = { all: findings.length, critical: 0, high: 0, medium: 0, low: 0 };
+  for (const finding of findings) {
+    if (Object.hasOwn(counts, finding.severity)) counts[finding.severity]++;
+  }
+  return counts;
+}
