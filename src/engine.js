@@ -1382,8 +1382,15 @@ function weakCryptoJs(text) {
 
 // Node's createCipher and createDecipher. node-forge has a safe method with the same name, so another
 // receiver is not reported, and a call without a receiver needs a literal algorithm name.
-const legacyCipherCall = /(?:(?<![\w$])[\w$]*[Cc]rypto|(?<![\w$.])require\s*\(\s*""\s*\))\s*(?:\?\s*)?\.\s*create(?:Cipher|Decipher)\s*\(|(?<![\w$.])create(?:Cipher|Decipher)\s*\(\s*""/;
-const legacyCipherJs = (text) => /create(?:Cipher|Decipher)\b/.test(text) && legacyCipherCall.test(withoutLiterals(text));
+const legacyCipherCall = /(?:(?<![\w$])[\w$]*[Cc]rypto|(?<![\w$.])require\s*\(\s*"crypto"\s*\))\s*(?:\?\s*)?\.\s*create(?:Cipher|Decipher)\s*\(|(?<![\w$.])create(?:Cipher|Decipher)\s*\(\s*""/;
+function legacyCipherJs(text) {
+  if (!/create(?:Cipher|Decipher)\b/.test(text)) return false;
+  const code = text.replace(cookieCodeToken, (token) => {
+    if (token.startsWith("/")) return " ";
+    return /^(["'`])(?:node:)?crypto\1$/.test(token) ? '"crypto"' : '""';
+  });
+  return legacyCipherCall.test(code);
+}
 
 function weakCryptoPython(text) {
   if (!text.includes("hashlib")) return false;

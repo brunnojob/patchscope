@@ -51,6 +51,7 @@ test("createCipheriv(), node-forge ciphers and other createCipher functions are 
   for (const line of [
     "const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);",
     "const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);",
+    "const cipher = require('other-provider').createCipher('AES-GCM', key);",
     "const cipher = forge.cipher.createCipher('AES-GCM', key);",
     "const decipher = forge.cipher.createDecipher('AES-CBC', key);",
     "const cipher = require('node-forge').cipher.createCipher('AES-GCM', key);",
