@@ -732,7 +732,10 @@ function pipesDownloadToShell(text) {
   }
   return false;
 }
-const worldWritableMode = /^(?:0*777|(?:a|ugo)[+=]rwx)$/;
+const worldWritableMode = /^(?:0*(?:777|666)|(?:a|ugo)[+=]rwx?)$/;
+// Permission bits written as an octal literal in code, such as
+// fs.chmodSync(path, 0o777) or os.chmod(path, 0o666).
+const permissiveModeLiteral = /\b0[oO]0*(?:777|666)\b|(?<![\w.])0(?:777|666)\b/;
 
 // Inspect simple chmod commands, including those run by find or xargs. A
 // sticky mode such as 1777 is left alone because shared folders like /tmp use it.
@@ -2509,12 +2512,13 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line matches a known TLS-verification bypass pattern.",
           "Keep verification enabled and fix the trust or certificate configuration.",
         );
-      if (shellCommandFile && makesWorldWritable(text))
+      if ((shellCommandFile && makesWorldWritable(text)) ||
+          (nonTestSource && !/^\s*(?:\/\/|#|\*)/.test(text) && permissiveModeLiteral.test(text)))
         addOnce(
           "world-writable",
           "medium",
           "A command makes files world-writable",
-          "An added chmod command lets every user on the system change the files.",
+          "An added chmod command or permission literal lets every user on the system change the files.",
           "Grant the least access that works, such as 755 for directories and executables or 644 for other files.",
         );
       if (shellCommandFile && pipesDownloadToShell(text))

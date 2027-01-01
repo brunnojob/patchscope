@@ -69,6 +69,40 @@ test("other files, documentation, fixtures and removed lines are ignored", () =>
   assert.equal(analyzeDiff(removed).findings.filter(({ rule }) => rule === "world-writable").length, 0);
 });
 
+test("permissive octal mode literals in application code are findings", () => {
+  for (const [path, line] of [
+    ["src/uploads.js", "fs.chmodSync(uploadsDir, 0o777);"],
+    ["src/uploads.js", "fs.mkdirSync(dir, { recursive: true, mode: 0o777 });"],
+    ["src/uploads.js", "const mode = 0o0777;"],
+    ["src/config.ts", "  mode: 0o666,"],
+    ["src/uploads.js", "const defaultMode = 0666;"],
+    ["app.py", "os.chmod(path, 0o666)"],
+    ["cmd/upload/main.go", "must(os.MkdirAll(dir, 0777))"],
+  ]) {
+    const [finding, ...rest] = findings(path, line);
+    assert.ok(finding, `${path}: ${line}`);
+    assert.equal(rest.length, 0, line);
+    assert.equal(finding.severity, "medium");
+    assert.match(finding.action, /755.*644/);
+  }
+});
+
+test("least-privilege mode literals and comments are not findings", () => {
+  for (const line of [
+    "fs.chmodSync(uploadsDir, 0o755);",
+    "fs.writeFileSync(file, data, { mode: 0o644 });",
+    "fs.mkdirSync(dir, 0o700);",
+    "os.chmod(path, 0o600)",
+    "must(os.MkdirAll(dir, 0755))",
+    "const progress = 0.0777;",
+    "// fs.chmodSync(uploadsDir, 0o777);",
+    "# os.chmod(path, 0o666)",
+  ])
+    assert.equal(findings("src/uploads.js", line).length, 0, line);
+  assert.equal(findings("tests/uploads.test.js", "fs.chmodSync(dir, 0o777);").length, 0);
+  assert.equal(findings("docs/examples/uploads.js", "fs.chmodSync(dir, 0o777);").length, 0);
+});
+
 test("the severity can be changed or turned off", () => {
   const diff = added("setup.sh", ["chmod 777 uploads"]);
   const severity = (value) => analyzeDiff(diff, { rules: { "world-writable": value } }).findings.find(({ rule }) => rule === "world-writable")?.severity;
