@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `--format annotations` as an alias of `--format github`, which emits `::error` and `::warning` GitHub Actions workflow commands for each finding, so findings appear inline on pull request diffs.
 - Added the configurable `kubernetes-resource-limits` review prompt for Kubernetes containers added without `resources.limits`, empty `resources: {}` or `limits: {}`, or removed `limits` blocks (#228).
 - `regex-backtracking` now also checks Python `re` and `regex` calls (`compile`, `match`, `search`, `fullmatch`, `findall`, `finditer`, `sub`, `subn`, `split`), including raw strings, `(?P<name>...)` named groups and `re.DOTALL`/`re.S` (#238).
 - `cloud-exposure` also reports Terraform storage that is opened with a `public-read` or `public-read-write` ACL, or that turns off encryption with `encrypted`, `storage_encrypted` or `at_rest_encryption_enabled` (#227).
