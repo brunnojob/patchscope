@@ -50,7 +50,7 @@ const catalog = {
   "ssrf": [["medium"], "Added outbound HTTP request to a URL taken from request data"],
   "shell-injection": [["medium"], "Added Python or Go shell command built from interpolated or concatenated values"],
   "route-guard-removed": [["medium"], "Removed authentication or rate-limit middleware from an Express or Fastify route"],
-  "install-script": [["medium"], "Added or modified npm install lifecycle script"],
+  "install-script": [["medium"], "Added or modified npm preinstall, install, postinstall or prepare lifecycle script"],
   "sensitive-log": [["medium"], "Added logging call that prints a password, secret, token, API key, authorization or cookie value"],
   "open-redirect": [["medium"], "Added redirect or Location header whose target is taken from request data"],
   "xxe": [["medium"], "Added explicit XML parser settings that permit DTDs or external entities"],
