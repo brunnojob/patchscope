@@ -17,6 +17,7 @@ export const ruleIds: readonly [
   "security-headers",
   "kubernetes-resource-limits",
   "workflow-script-injection",
+  "csrf-disabled",
 ];
 export type RuleId = typeof ruleIds[number];
 

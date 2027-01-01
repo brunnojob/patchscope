@@ -999,6 +999,64 @@ function missingKubernetesResourceLimits(file) {
   return checkContainer(isNewFile);
 }
 
+const rubyPath = (path) => /\.rb$/i.test(path);
+const jvmPath = (path) => /\.(?:java|kt)$/i.test(path);
+const jsCsrfDisabled = /(?<![\w$.])(?:csrf(?:Protection|_protection)?|enableCsrf)\s*:\s*false\b/i;
+const pyCsrfDisabled = /\bWTF_CSRF_(?:ENABLED|CHECK_DEFAULT)\b(?:\s*\])?\s*=\s*False\b|(?<![\w.])@\s*csrf(?:_|\.)exempt\b|(?<![\w.])csrf_exempt\s*\(/;
+const rbCsrfSkip = /(?<![\w.])skip_before_(?:action|filter)\s+:verify_authenticity_token\b/;
+const jvmCsrfDisabled = /\.csrf\s*\(\s*\)\s*\.\s*disable\s*\(|\.csrf\s*\([^()]{0,200}(?:\.\s*disable\s*\(\s*\)|::\s*disable)\s*\)|\.csrf\s*\{[^{}]{0,200}\.\s*disable\s*\(\s*\)[^{}]{0,40}\}/;
+
+function disabledCsrf(file) {
+  const path = file.path;
+  const isJs = dynamicCodePath(path);
+  const isPy = pythonPath(path);
+  const isRb = rubyPath(path);
+  const isJvm = jvmPath(path);
+  if (!isJs && !isPy && !isRb && !isJvm) return null;
+
+  let removedLine = null;
+  let restoredProtection = false;
+
+  for (const { kind, text, old: oldLine, new: newLine } of file.lines) {
+    if (kind === "hunk") continue;
+    if (isJs && kind === "add" && /csrf/i.test(text)) {
+      const code = text.replace(jsPathTokens, (token) => {
+        if (/^(?:\/\/|\/\*)/.test(token)) return "";
+        return /^(["'])(?:csrf(?:Protection|_protection)?|enableCsrf)\1$/i.test(token) ? "csrf" : '""';
+      });
+      if (jsCsrfDisabled.test(code)) return { line: newLine, removed: false };
+    }
+    if (isPy && /csrf/i.test(text)) {
+      if (kind === "remove" && /CsrfViewMiddleware/.test(text) && !/^\s*#/.test(text)) {
+        if (removedLine === null) removedLine = newLine ?? oldLine;
+      } else if (kind === "add") {
+        if (/CsrfViewMiddleware/.test(text) && !/^\s*#/.test(text)) restoredProtection = true;
+        const code = text.replace(pythonTokens, (token) => {
+          if (token[0] === "#") return "";
+          return /^(["'])WTF_CSRF_(?:ENABLED|CHECK_DEFAULT)\1$/.test(token) ? token.slice(1, -1) : '""';
+        });
+        if (pyCsrfDisabled.test(code)) return { line: newLine, removed: false };
+      }
+    }
+    if (isRb && /(?:protect_from_forgery|verify_authenticity_token)/.test(text)) {
+      const code = text.replace(pythonTokens, (token) => (token[0] === "#" ? "" : '""'));
+      if (kind === "remove" && /\bprotect_from_forgery\b/.test(code)) {
+        if (removedLine === null) removedLine = newLine ?? oldLine;
+      } else if (kind === "add") {
+        if (/\bprotect_from_forgery\b/.test(code)) restoredProtection = true;
+        if (rbCsrfSkip.test(code)) return { line: newLine, removed: false };
+      }
+    }
+    if (isJvm && kind === "add" && /csrf/i.test(text)) {
+      const code = text.replace(javaCommentOrString, (token) => (token[0] === "/" ? "" : '""'));
+      if (jvmCsrfDisabled.test(code)) return { line: newLine, removed: false };
+    }
+  }
+
+  if (removedLine !== null && !restoredProtection) return { line: removedLine, removed: true };
+  return null;
+}
+
 const taskMarker = /\b(?:TODO|FIXME|HACK)\b/i;
 const taskReference = /#\d+\b|\b[A-Z][A-Z0-9_]*-\d+\b/;
 
@@ -2274,6 +2332,21 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
     const privateIpConfig = privateIpConfigPath(file.path);
     const seen = new Set();
+    if (nonTestSource && config.rules["csrf-disabled"] !== "off") {
+      const csrf = disabledCsrf(file);
+      if (csrf)
+        emit(
+          "csrf-disabled",
+          "medium",
+          file,
+          csrf.line,
+          csrf.removed ? "CSRF protection was removed" : "CSRF protection was disabled",
+          csrf.removed
+            ? "A removed line drops CSRF middleware or protect_from_forgery without a visible replacement in this patch."
+            : "An added line disables CSRF checks on a route or application configuration; context determines whether the endpoint uses cookie authentication.",
+          "Keep CSRF protection enabled for cookie-authenticated routes, or confirm the endpoint uses bearer tokens or an explicit webhook signature check.",
+        );
+    }
     if (nonTestSource && kubernetesManifest(file)) {
       const escalation = kubernetesEscalation(file);
       if (escalation)

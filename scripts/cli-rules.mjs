@@ -60,6 +60,7 @@ const catalog = {
   "security-headers": [["medium"], "Helmet removed, or one of its security headers set to false"],
   "kubernetes-resource-limits": [["medium"], "Kubernetes container added without resources.limits, or resource limits removed"],
   "workflow-script-injection": [["high"], "Untrusted event field interpolated into a workflow run script"],
+  "csrf-disabled": [["medium"], "Disabled CSRF protection or removed CSRF middleware in a web framework"],
 };
 
 export const listRules = () => ruleIds.map((id) => {
