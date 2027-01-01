@@ -50,7 +50,9 @@ Pass - to read a unified diff from stdin.
   --exclude GLOB           Skip matching repository paths before analysis (repeatable)
   --config PATH            Override the repository root's .patchscoperc.json
   --only RULES             Run only these rule IDs (comma-separated, repeatable)
+  --only-rule RULE         Alias for --only (comma-separated, repeatable)
   --skip RULES             Turn off these rule IDs (comma-separated, repeatable)
+  --ignore-rule RULE       Alias for --skip (comma-separated, repeatable)
   --list-rules             List every rule ID with its default severity and description
   --cache                  Cache the most recent report locally
   --force                  Let hook install replace another pre-commit hook
@@ -86,7 +88,9 @@ const optionTypes = {
   exclude: { type: "string", multiple: true },
   config: { type: "string" },
   only: { type: "string", multiple: true },
+  "only-rule": { type: "string", multiple: true },
   skip: { type: "string", multiple: true },
+  "ignore-rule": { type: "string", multiple: true },
   cache: { type: "boolean" },
   demo: { type: "boolean" },
   "list-rules": { type: "boolean" },
@@ -169,8 +173,11 @@ function parseOptions() {
       throw new Error("--watch requires terminal output without --interactive, --copy or --fail-on.");
     values.unstaged = true;
   }
-  values.only = parseRuleList(values.only, "only");
-  values.skip = parseRuleList(values.skip, "skip");
+  const mergeRuleSets = (first, second) => (first || second ? new Set([...(first ?? []), ...(second ?? [])]) : undefined);
+  values.only = mergeRuleSets(parseRuleList(values.only, "only"), parseRuleList(values["only-rule"], "only-rule"));
+  values.skip = mergeRuleSets(parseRuleList(values.skip, "skip"), parseRuleList(values["ignore-rule"], "ignore-rule"));
+  delete values["only-rule"];
+  delete values["ignore-rule"];
   if (values.only && [...values.only].every((rule) => values.skip?.has(rule)))
     throw new Error("--only and --skip leave no rule to run.");
   return { ...values, command, target: positionals[0] };

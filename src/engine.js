@@ -2077,7 +2077,7 @@ function installScriptLine(file) {
         if (depth === 1) scripts = false;
       } else if (token === ":") {
         key = previous;
-      } else if (scripts && depth === 2 && previous === ":" && /^"(?:pre|post)?install"$/.test(key) &&
+      } else if (scripts && depth === 2 && previous === ":" && /^"(?:(?:pre|post)?install|prepare)"$/.test(key) &&
                  token.startsWith('"') && token !== '""') {
         if (keyLine || line.kind === "add") return keyLine || line.new;
       }
@@ -2434,7 +2434,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       if (installLine)
         emit("install-script", "medium", file, installLine,
           "An npm install script changed",
-          "A preinstall, install or postinstall hook can run automatically when the package is installed.",
+          "A preinstall, install, postinstall or prepare hook can run automatically when the package is installed or prepared.",
           "Review the command and any scripts it calls before installing the package.");
     }
     const unpinned = unpinnedDependency(file);
