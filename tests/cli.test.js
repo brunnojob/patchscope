@@ -316,12 +316,34 @@ test("CLI --only and --skip reject unknown, empty and conflicting rule IDs", () 
     [["--skip"], /PatchScope:/],
     [["--only", "tls,lockfile", "--skip", "lockfile", "--skip", "tls"], /--only and --skip leave no rule to run/],
     [["--list-rules", "--only", "tls"], /--list-rules can only be combined/],
+    [["--only-rule", "no-such-rule"], /Unknown rule ID "no-such-rule" for --only-rule/],
+    [["--ignore-rule", "no-such-rule"], /Unknown rule ID "no-such-rule" for --ignore-rule/],
+    [["--only-rule", "tls", "--ignore-rule", "tls"], /leave no rule to run/],
   ]) {
     const result = scan(...options);
     assert.equal(result.status, 1, options.join(" "));
     assert.equal(result.stdout, "");
     assert.match(result.stderr, message);
   }
+});
+
+test("CLI --only-rule and --ignore-rule filter rules and align --fail-on exit codes", () => {
+  const scan = (...options) => spawnSync(process.execPath, ["bin/patchscope.js", "docs/example.diff", ...options], { encoding: "utf8" });
+  const rules = (...options) => {
+    const result = scan("--format", "json", ...options);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).findings.map(({ rule }) => rule).sort();
+  };
+  assert.deepEqual(rules("--only-rule", "lockfile"), ["lockfile"]);
+  assert.deepEqual(rules("--only-rule", "lockfile", "--only-rule", "deleted-tests"), ["deleted-tests", "lockfile"]);
+  assert.deepEqual(rules("--ignore-rule", "destructive-sql", "--ignore-rule", "lockfile"), ["deleted-tests", "workflow-privilege"]);
+  assert.deepEqual(rules("--only-rule", "lockfile,destructive-sql", "--ignore-rule", "lockfile"), ["destructive-sql"]);
+  assert.deepEqual(rules("--only", "lockfile", "--only-rule", "deleted-tests"), ["deleted-tests", "lockfile"]);
+  assert.deepEqual(rules("--skip", "lockfile", "--ignore-rule", "destructive-sql"), ["deleted-tests", "workflow-privilege"]);
+
+  // Exit code aligns with filtered findings when --fail-on is set.
+  assert.equal(scan("--fail-on", "high", "--only-rule", "destructive-sql").status, 2);
+  assert.equal(scan("--fail-on", "high", "--ignore-rule", "destructive-sql").status, 0);
 });
 
 test("CLI --max-findings limits terminal rows without changing the report or threshold", () => {
