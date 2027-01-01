@@ -1,0 +1,34 @@
+# Copy to .gitlab-ci.yml to review merge requests with PatchScope.
+# Uses the published CLI pinned to 2.1.0, requires no API token, and runs
+# PatchScope from a temporary directory outside the checked-out repository.
+# For offline review, preinstall the Node image and mount a reviewed 2.1.0
+# tarball on the runner. Set PATCHSCOPE_OFFLINE_TARBALL to its absolute path.
+patchscope:
+  image: node:22-bookworm
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - |
+      set -euo pipefail
+      rm -f -- patchscope.md
+      base="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-${CI_MERGE_REQUEST_DIFF_BASE_SHA:?Missing merge request diff base}}"
+      if [[ -n "${PATCHSCOPE_OFFLINE_TARBALL:-}" ]]; then
+        [[ "$PATCHSCOPE_OFFLINE_TARBALL" = /* && -f "$PATCHSCOPE_OFFLINE_TARBALL" && -r "$PATCHSCOPE_OFFLINE_TARBALL" ]]
+        cli=(npx --offline --yes "--package=$PATCHSCOPE_OFFLINE_TARBALL" patchscope)
+      else
+        cli=(npx --yes --registry=https://registry.npmjs.org patchscope@2.1.0)
+      fi
+      review_dir="$(mktemp -d)"
+      trap 'rm -rf "$review_dir"' EXIT
+      git diff --no-ext-diff --no-textconv "$base" HEAD -- > "$review_dir/patchscope.diff"
+      status=0
+      (cd "$review_dir" && "${cli[@]}" - --format markdown --fail-on high) \
+        < "$review_dir/patchscope.diff" > "$review_dir/patchscope.md" || status=$?
+      mv -fT "$review_dir/patchscope.md" patchscope.md
+      exit "$status"
+  artifacts:
+    when: always
+    paths:
+      - patchscope.md

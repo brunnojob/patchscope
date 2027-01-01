@@ -40,7 +40,8 @@ patchscope:
       - patchscope.md
 ```
 
-See [GitLab merge request pipelines](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/).
+See [GitLab merge request pipelines](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/)
+and the copyable template at [`.gitlab-ci.yml`](../examples/workflows/.gitlab-ci.yml).
 
 ## Bitbucket Pipelines
 
@@ -73,8 +74,9 @@ pipelines:
                 capture-on: always
 ```
 
-See [Bitbucket PR variables](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/)
-and [artifact settings](https://support.atlassian.com/bitbucket-cloud/docs/use-artifacts-in-steps/).
+See [Bitbucket PR variables](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/),
+[artifact settings](https://support.atlassian.com/bitbucket-cloud/docs/use-artifacts-in-steps/),
+and the copyable template at [`bitbucket-pipelines.yml`](../examples/workflows/bitbucket-pipelines.yml).
 
 ## Azure Pipelines, CircleCI, and Jenkins
 
