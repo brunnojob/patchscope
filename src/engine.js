@@ -1380,6 +1380,11 @@ function weakCryptoJs(text) {
     (/(?<![\w$.])Math\s*\.\s*random\s*\(/.test(code) && secretName.test(code));
 }
 
+// Node's createCipher and createDecipher. node-forge has a safe method with the same name, so another
+// receiver is not reported, and a call without a receiver needs a literal algorithm name.
+const legacyCipherCall = /(?:(?<![\w$])[\w$]*[Cc]rypto|(?<![\w$.])require\s*\(\s*""\s*\))\s*(?:\?\s*)?\.\s*create(?:Cipher|Decipher)\s*\(|(?<![\w$.])create(?:Cipher|Decipher)\s*\(\s*""/;
+const legacyCipherJs = (text) => /create(?:Cipher|Decipher)\b/.test(text) && legacyCipherCall.test(withoutLiterals(text));
+
 function weakCryptoPython(text) {
   if (!text.includes("hashlib")) return false;
   const code = text.replace(pythonTokens, (token) => (token[0] === "#" ? "" : '""'));
@@ -2415,6 +2420,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A regular expression may backtrack for a very long time",
           "An added pattern repeats a group that can match the same text in many ways, such as (a+)+, so a short input that does not match can block the process; context determines whether untrusted text reaches it.",
           "Rewrite the pattern so that each repeat starts or ends with a character the inner repeat cannot match, or limit the length of the input first.",
+        );
+      if (nonTestSource && jsDynamicCode && legacyCipherJs(text))
+        addOnce(
+          "weak-crypto",
+          "medium",
+          "A deprecated Node.js cipher call was added",
+          "crypto.createCipher() and crypto.createDecipher() derive the key and IV from the password with one iteration of MD5 and no salt, and Node.js 22 removed them.",
+          "Use crypto.createCipheriv() with a new random IV for each message, and derive a key from a password with crypto.scrypt() and a random salt.",
         );
       if (nonTestSource && ((jsDynamicCode && weakCryptoJs(text)) || (pythonPath(file.path) && weakCryptoPython(text))))
         addOnce(

@@ -28,6 +28,44 @@ test("MD5 and SHA-1 hashes in JavaScript and TypeScript are flagged", () => {
   }
 });
 
+test("createCipher() and createDecipher() from Node.js are flagged", () => {
+  for (const line of [
+    "const cipher = crypto.createCipher('aes-256-cbc', password);",
+    "const decipher = crypto.createDecipher('aes192', secret);",
+    "  .pipe(crypto.createCipher(algorithm, key))",
+    "const c = this.nodeCrypto?.createCipher('aes256', this.secret);",
+    "const c = require('crypto').createCipher('aes256', key);",
+    'const c = require("node:crypto").createCipher(name, key);',
+    "const cipher = createCipher('aes-256-cbc', password);",
+  ]) {
+    const findings = found(line);
+    assert.equal(findings.length, 1, line);
+    assert.equal(findings[0].line, 1);
+    assert.equal(findings[0].severity, "medium");
+    assert.match(findings[0].action, /createCipheriv.*scrypt/);
+  }
+  assert.equal(found("const c: Cipher = crypto.createCipher('aes256', key);", "src/app.ts").length, 1);
+});
+
+test("createCipheriv(), node-forge ciphers and other createCipher functions are not flagged", () => {
+  for (const line of [
+    "const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);",
+    "const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);",
+    "const cipher = forge.cipher.createCipher('AES-GCM', key);",
+    "const decipher = forge.cipher.createDecipher('AES-CBC', key);",
+    "const cipher = require('node-forge').cipher.createCipher('AES-GCM', key);",
+    "export function createCipher(algorithm, password) {",
+    "  createCipher(algorithm: string, key: Buffer): Cipher;",
+    "const cipher = await this.createCipher();",
+    "const cipher = createCipher();",
+    "const supported = typeof crypto.createCipher === 'function';",
+    "// crypto.createCipher('aes256', key)",
+    "const help = \"crypto.createCipher('aes256', key) was removed\";",
+  ]) assert.equal(found(line).length, 0, line);
+  const line = "const cipher = crypto.createCipher('aes256', key);";
+  for (const path of ["tests/app.test.js", "docs/example.js", "app/auth.py"]) assert.equal(found(line, path).length, 0, path);
+});
+
 test("Math.random() beside a token, password, session or secret name is flagged", () => {
   for (const line of [
     "const token = Math.random().toString(36).slice(2);",

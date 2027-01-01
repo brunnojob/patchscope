@@ -46,7 +46,7 @@ const catalog = {
   "gitignore-secret": [["high"], "Removed .gitignore line that covered secret files"],
   "path-traversal": [["medium"], "Added file operation on a path built from request data"],
   "regex-backtracking": [["medium"], "Added regular expression with nested quantifiers that can match one text in many ways"],
-  "weak-crypto": [["medium"], "Added MD5 or SHA-1 hash, or Math.random() for a token, password, session or secret"],
+  "weak-crypto": [["medium"], "Added MD5 or SHA-1 hash, createCipher(), or Math.random() for a token, password, session or secret"],
   "ssrf": [["medium"], "Added outbound HTTP request to a URL taken from request data"],
   "shell-injection": [["medium"], "Added Python or Go shell command built from interpolated or concatenated values"],
   "route-guard-removed": [["medium"], "Removed authentication or rate-limit middleware from an Express or Fastify route"],
