@@ -10,9 +10,7 @@ const slashLiteral = new RegExp(`${quotedLiteral}|//.*$`, "g");
 const mixedLiteral = new RegExp(`${quotedLiteral}|(?://|#).*$`, "g");
 const jwtLiteral = new RegExp(`${quotedLiteral}|/\\*.*?(?:\\*/|$)|//.*$`, "g");
 // jwt.sign(payload, secret) and jwt.verify(token, secret) both take the key second.
-const jwtCall = /(?<![\w$])jwt\s*\.\s*(?:sign|verify)\s*\(/g;
-// Nonempty static strings are masked to "" and empty ones to 0.
-const literalKey = /^(?:""|0)$/;
+const jwtTokens = /(?<![\w$])jwt\s*\.\s*(?:sign|verify)\s*\(|[()[\]{},]/g;
 const branch = /\b(?:if|elif|else\s+if|for|while|case|catch|except)\b|&&|\|\||\?\?/g;
 
 export const severityRank = Object.freeze({ clear: 0, low: 1, info: 1, medium: 2, high: 3, critical: 4 });
@@ -72,39 +70,37 @@ function shannonEntropy(value) {
   return entropy;
 }
 
-// Returns the masked text of the second argument, or null when the line has none.
-function jwtKey(masked, start) {
-  let from = null;
-  const stack = [];
-  for (const { 0: token, index } of masked.slice(start).matchAll(/[()[\]{},]/g)) {
-    const at = start + index;
-    if ("([{".includes(token)) stack.push(token);
-    else if (")]}".includes(token) && stack.length) stack.pop();
-    else if (stack.length) continue;
-    else if (from === null && token === ",") from = at + 1;
-    else if (from !== null) return masked.slice(from, at);
-    else if (token === ")") return null;
-  }
-  return null;
-}
-
-const bare = (value) => value.trim().replace(/^\(+|\)+$/g, "");
-
 function hasLiteralJwtKey(text) {
   if (!text.includes("jwt") || /^\s*[#*]/.test(text)) return false;
-  // Mask strings before counting delimiters. Only nonempty static strings become "".
   const code = text.replace(jwtLiteral, (value) => {
     if (value.startsWith("/")) return " ";
-    if (value.length === 2) return "0";
-    // A template with a live interpolation is not a literal.
     if (value.startsWith("`") && value.replace(/\\./g, "").includes("${")) return "x";
     return '""';
   });
-  for (const { 0: call, index } of code.matchAll(jwtCall)) {
-    const key = jwtKey(code, index + call.length);
-    if (key === null) continue;
-    // Only the key argument is checked, and only a literal branch of it counts.
-    if (key.split(/\|\||\?\?/).some((part) => literalKey.test(bare(part)))) return true;
+
+  // Reduce nested expressions before examining the key. A lookup using a
+  // literal fallback for its name still returns a dynamic key.
+  const frames = [];
+  let start = 0;
+  for (const { 0: token, index } of code.matchAll(jwtTokens)) {
+    const frame = frames.at(-1);
+    if (frame) frame.parts.push(code.slice(start, index));
+    start = index + token.length;
+    if (token.endsWith("(") || token === "[" || token === "{") {
+      frames.push({ token, argument: 0, parts: [] });
+      continue;
+    }
+    if (!frame) continue;
+    const literal = frame.parts.join("").split(/\|\||\?\?/).some(part => part.trim() === '""');
+    if (frame.token.startsWith("jwt") && frame.argument === 1 && literal) return true;
+    if (token === ",") {
+      frame.argument++;
+      frame.parts = [];
+    } else {
+      frames.pop();
+      // Keep a function result, indexed value or object distinct from a literal.
+      frames.at(-1)?.parts.push(frame.token === "(" && token === ")" && literal ? '""' : "x");
+    }
   }
   return false;
 }
