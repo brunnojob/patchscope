@@ -4,7 +4,7 @@ import { toHtml } from "./html-report.js";
 import { decodeReview, encodeReview, isReviewLink, shareLimit } from "./share.js";
 import { validateConfig, configLimit } from "./config.js";
 import { filterFindings, ruleIds, severityCounts } from "./findings-filter.js";
-import { groupFindingsByRule, toChecklistMarkdown } from "./markdown.js";
+import { groupFindingsByRule, toChecklistMarkdown, toReviewCommentMarkdown } from "./markdown.js";
 import { examples, productionHotfixPolicy } from "./examples.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -132,7 +132,8 @@ function renderFindings() {
               const itemButton = items.length > 1
                 ? `<button type="button" class="copy-checklist-btn" data-copy-finding="${esc(f.id)}" aria-describedby="finding-title-${i}">Copy item</button>`
                 : "";
-              return `<article class="finding" data-finding-id="${esc(f.id)}" tabindex="-1" aria-labelledby="finding-sev-${i} finding-title-${i}"><div class="finding-top"><span id="finding-sev-${i}" class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button type="button" data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} <span aria-hidden="true">›</span></button></div><h4 id="finding-title-${i}">${esc(f.title)}</h4><p>${esc(f.reason)}</p><div class="finding-actions"><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label>${itemButton}</div></article>`;
+              const commentButton = `<button type="button" class="copy-checklist-btn" data-copy-comment="${esc(f.id)}" aria-describedby="finding-title-${i}">Copy comment</button>`;
+              return `<article class="finding" data-finding-id="${esc(f.id)}" tabindex="-1" aria-labelledby="finding-sev-${i} finding-title-${i}"><div class="finding-top"><span id="finding-sev-${i}" class="severity ${f.severity}">${f.severity.toUpperCase()}</span><button type="button" data-finding="${esc(f.id)}" class="path-button" aria-controls="diff">${esc(f.path)}${f.line == null ? "" : `:${f.line}`} <span aria-hidden="true">›</span></button></div><h4 id="finding-title-${i}">${esc(f.title)}</h4><p>${esc(f.reason)}</p><div class="finding-actions"><label class="check-action"><input type="checkbox"><span>${esc(f.action)}</span></label><div class="finding-action-buttons">${commentButton}${itemButton}</div></div></article>`;
             })
             .join("");
           return `<section class="finding-group" data-rule-group="${esc(rule)}"><div class="finding-group-header"><div class="finding-group-meta"><code id="finding-group-${groupIndex}" class="finding-rule">${esc(rule)}</code><span class="finding-group-count">${items.length}</span></div><button type="button" class="copy-checklist-btn" data-copy-group="${esc(rule)}" aria-describedby="finding-group-${groupIndex}">Copy checklist</button></div>${cards}</section>`;
@@ -300,12 +301,29 @@ async function copyFindingChecklist(button, items, label, idleLabel) {
     announceCopy("Clipboard unavailable. Use Markdown download instead.");
   }
 }
+async function copyReviewComment(button, finding) {
+  if (!finding) return;
+  try {
+    await navigator.clipboard.writeText(toReviewCommentMarkdown(finding));
+    markCopyState(button, true, "Copy comment");
+    announceCopy(`Copied review comment for ${finding.rule}.`);
+  } catch {
+    markCopyState(button, false, "Copy comment");
+    announceCopy("Clipboard unavailable. Use Markdown download instead.");
+  }
+}
 $("findings").onclick = (event) => {
   const groupButton = event.target.closest?.("[data-copy-group]");
   if (groupButton) {
     const rule = groupButton.dataset.copyGroup;
     const items = visibleFindings.filter((item) => item.rule === rule);
     copyFindingChecklist(groupButton, items, rule, "Copy checklist");
+    return;
+  }
+  const commentButton = event.target.closest?.("[data-copy-comment]");
+  if (commentButton) {
+    const item = visibleFindings.find((entry) => entry.id === commentButton.dataset.copyComment);
+    if (item) copyReviewComment(commentButton, item);
     return;
   }
   const itemButton = event.target.closest?.("[data-copy-finding]");

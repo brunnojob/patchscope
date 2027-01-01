@@ -806,6 +806,13 @@ h1 em {
 .finding-actions .check-action {
   margin-top: 0;
 }
+.finding-action-buttons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+}
 .check-action input {
   accent-color: var(--purple);
   margin: 3px 0 0;
