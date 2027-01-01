@@ -59,6 +59,7 @@ const catalog = {
   "local-data-file": [["medium", "high"], "Added database, dump, backup or key store file"],
   "security-headers": [["medium"], "Helmet removed, or one of its security headers set to false"],
   "kubernetes-resource-limits": [["medium"], "Kubernetes container added without resources.limits, or resource limits removed"],
+  "workflow-script-injection": [["high"], "Untrusted event field interpolated into a workflow run script"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

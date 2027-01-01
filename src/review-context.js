@@ -38,6 +38,28 @@ const unquote = (value) => value.replace(/^(['"])(.*)\1$/, "$2");
 const prInput = /\$\{\{[^}]*github\.(?:event\.pull_request\.(?:head|title|body)|head_ref)\b[^}]*\}\}/;
 const prRef = /\$\{\{[^}]*github\.(?:event\.pull_request\.head\.(?:sha|ref)|head_ref)\b[^}]*\}\}|refs\/pull\//;
 const headRepository = /\$\{\{[^}]*github\.event\.pull_request\.head\.repo\.full_name\b[^}]*\}\}/;
+// Event fields that anyone who opens an issue, comment or pull request can write.
+// https://docs.github.com/en/actions/concepts/security/script-injections
+const untrustedField = String.raw`github\.(?:head_ref|event\.(?:` + [
+  String.raw`(?:issue|pull_request|discussion)\.(?:title|body)`,
+  String.raw`(?:comment|review|review_comment)\.body`,
+  String.raw`pull_request\.head\.(?:ref|label|repo\.default_branch)`,
+  String.raw`(?:workflow_run\.)?(?:head_commit|commits(?:\.\*|\[\d+\]))\.(?:message|(?:author|committer)\.(?:name|email))`,
+  String.raw`workflow_run\.(?:head_branch|display_title)`,
+  String.raw`pages(?:\.\*|\[\d+\])\.page_name`,
+].join("|") + String.raw`))(?![\w.-])`;
+// These read the field but put a boolean or another value into the script.
+const testedField = new RegExp([
+  String.raw`\b(?:contains|startsWith|endsWith)\([^()]*\)`,
+  String.raw`[=!<>]=?\s*${untrustedField}`,
+  String.raw`${untrustedField}\s*(?:[=!]=|[<>]|&&)`,
+].join("|"), "gi");
+const printedField = new RegExp(String.raw`(?<![\w.-])${untrustedField}`, "i");
+// Splitting reads a line once, however many expressions it opens.
+const interpolatesUntrustedField = (text) => text.split("${{").slice(1).some((part) => {
+  const end = part.indexOf("}}");
+  return end >= 0 && printedField.test(part.slice(0, end).replace(/\['([\w-]+)'\]/g, ".$1").replace(/'[^']*'/g, "''").replace(testedField, " "));
+});
 const secretExpression = /\$\{\{[^\r\n}]*\bsecrets\s*(?:\.|\[)[^\r\n}]+\}\}/i;
 
 // Deliberately recognize project/dependency execution, not every shell command.
@@ -59,7 +81,7 @@ export function workflowEntries(file, side = "new") {
     if (indent < 0) continue;
     if (block && indent > block.indent) {
       block.value += `\n${line.text}`;
-      block.script.push({ text: line.text, changed: line.kind !== "context" });
+      block.script.push({ text: line.text, changed: line.kind !== "context", line: line[side] });
       if (line.kind !== "context") {
         block.changed = true;
         block.changedScript.push(line.text);
@@ -85,7 +107,7 @@ export function workflowEntries(file, side = "new") {
     const changed = line.kind !== "context";
     const entry = { key, value, path: [...parents.map((p) => p.key), key],
       indent: indent + (sequenceItem ? 2 : 0), line: line[side], changed, segment, changedScript: changed ? [value] : [],
-      script: /^[|>]/.test(value) ? [] : [{ text: value, changed }] };
+      script: /^[|>]/.test(value) ? [] : [{ text: value, changed, line: line[side] }] };
     entries.push(entry);
     if (/^[|>](?:[+-][1-9]?|[1-9][+-]?)?$/.test(entry.value)) block = entry;
     else if (!entry.value && parents.length < 64) parents.push({ key, indent: entry.indent });
@@ -172,11 +194,11 @@ const unpinnedAction = (entry) => {
 
 const runStep = (entry) => entry.key === "run" && entry.path.at(-2)?.startsWith("@") &&
   (entry.path.length === 2 || entry.path.at(-3) === "steps");
-export function workflowReview(file, { checkActionPins = true, removedChecks = [] } = {}) {
+export function workflowReview(file, { checkActionPins = true, checkPrivilege = true, removedChecks = [] } = {}) {
   if (!isWorkflow(file.path)) return [];
   const entries = workflowEntries(file);
   const findings = [];
-  const privilege = workflowPrivilege(entries);
+  const privilege = checkPrivilege ? workflowPrivilege(entries) : null;
   if (privilege) findings.push(privilege);
   if (checkActionPins) {
     for (const entry of entries.filter(unpinnedAction)) findings.push({ rule: "unpinned-action", severity: "medium", line: entry.line,
@@ -191,6 +213,13 @@ export function workflowReview(file, { checkActionPins = true, removedChecks = [
     title: "A secret is interpolated into a workflow script",
     reason: "An added run command references GitHub Actions secrets directly. The command and secret names are omitted.",
     action: "Pass secrets through a step environment variable and keep values out of arguments, traces, and logs." });
+  // A pull_request_target step that runs pull request text is already a workflow-privilege finding.
+  const injection = runs.filter((entry) => entry.line !== privilege?.line).flatMap((entry) => entry.script)
+    .find(({ text, changed }) => changed && !text.trimStart().startsWith("#") && interpolatesUntrustedField(text));
+  if (injection) findings.push({ rule: "workflow-script-injection", severity: "high", line: injection.line,
+    title: "Event text is interpolated into a workflow script",
+    reason: "An added run command inserts an event field, such as a title, body, commit message or branch name, with ${{ }}. GitHub puts the text into the script before the shell starts, so quotes in the script do not contain it.",
+    action: "Assign the expression to a step environment variable and use the quoted variable in the script." });
   for (const { kind, tools } of removedChecks) {
     const wording = { scan: "security scan" }[kind] ?? `${kind} command`;
     findings.push({ rule: "ci-check-removed", severity: "medium", line: null,

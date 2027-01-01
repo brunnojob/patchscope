@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the configurable `workflow-script-injection` review prompt for workflow `run` steps that interpolate event text, such as an issue title, a comment body or `github.head_ref`, directly into the script (#272).
 - Added the configurable `kubernetes-resource-limits` review prompt for Kubernetes containers added without `resources.limits`, empty `resources: {}` or `limits: {}`, or removed `limits` blocks (#228).
 - `regex-backtracking` now also checks Python `re` and `regex` calls (`compile`, `match`, `search`, `fullmatch`, `findall`, `finditer`, `sub`, `subn`, `split`), including raw strings, `(?P<name>...)` named groups and `re.DOTALL`/`re.S` (#238).
 - `cloud-exposure` also reports Terraform storage that is opened with a `public-read` or `public-read-write` ACL, or that turns off encryption with `encrypted`, `storage_encrypted` or `at_rest_encryption_enabled` (#227).

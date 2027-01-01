@@ -2109,7 +2109,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         );
     }
     const workflowFindings = workflowReview(reviewed, {
-      checkActionPins: config.rules["unpinned-action"] !== "off", removedChecks: removedChecks.get(file.path),
+      checkActionPins: config.rules["unpinned-action"] !== "off",
+      checkPrivilege: config.rules["workflow-privilege"] !== "off", removedChecks: removedChecks.get(file.path),
     });
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
