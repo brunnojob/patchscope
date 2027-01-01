@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `insecure-cookie` also reports Python `set_cookie(...)` calls and `Set-Cookie` header literals that disable `HttpOnly` or `Secure`, or set `SameSite=None` without `Secure`, for example `response.set_cookie("sid", token, httponly=False)` or `response.headers["Set-Cookie"] = "sid=1; SameSite=None"` (#296).
 - `shell-injection` also reports JavaScript and TypeScript `exec` and `execSync` calls whose command contains a `${...}` template value or `+` concatenation, such as `child_process.exec(\`ls ${dir}\`)` or `execSync(\`git checkout ${branch}\`)`.
 - Added the configurable `csrf-disabled` review prompt for disabled CSRF protection (`csrf: false`, `WTF_CSRF_ENABLED = False`, `@csrf_exempt`, `skip_before_action :verify_authenticity_token`, Spring `.csrf().disable()`) and removed `protect_from_forgery` / `CsrfViewMiddleware` (#301).
 - Added a **Copy comment** button on each Workbench finding card to copy a single finding as a ready-to-paste Markdown PR review comment with severity, rule ID, file/line reference and suggested check (#282).
