@@ -205,3 +205,13 @@ test("debug containers and unrelated infrastructure maps do not require workload
   ])), []);
   assert.deepEqual(findings(added("infra/settings.yaml", ["resources: {}", "limits: {}"])), []);
 });
+
+test("deleting a sidecar does not report a loss of limits on the remaining container", () => {
+  const diff = [
+    "diff --git a/k8s/pod.yaml b/k8s/pod.yaml", "--- a/k8s/pod.yaml", "+++ b/k8s/pod.yaml",
+    "@@ -1,11 +1,3 @@", "   containers:", "   - name: keep", "     image: app:1",
+    "-  - name: retired", "-    image: sidecar:1", "-    env:", "-      - name: MODE", "-        value: test",
+    "-    resources:", "-      limits:", "-        cpu: 1",
+  ].join("\n");
+  assert.deepEqual(findings(diff), []);
+});
