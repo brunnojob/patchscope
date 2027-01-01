@@ -40,3 +40,19 @@ export function toChecklistMarkdown(findings, label) {
   for (const finding of findings) lines.push(...findingMarkdown(finding));
   return lines.join("\n").trimEnd() + "\n";
 }
+
+export function toReviewCommentMarkdown(finding) {
+  if (!finding) return "";
+  const severity = String(finding.severity ?? "").toUpperCase();
+  const location = `${markdownLiteral(finding.path)}${finding.line == null ? "" : `:${finding.line}`}`;
+  return [
+    `**[${markdownText(severity)}]** ${markdownLiteral(finding.rule)} — ${markdownText(finding.title)}`,
+    "",
+    `Location: ${location}`,
+    "",
+    markdownText(finding.reason),
+    "",
+    `**Suggested check:** ${markdownText(finding.action)}`,
+    "",
+  ].join("\n");
+}
