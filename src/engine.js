@@ -1155,14 +1155,27 @@ function runsDynamicJavaScript(text) {
 }
 
 const prototypeWrite = /(?:\.\s*__proto__|\[\s*["']__proto__["']\s*\]|\bconstructor\s*\.\s*prototype)(?:\s*\.\s*[\w$]+|\s*\[[^\]]*\])*\s*=(?![=>])/;
-const requestMerge = /(?<![\w$])(?:Object\s*\.\s*assign\s*\(\s*\{\s*\}\s*,|(?:merge|mergeWith|deepMerge|deepmerge|mergeDeep|defaultsDeep|deepExtend)\s*\()[^;()]*(?<=[(,]\s*)(?:req|request)\s*\.\s*(?:body|query|params)(?:\s*\.\s*[\w$]+)*\s*(?=[,)])/;
+const requestMergeCall = /(?<![\w$.])(?:Object\s*\.\s*assign|(?:[\w$]+\s*\.\s*)?(?:merge|mergeWith|deepMerge|deepmerge|mergeDeep|defaultsDeep|deepExtend)|(?:_|lodash)\s*\.\s*(?:set|setWith))\s*\(/g;
+const directRequestArg = /^\s*(?:req|request|ctx(?:\s*\.\s*(?:req|request))?)\s*\.\s*(?:body|query|params)(?:\s*\.\s*[\w$]+)*\s*$/;
+const nullProtoTarget = /^\s*Object\s*\.\s*create\s*\(\s*null\s*\)\s*$/;
 
 function pollutesPrototype(text) {
-  if (!/__proto__|\bprototype\b|\b(?:assign|merge\w*|deep\w*|defaultsDeep)\s*\(/.test(text)) return false;
+  if (!/__proto__|\bprototype\b|\b(?:assign|merge\w*|deep\w*|defaultsDeep|set(?:With)?)\s*\(/.test(text)) return false;
   // Blank comments and strings, except the "__proto__" key of a bracket write.
   const code = text.replace(/\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
     (token) => /^["']__proto__["']$/.test(token) ? token : " ");
-  return prototypeWrite.test(code) || requestMerge.test(code);
+  if (prototypeWrite.test(code)) return true;
+  for (const match of code.matchAll(requestMergeCall)) {
+    const args = callArguments(code, match.index + match[0].length);
+    if (args.length < 2) continue;
+    if (/\bassign\s*\($/.test(match[0]) && nullProtoTarget.test(args[0])) continue;
+    if (/\bset(?:With)?\s*\($/.test(match[0])) {
+      if (directRequestArg.test(args[1])) return true;
+      continue;
+    }
+    if (args.slice(1).some((arg) => directRequestArg.test(arg))) return true;
+  }
+  return false;
 }
 
 const cookiePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
