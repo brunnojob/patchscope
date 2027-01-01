@@ -15,6 +15,7 @@ export const ruleIds: readonly [
   "route-guard-removed", "install-script", "sensitive-log", "open-redirect", "xxe", "pipe-to-shell", "private-ip",
   "local-data-file",
   "security-headers",
+  "kubernetes-resource-limits",
 ];
 export type RuleId = typeof ruleIds[number];
 

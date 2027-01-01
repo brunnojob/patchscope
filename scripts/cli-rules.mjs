@@ -58,6 +58,7 @@ const catalog = {
   "private-ip": [["low"], "Private IPv4 address added to a config or deployment file"],
   "local-data-file": [["medium", "high"], "Added database, dump, backup or key store file"],
   "security-headers": [["medium"], "Helmet removed, or one of its security headers set to false"],
+  "kubernetes-resource-limits": [["medium"], "Kubernetes container added without resources.limits, or resource limits removed"],
 };
 
 export const listRules = () => ruleIds.map((id) => {

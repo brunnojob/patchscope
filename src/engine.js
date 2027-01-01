@@ -847,6 +847,147 @@ function kubernetesEscalation(file) {
   return found;
 }
 
+const k8sEmptyResources = /^\s*(?:resources|limits)\s*:\s*\{\s*\}(?:\s+#.*)?$/;
+const k8sContainerList = /^(\s*)(?:containers|initContainers)\s*:(?:\s+#.*)?$/;
+const k8sLimitEntry = /^\s*(?:cpu|memory|ephemeral-storage|nvidia\.com\/\S+)\s*:\s*\S+/;
+const k8sInlineLimits = /\blimits\s*:\s*\{[^}]*\S[^}]*\}/;
+
+function missingKubernetesResourceLimits(file) {
+  // Ephemeral containers cannot specify resources. A path alone (e.g. infra/)
+  // also does not establish that an empty map belongs to a workload.
+  let workload = false;
+  let ephemeral = false;
+  let resourceBlock = false;
+  const scoped = [];
+  for (const entry of file.lines) {
+    const { kind, text, new: line } = entry;
+    if (kind === "hunk") workload = ephemeral = resourceBlock = false;
+    if (/^\s*ephemeralContainers\s*:/.test(text)) ephemeral = true;
+    if (k8sContainerList.test(text)) {
+      workload = true;
+      ephemeral = false;
+    }
+    if (/^\s*resources\s*:/.test(text)) resourceBlock = true;
+    if (ephemeral || !(workload || resourceBlock)) continue;
+    scoped.push(entry);
+    if (kind === "add" && workload && k8sEmptyResources.test(text)) {
+      return {
+        line,
+        title: "A Kubernetes container sets empty resource limits",
+        reason: "An added line sets resources: {} or limits: {}, leaving CPU and memory unbounded.",
+        action: "Set CPU and memory limits under resources.limits so a single container cannot exhaust node resources.",
+      };
+    }
+  }
+
+  let removedLimitsLine = null;
+  let addedLimits = false;
+  for (const { kind, text, old: oldLine, new: newLine } of scoped) {
+    if (kind === "remove" && /^\s*limits\s*:(?:\s+#.*)?$/.test(text) && removedLimitsLine === null)
+      removedLimitsLine = newLine ?? oldLine;
+    if (kind === "add" && (/^\s*limits\s*:(?!\s*\{\s*\})/.test(text) || k8sInlineLimits.test(text)))
+      addedLimits = true;
+  }
+  if (removedLimitsLine !== null && !addedLimits) {
+    return {
+      line: removedLimitsLine,
+      title: "Kubernetes resource limits were removed",
+      reason: "A removed limits block leaves the container without CPU or memory bounds in this patch.",
+      action: "Keep CPU and memory limits under resources.limits, or confirm they are set by a LimitRange or overlay.",
+    };
+  }
+
+  const isNewFile = file.status === "added";
+  let listIndent = -1;
+  let container = null;
+
+  const checkContainer = (complete) => {
+    if (!container || !complete || !container.added || !container.hasImage || container.hasLimits) return null;
+    return {
+      line: container.line,
+      title: "A Kubernetes container has no resource limits",
+      reason: "An added container definition specifies an image without resources.limits, so it can consume unbounded node CPU or memory.",
+      action: "Add resources.limits (cpu and memory) to the container, or confirm defaults are enforced by a namespace LimitRange.",
+    };
+  };
+
+  for (const entry of file.lines) {
+    if (entry.kind === "remove") continue;
+    if (entry.kind === "hunk") {
+      const found = checkContainer(isNewFile);
+      if (found) return found;
+      container = null;
+      listIndent = -1;
+      continue;
+    }
+    const text = entry.text;
+    const trimmed = text.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const indent = text.search(/\S/);
+
+    const listMatch = k8sContainerList.exec(text);
+    if (listMatch) {
+      const found = checkContainer(true);
+      if (found) return found;
+      container = null;
+      listIndent = listMatch[1].length;
+      continue;
+    }
+
+    if (listIndent >= 0 && indent <= listIndent && !trimmed.startsWith("-")) {
+      const found = checkContainer(true);
+      if (found) return found;
+      container = null;
+      listIndent = -1;
+      continue;
+    }
+
+    if (listIndent >= 0) {
+      const itemMatch = /^(\s*)-\s+(.*)$/.exec(text);
+      if (itemMatch && (!container || itemMatch[1].length <= container.indent)) {
+        const found = checkContainer(true);
+        if (found) return found;
+        container = {
+          indent: itemMatch[1].length,
+          line: entry.new,
+          added: entry.kind === "add",
+          hasImage: /^image\s*:\s*\S+/.test(itemMatch[2]),
+          hasLimits: false,
+          inResources: false,
+          resourcesIndent: -1,
+          inLimits: false,
+          limitsIndent: -1,
+        };
+        continue;
+      }
+      if (container) {
+        if (/^\s*image\s*:\s*\S+/.test(text)) container.hasImage = true;
+        if (k8sInlineLimits.test(text)) container.hasLimits = true;
+        if (/^\s*resources\s*:/.test(text)) {
+          container.inResources = true;
+          container.resourcesIndent = indent;
+          container.inLimits = false;
+          if (/\{\{/.test(text)) container.hasLimits = true;
+        } else if (container.inResources) {
+          if (indent <= container.resourcesIndent) {
+            container.inResources = false;
+            container.inLimits = false;
+          } else if (/\{\{/.test(text)) {
+            container.hasLimits = true;
+          } else if (/^\s*limits\s*:(?!\s*\{\s*\})/.test(text)) {
+            container.inLimits = true;
+            container.limitsIndent = indent;
+          } else if (container.inLimits) {
+            if (indent <= container.limitsIndent) container.inLimits = false;
+            else if (k8sLimitEntry.test(text)) container.hasLimits = true;
+          }
+        }
+      }
+    }
+  }
+  return checkContainer(isNewFile);
+}
+
 const taskMarker = /\b(?:TODO|FIXME|HACK)\b/i;
 const taskReference = /#\d+\b|\b[A-Z][A-Z0-9_]*-\d+\b/;
 
@@ -2025,6 +2166,9 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
       const escalation = kubernetesEscalation(file);
       if (escalation)
         emit("kubernetes-privileged", escalation.severity, file, escalation.line, escalation.title, escalation.reason, escalation.action);
+      const limits = missingKubernetesResourceLimits(file);
+      if (limits)
+        emit("kubernetes-resource-limits", "medium", file, limits.line, limits.title, limits.reason, limits.action);
     }
     if (nonTestSource) {
       for (const { severity, line, title, reason, action } of cloudExposure(file))
