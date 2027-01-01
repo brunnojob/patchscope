@@ -1206,6 +1206,27 @@ function deserializesObjects(text, ruamel) {
   return false;
 }
 
+const phpPath = (path) => /\.(?:php\d?|phtml)$/i.test(path);
+// #[ starts an attribute, not a comment.
+const phpTokens = /\/\/.*|#(?!\[).*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g;
+const phpUnserialize = /(?<![\w$\\]|->|::|\bfunction\s)\\?unserialize\s*\(/gi;
+const limitedPhpClasses = /"allowed_classes"\s*=>\s*(?:false\b|\[|array\s*\()/i;
+
+function unserializesPhpObjects(text) {
+  if (!/unserialize/i.test(text)) return false;
+  const code = text.replace(phpTokens, (token) => (/^["'`]/.test(token)
+    ? token.slice(1, -1) === "allowed_classes" ? '"allowed_classes"' : '""' : ""));
+  for (const match of code.matchAll(phpUnserialize)) {
+    const start = match.index + match[0].length;
+    const args = callArguments(code, start);
+    // A call that continues on the next line may still limit the classes there.
+    if (code[start + args.join(",").length] !== ")") continue;
+    // unserialize(serialize($x)) only copies a value.
+    if (!/^\s*\\?serialize\s*\(/i.test(args[0]) && !args.slice(1).some((value) => limitedPhpClasses.test(value))) return true;
+  }
+  return false;
+}
+
 // Files that usually hold secrets. An ignore pattern that covers one of them protects it.
 const secretFiles = [
   ".env", ".env.local", ".env.production", ".envrc", "server.pem", "server.key", "private.key", "keystore.p12", "keystore.pfx",
@@ -2163,6 +2184,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const sqlSource = nonTestSource && config.rules["sql-injection"] !== "off" && sqlConcatPath(file.path);
     const pythonSource = nonTestSource && config.rules["unsafe-deserialization"] !== "off" && pythonPath(file.path);
     const ruamel = pythonSource && usesRuamel(file);
+    const phpSource = nonTestSource && phpPath(file.path);
     const xxeSource = nonTestSource && config.rules.xxe !== "off" &&
       (jsDynamicCode || pythonPath(file.path) || javaPath(file.path));
     const sqlStatements = sqlFile(file.path) ? readSqlFile(file) : null;
@@ -2390,6 +2412,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Data is deserialized with a loader that can run code",
           "An added line calls pickle or loads YAML without SafeLoader, which can build arbitrary Python objects; context determines whether it is unsafe.",
           "Use yaml.safe_load() for YAML and json.loads() for data exchange, or confirm that the input can only come from a trusted source.",
+        );
+      if (phpSource && unserializesPhpObjects(text))
+        addOnce(
+          "unsafe-deserialization",
+          "medium",
+          "Data is unserialized into objects of any class",
+          "An added line calls unserialize() without limiting allowed_classes, so the data can create objects and run their magic methods; context determines whether it is unsafe.",
+          "Use json_decode() for data exchange, or pass ['allowed_classes' => false] when no objects are needed.",
         );
       if (xxeSource && parsesUnsafeXml(text, file.path))
         addOnce(

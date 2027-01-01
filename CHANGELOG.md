@@ -13,6 +13,7 @@
 - `ci-check-removed` now also reports test and security scan steps removed from a workflow, such as `npm test`, `pytest`, `go test`, `cargo test`, CodeQL and PatchScope, as commands or as `uses` steps. The finding names the tools. A check that moves to another workflow or composite action in the same patch is no longer reported (#235).
 - Added the configurable `open-redirect` review prompt for added JavaScript, TypeScript and Python redirects and `Location` headers whose target comes from request input (#190).
 - Added the configurable `xxe` review prompt for explicit XML parser settings that permit DTDs or external entities in JavaScript, TypeScript, Python and Java (#192).
+- `unsafe-deserialization` also reports PHP `unserialize()` calls that do not limit `allowed_classes` (#274).
 - Added the configurable `pipe-to-shell` review prompt for added shell scripts, Dockerfiles and workflows that pipe a `curl` or `wget` download into a shell or run it through `$(...)` or `<(...)`, and made the `tls` rule recognize `wget --no-check-certificate` (#187).
 - `destructive-sql` also reports a column dropped without the word `COLUMN`, such as `ALTER TABLE users DROP email` (#229).
 - The `tls` rule reports Go settings that explicitly skip certificate verification (#186).
