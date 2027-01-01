@@ -1150,6 +1150,15 @@ function pollutesPrototype(text) {
 
 const cookiePath = (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
 const cookieCodeToken = /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*?(?:\1|$)/g;
+const pythonCookieToken = /#.*|(["'])(?:\\.|(?!\1)[^\\])*?(?:\1|$)/g;
+
+const insecureCookieAttributes = (literals, index) => {
+  const attributes = literals[index]?.split(";").slice(1).map(value => value.trim());
+  if (!attributes) return false;
+  if (attributes.some(value => /^(?:httponly|secure)\s*=\s*false$/i.test(value))) return true;
+  return attributes.some(value => /^samesite\s*=\s*none$/i.test(value)) &&
+    !attributes.some(value => /^secure(?:\s*=.*)?$/i.test(value));
+};
 
 // Helmet options, with their older and newer names.
 const disabledHeader = /(?<![\w$.])(?:contentSecurityPolicy|frameguard|xFrameOptions|hsts|strictTransportSecurity|noSniff|xContentTypeOptions|xssFilter|xXssProtection)\s*:\s*false\b/;
@@ -1174,11 +1183,7 @@ function insecureCookie(text) {
   });
   for (const match of code.matchAll(/\b(?:setHeader|header|append|set)\s*\(\s*\x00(\d+)\x00\s*,\s*\x00(\d+)\x00\s*\)/gi)) {
     if (literals[match[1]]?.toLowerCase() !== "set-cookie") continue;
-    const attributes = literals[match[2]]?.split(";").slice(1).map(value => value.trim());
-    if (!attributes) continue;
-    if (attributes.some(value => /^(?:httponly|secure)\s*=\s*false$/i.test(value))) return true;
-    if (attributes.some(value => /^samesite\s*=\s*none$/i.test(value)) &&
-        !attributes.some(value => /^secure(?:\s*=.*)?$/i.test(value))) return true;
+    if (insecureCookieAttributes(literals, match[2])) return true;
   }
   for (const match of code.matchAll(/\bres\s*\.\s*cookie\s*\(\s*[^(),;{}]+,\s*[^(),;{}]+,\s*\{([^{};]*)\}\s*\)/g)) {
     const options = new Map();
@@ -1192,6 +1197,33 @@ function insecureCookie(text) {
     if (options.get("httpOnly") === "false" || options.get("secure") === "false") return true;
     const sameSite = /^\x00(\d+)\x00$/.exec(options.get("sameSite"));
     if (sameSite && literals[sameSite[1]]?.toLowerCase() === "none" && !options.has("secure")) return true;
+  }
+  return false;
+}
+
+function insecurePythonCookie(text) {
+  if (!/cookie/i.test(text) || text.includes("\0")) return false;
+  const literals = [];
+  const code = text.replace(pythonCookieToken, (token) => {
+    if (token.startsWith("#")) return " ";
+    const literal = token.length > 1 && token[0] === token.at(-1) && !token.includes("\\")
+      ? token.slice(1, -1) : undefined;
+    return "\0" + (literals.push(literal) - 1) + "\0";
+  });
+  for (const match of code.matchAll(/\bset_cookie\s*\(([^()]*)\)/g)) {
+    const options = new Map();
+    for (const field of match[1].split(",").filter(value => value.trim())) {
+      const keyword = /^\s*([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/.exec(field);
+      if (keyword) options.set(keyword[1].toLowerCase(), keyword[2]);
+    }
+    if (options.get("httponly") === "False" || options.get("secure") === "False") return true;
+    const sameSite = /^\x00(\d+)\x00$/.exec(options.get("samesite") ?? "");
+    if (sameSite && literals[sameSite[1]]?.toLowerCase() === "none" && options.get("secure") !== "True") return true;
+  }
+  const headerPair = /\x00(\d+)\x00\s*(?:\]\s*=|:)\s*\x00(\d+)\x00|\.\s*(?:append|set|add)\s*\(\s*\x00(\d+)\x00\s*,\s*\x00(\d+)\x00/gi;
+  for (const match of code.matchAll(headerPair)) {
+    if (literals[match[1] ?? match[3]]?.toLowerCase() !== "set-cookie") continue;
+    if (insecureCookieAttributes(literals, match[2] ?? match[4])) return true;
   }
   return false;
 }
@@ -2569,12 +2601,13 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added option sets a Helmet header, such as Content-Security-Policy or X-Frame-Options, to false.",
           "Keep the header and relax only the directive that causes the problem, or confirm that a proxy sets it.",
         );
-      if (nonTestSource && cookiePath(file.path) && insecureCookie(text))
+      if (nonTestSource && (cookiePath(file.path) ? insecureCookie(text)
+          : pythonPath(file.path) && insecurePythonCookie(text)))
         addOnce(
           "insecure-cookie",
           "medium",
           "A cookie is configured without secure attributes",
-          "An added res.cookie or Set-Cookie line disables HttpOnly or Secure, or sets SameSite=None without Secure.",
+          "An added res.cookie, set_cookie or Set-Cookie line disables HttpOnly or Secure, or sets SameSite=None without Secure.",
           "Enable HttpOnly and Secure, use SameSite=Lax or Strict unless cross-site use needs SameSite=None with Secure, and avoid disabling cookie protections.",
         );
       if (pythonSource && deserializesObjects(text, ruamel))

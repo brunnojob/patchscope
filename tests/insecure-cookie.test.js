@@ -99,6 +99,39 @@ test("one finding per file reports the first insecure cookie line", () => {
   assert.equal(findings[0].line, 1);
 });
 
+test("Python set_cookie calls and Set-Cookie headers are flagged when hardening is disabled", () => {
+  for (const line of [
+    'response.set_cookie("sid", token, httponly=False)',
+    "response.set_cookie('sid', token, secure=False)",
+    'response.set_cookie("sid", token, samesite="None")',
+    "response.set_cookie('sid', token, samesite='none', httponly=True)",
+    'response.headers["Set-Cookie"] = "sid=1; SameSite=None"',
+    'response.headers.append("Set-Cookie", "sid=1; Secure=false")',
+    '"{0}".format() if False else headers.update({"Set-Cookie": "sid=1; HttpOnly=false"})',
+  ]) {
+    const findings = found(line, "app/views.py");
+    assert.equal(findings.length, 1, line);
+    assert.equal(findings[0].line, 1, line);
+    assert.equal(findings[0].severity, "medium", line);
+    assert.match(findings[0].action, /HttpOnly|Secure/);
+  }
+});
+
+test("hardened Python cookie calls, comments, strings and other Python files are not flagged", () => {
+  for (const line of [
+    'response.set_cookie("sid", token, httponly=True, secure=True, samesite="Strict")',
+    'response.set_cookie("sid", token, samesite="None", secure=True)',
+    'response.set_cookie("sid", token, secure=settings.PRODUCTION)',
+    "# response.set_cookie('sid', token, httponly=False)",
+    `doc = "response.set_cookie('sid', token, httponly=False)"`,
+    'response.headers["Set-Cookie"] = "sid=1; SameSite=None; Secure; HttpOnly"',
+    'logger.info("Set-Cookie", "sid=1; SameSite=None")',
+  ]) assert.equal(found(line, "app/views.py").length, 0, line);
+  for (const path of ["tests/views.py", "docs/views.py", "fixtures/views.py", "app/views.go", "app/views.rb"]) {
+    assert.equal(found('response.set_cookie("sid", token, httponly=False)', path).length, 0, path);
+  }
+});
+
 test("only literal attributes and options belonging to the cookie call count", () => {
   for (const line of [
     `const example = 'res.setHeader("Set-Cookie", "sid=1; SameSite=None")';`,
