@@ -96,3 +96,49 @@ test("only the selected YAML loader and an actual ruamel binding affect the rule
   assert.equal(found("data = yaml.load(Loader=yaml.SafeLoader, stream=data)").length, 0);
   assert.equal(found("data = yaml.load(read(x, y), Loader=yaml.SafeLoader)").length, 0);
 });
+
+test("PHP unserialize calls that can create any object are flagged", () => {
+  for (const line of [
+    "$user = unserialize($_COOKIE['user']);",
+    "$user = \\unserialize($data);",
+    "'status'=>unserialize($row['status']),",
+    "$data = $ok ? null :unserialize($raw);",
+    "return unserialize(base64_decode($data), ['allowed_classes' => true]);",
+    "$data = @unserialize($raw, ['max_depth' => 10]);",
+    "$data = unserialize($raw, $options);",
+    "$data = unserialize($raw); // not ['allowed_classes' => false] yet",
+    "$a = unserialize($x, ['allowed_classes' => false]); $b = unserialize($y);",
+  ]) {
+    const result = found(line, "src/Session.php");
+    assert.equal(result.length, 1, line);
+    assert.equal(result[0].line, 2);
+    assert.equal(result[0].severity, "medium");
+    assert.match(result[0].action, /json_decode\(\).*'allowed_classes' => false/);
+  }
+});
+
+test("limited PHP unserialize calls, methods, copies, comments and strings are not flagged", () => {
+  for (const line of [
+    "$data = unserialize($raw, ['allowed_classes' => false]);",
+    "$data = unserialize($raw, [\"allowed_classes\" => FALSE, 'max_depth' => 10]);",
+    "$data = unserialize($raw, array('allowed_classes' => array('DateTime')));",
+    "$data = unserialize($raw, ['allowed_classes' => [Money::class, Currency::class]]);",
+    "$data = unserialize($raw, options: ['allowed_classes' => false]);",
+    "$copy = unserialize(serialize($order));",
+    "$data = $this->serializer->unserialize($raw);",
+    "$data = Codec::unserialize($raw);",
+    "public function unserialize($data) {",
+    "$data = maybe_unserialize($raw);",
+    "if (function_exists('unserialize')) {",
+    "$data = json_decode($raw); // was unserialize($raw)",
+    "$data = json_decode($raw); # was unserialize($raw)",
+    "$data = json_decode($raw); /* was unserialize($raw) */",
+    "echo 'call unserialize($raw) here';",
+    // The options can follow on the next line.
+    "$data = unserialize(",
+    "$data = unserialize($raw,",
+  ])
+    assert.equal(found(line, "src/Session.php").length, 0, line);
+  for (const path of ["tests/SessionTest.php", "docs/session.php", "fixtures/session.php", "src/session.js", "src/session.py"])
+    assert.equal(found("$user = unserialize($data);", path).length, 0, path);
+});

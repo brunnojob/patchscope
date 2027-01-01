@@ -16,6 +16,7 @@ export const ruleIds: readonly [
   "local-data-file",
   "security-headers",
   "kubernetes-resource-limits",
+  "workflow-script-injection",
 ];
 export type RuleId = typeof ruleIds[number];
 

@@ -36,7 +36,31 @@ test("certificates, public keys, other files, tests, docs and fixtures are not f
     assert.deepEqual(find(binary(path)), [], path);
 });
 
+test("an added credential file is a high finding that names what to ignore", () => {
+  for (const [path, ignored] of [
+    ["id_rsa", "id_rsa"], ["deploy/keys/id_ed25519", "id_ed25519"], ["id_dsa", "id_dsa"], [".ssh/id_ecdsa_sk", "id_ecdsa_sk"],
+    ["credentials.json", "credentials.json"], ["config/service-account.json", "service-account.json"],
+    ["home/.aws/credentials", ".aws/credentials"], [".netrc", ".netrc"], [".pypirc", ".pypirc"], ["www/.htpasswd", ".htpasswd"],
+  ]) {
+    const [finding, ...rest] = find(text(path, ["value"]));
+    assert.deepEqual(rest, [], path);
+    assert.equal(finding.severity, "high", path);
+    assert.equal(finding.title, "A credential file was added");
+    assert.ok(finding.action.includes(`add ${ignored} to .gitignore`), finding.action);
+  }
+});
+
+test("public keys, examples, translations and similar names are not credential files", () => {
+  for (const path of ["id_rsa.pub", "keys/id_ed25519.pub", "credentials.example.json", "credentials.sample.json",
+    "credentials.json.example", "credentials.json.enc", "src/credentials.js", "aws-credentials.json", "src/id_rsa/index.js",
+    "aws/credentials", "my.netrc", ".htaccess", ".npmrc", "locales/en/credentials.json", "src/i18n/credentials.json",
+    "schemas/credentials.json", "docs/credentials.json", "tests/id_rsa", "fixtures/id_rsa", "testdata/.netrc"])
+    assert.deepEqual(find(text(path, ["value"])), [], path);
+});
+
 test("only newly added files count", () => {
+  assert.deepEqual(find(text("credentials.json", ["value"], "a/credentials.json")), []);
+  assert.deepEqual(find("diff --git a/id_rsa b/id_rsa\ndeleted file mode 100644\n--- a/id_rsa\n+++ /dev/null\n@@ -1 +0,0 @@\n-value"), []);
   assert.deepEqual(find("diff --git a/app.db b/app.db\nindex 1111111..2222222 100644\nBinary files a/app.db and b/app.db differ"), []);
   assert.deepEqual(find("diff --git a/app.db b/app.db\ndeleted file mode 100644\nindex 1111111..0000000\nBinary files a/app.db and /dev/null differ"), []);
 });

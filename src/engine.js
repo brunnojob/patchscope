@@ -1206,6 +1206,27 @@ function deserializesObjects(text, ruamel) {
   return false;
 }
 
+const phpPath = (path) => /\.(?:php\d?|phtml)$/i.test(path);
+// #[ starts an attribute, not a comment.
+const phpTokens = /\/\/.*|#(?!\[).*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g;
+const phpUnserialize = /(?<![\w$\\]|->|::|\bfunction\s)\\?unserialize\s*\(/gi;
+const limitedPhpClasses = /"allowed_classes"\s*=>\s*(?:false\b|\[|array\s*\()/i;
+
+function unserializesPhpObjects(text) {
+  if (!/unserialize/i.test(text)) return false;
+  const code = text.replace(phpTokens, (token) => (/^["'`]/.test(token)
+    ? token.slice(1, -1) === "allowed_classes" ? '"allowed_classes"' : '""' : ""));
+  for (const match of code.matchAll(phpUnserialize)) {
+    const start = match.index + match[0].length;
+    const args = callArguments(code, start);
+    // A call that continues on the next line may still limit the classes there.
+    if (code[start + args.join(",").length] !== ")") continue;
+    // unserialize(serialize($x)) only copies a value.
+    if (!/^\s*\\?serialize\s*\(/i.test(args[0]) && !args.slice(1).some((value) => limitedPhpClasses.test(value))) return true;
+  }
+  return false;
+}
+
 // Files that usually hold secrets. An ignore pattern that covers one of them protects it.
 const secretFiles = [
   ".env", ".env.local", ".env.production", ".envrc", "server.pem", "server.key", "private.key", "keystore.p12", "keystore.pfx",
@@ -1213,11 +1234,18 @@ const secretFiles = [
   "secrets.yml", "secrets.yaml", "service-account.json", "terraform.tfstate", "terraform.tfvars", ".npmrc", ".netrc", ".pypirc", ".htpasswd",
 ];
 
+// SSH keys and the login files of common tools, by their exact name, so id_rsa.pub and credentials.example.json do not match.
+const credentialFile = /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|credentials\.json|service-account\.json|\.aws\/credentials|\.netrc|\.pypirc|\.htpasswd)$/;
+// Here credentials.json holds interface texts or a schema.
+const translationOrSchemaPath = /(?:^|\/)(?:locales?|i18n|l10n|lang|languages?|translations?|messages|schemas?)\//i;
 // Local databases, dumps and backups, then key stores. The patch has no readable content for most of them.
 const localDataFile = /(?:\.(sqlite3?|db3?|dump|bak|sql\.(?:gz|bz2|xz|zip))|\.(p12|pfx|jks|keystore|pem))$/i;
 
 function addedDataFile(file) {
-  const match = file.status === "added" && localDataFile.exec(file.path);
+  if (file.status !== "added") return null;
+  if (credentialFile.test(file.path) && !(/\.json$/.test(file.path) && translationOrSchemaPath.test(file.path)))
+    return { credential: file.path.endsWith(".aws/credentials") ? ".aws/credentials" : file.path.split("/").at(-1) };
+  const match = localDataFile.exec(file.path);
   if (!match) return null;
   const text = file.lines.map((line) => line.text).join("\n");
   // Certificates and public keys are meant to be shared.
@@ -1378,6 +1406,18 @@ function weakCryptoJs(text) {
   });
   return /\bcreateHash\s*\(\s*WEAK_HASH\s*[,)]/.test(code) ||
     (/(?<![\w$.])Math\s*\.\s*random\s*\(/.test(code) && secretName.test(code));
+}
+
+// Node's createCipher and createDecipher. node-forge has a safe method with the same name, so another
+// receiver is not reported, and a call without a receiver needs a literal algorithm name.
+const legacyCipherCall = /(?:(?<![\w$])[\w$]*[Cc]rypto|(?<![\w$.])require\s*\(\s*"crypto"\s*\))\s*(?:\?\s*)?\.\s*create(?:Cipher|Decipher)\s*\(|(?<![\w$.])create(?:Cipher|Decipher)\s*\(\s*""/;
+function legacyCipherJs(text) {
+  if (!/create(?:Cipher|Decipher)\b/.test(text)) return false;
+  const code = text.replace(cookieCodeToken, (token) => {
+    if (token.startsWith("/")) return " ";
+    return /^(["'`])(?:node:)?crypto\1$/.test(token) ? '"crypto"' : '""';
+  });
+  return legacyCipherCall.test(code);
 }
 
 function weakCryptoPython(text) {
@@ -1544,6 +1584,7 @@ const sqlKeyword = /\b(?:select|insert|update|delete)\b/i;
 const sqlTokens = {
   c: /\/\/.*|\/\*.*?(?:\*\/|$)|(["'`])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
   hash: /#.*|(["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
+  python: /#.*|("""|'''|["'])(?:\\.|(?!\1)[^\\])*(?:\1|\\?$)/g,
 };
 // Uppercase keywords read as SQL. Other casing needs more structure, or a query
 // call around it, because prose such as "Select a file from" looks similar.
@@ -1561,22 +1602,58 @@ const numericCall = /(?<![\w$.])(?:str\(\s*int\([^()]*\)\s*\)|(?:Number|parseInt
 // "$" + index writes a numbered placeholder, "$" + req.query.id does not.
 const inputField = /^[\s()]*[\w$]+(?:\.[\w$]+)*(?:\[|\.(?![\w$]*(?:length|index|idx|count)\b)[\w$]+[\s()]*$)/i;
 
+const pythonPrefix = /(?<!\w)[bfrtu]{1,2}$/i;
+// ",".join("?" * len(ids)), ",".join(["%s"] * n) and ",".join("?" for _ in ids).
+const pythonPlaceholderList = /(?:"[^"]*"|'[^']*')\.join\(\s*[[(]?\s*(["'])(?:\?|%s)\1\s*(?:,?\s*[\])]\s*)?(?:\*\s*(?:\w+\([^()]*\)|[\w.]+)|for\s+\w+\s+in\s+(?:\w+\([^()]*\)|[\w.]+))\s*\]?\s*\)/g;
+const pythonLength = /(?<![\w.])len\([^()]*\)/g;
+// A class constant, a table name of SQLAlchemy, a placeholder list, a literal or a choice between two literals.
+const pythonFixedPart = /^(?:(?:self|cls)\._*[A-Z][A-Z\d_]+|(?:\w+\.)*__tablename__|(?:\w+_)?placeholders?|(["'])[^"']*\1(?:\s+if\s.+\selse\s+(["'])[^"']*\2)?)$/;
+const fixedPythonSqlPart = (value) => fixedSqlPart.test(value) || pythonFixedPart.test(value.trim());
+
+// Whether % or .format() after a SQL string puts a value into it. In
+// execute("... %s", (id,)) a comma follows the string, and the driver binds the value.
+function formatsPythonSql(sql, rest) {
+  let fields;
+  let values;
+  if (/^\s*%(?!=)/.test(rest)) {
+    fields = [...sql.matchAll(/%(?:\(\w*\))?[-+ #\d.]*([a-z%])/gi)].map((field) => field[1]).filter((type) => type !== "%")
+      .map((type) => /[sra]/.test(type));
+    const right = rest.replace(/^\s*%\s*/, "");
+    values = right[0] === "(" ? callArguments(right, 1) : callArguments(right, 0).slice(0, 1);
+  } else if (/^\s*\.format\(/.test(rest)) {
+    fields = [...sql.replace(/\{\{|\}\}/g, "").matchAll(/\{([^{}]*)\}/g)].map((field) => !/:[\d,.]*[df]$/.test(field[1]));
+    values = callArguments(rest, rest.indexOf("(") + 1).map((value) => value.replace(/^\s*\w+\s*=(?!=)/, ""));
+  } else return false;
+  values = values.filter((value) => value.trim());
+  // With as many values as fields, a value for %d does not count.
+  const paired = rest.trimStart()[0] === "%" && fields.length === values.length;
+  return fields.includes(true) && values.some((value, index) => (!paired || fields[index]) && !fixedPythonSqlPart(value));
+}
+
 // Follow each string and the values joined to it on one line. Tagged templates
 // are skipped because tags such as sql`...` normally bind values as parameters.
 function buildsSqlFromValues(text, path) {
   if (!sqlKeyword.test(text)) return false;
   text = text.replace(placeholderList, "placeholders").replace(numericCall, "0");
-  const hash = todoSyntax(path) === "hash";
-  const tokens = [...text.matchAll(sqlTokens[hash ? "hash" : "c"])];
+  const python = pythonPath(path);
+  if (python) text = text.replace(pythonPlaceholderList, "placeholders").replace(pythonLength, "0");
+  const syntax = python ? "python" : todoSyntax(path) === "hash" ? "hash" : "c";
+  const tokens = [...text.matchAll(sqlTokens[syntax])];
   const isString = (token) => token && /^["'`]/.test(token[0]);
+  // The code between two tokens. The f of an f-string belongs to the string.
+  const codeBetween = (start, next) => {
+    const code = text.slice(start, next?.index);
+    return python && isString(next) ? code.replace(pythonPrefix, "") : code;
+  };
   for (let i = 0; i < tokens.length; i++) {
     if (!isString(tokens[i])) continue;
-    const before = text.slice(i ? tokens[i - 1].index + tokens[i - 1][0].length : 0, tokens[i].index);
+    const before = codeBetween(i ? tokens[i - 1].index + tokens[i - 1][0].length : 0, tokens[i]);
     let sql = "";
     let dynamic = false;
     for (let token = tokens[i]; ; token = tokens[++i]) {
-      let body = token[0].slice(1);
-      if (body.endsWith(token[0][0])) body = body.slice(0, -1);
+      const quote = token[1];
+      let body = token[0].slice(quote.length);
+      if (body.endsWith(quote)) body = body.slice(0, -quote.length);
       if (token[0][0] === "`" && dynamicCodePath(path)) {
         const code = text.slice(Math.max(0, token.index - 80), token.index);
         const tagged = templateTag.test(code) && !templateKeyword.test(code) && !/\bString\.raw\s*$/.test(code);
@@ -1587,14 +1664,26 @@ function buildsSqlFromValues(text, path) {
           return "?";
         });
       } else body = body.replace(/\\[nrt]/g, " ");
+      if (python && /f/i.test(pythonPrefix.exec(text.slice(Math.max(0, token.index - 3), token.index))?.[0] ?? ""))
+        body = body.replace(/\{\{|\}\}|\{([^{}]*)\}?/g, (match, value) => {
+          if (value === undefined) return " ";
+          // A format such as :d only accepts a number.
+          if (!/:[\d,.]*[df]$/.test(value) &&
+              !fixedPythonSqlPart(value.replace(/=$/, "").replace(/(?:![rsa])?(?::[^\]):'"]*)?$/, ""))) dynamic = true;
+          return "?";
+        });
       sql += body;
       const next = tokens[i + 1];
-      const gap = text.slice(token.index + token[0].length, next?.index);
+      const end = token.index + token[0].length;
+      const gap = codeBetween(end, next);
+      if (python && formatsPythonSql(sql, text.slice(end))) dynamic = true;
       // Python joins a list with ",".join(ids).
       const list = sql !== body && /^\.join\(\s*(\w[^)]*)/.exec(gap);
       if (list && !fixedSqlPart.test(list[1])) dynamic = true;
-      if (!/^\s*\+/.test(gap)) break;
-      const joined = isString(next) && /\+\s*$/.test(gap);
+      // Python also joins two strings that stand next to each other.
+      const adjacent = python && isString(next) && !gap.trim();
+      if (!adjacent && !/^\s*\+/.test(gap)) break;
+      const joined = adjacent || (isString(next) && /\+\s*$/.test(gap));
       const values = (joined ? gap : gap.split(/[,;]/)[0].replace(/^([\s+\w$.]*)\).*/, "$1")).split("+");
       // "$" + index writes a numbered placeholder; later values are not part of it.
       if (sql.endsWith("$") && !inputField.test(values[1])) values.splice(1, 1);
@@ -2018,7 +2107,17 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const oversized = addedBytes > assetLimit;
     const dataFile = config.rules["local-data-file"] !== "off" && !isTest(file.path) && !documentationOrFixturePath(file.path)
       ? addedDataFile(file) : null;
-    if (dataFile)
+    if (dataFile?.credential)
+      emit(
+        "local-data-file",
+        "high",
+        file,
+        null,
+        "A credential file was added",
+        "Files with this name usually hold a private key, password or access token, and a commit keeps it in the Git history.",
+        `Check what it holds. If it has a real credential, remove the file, add ${dataFile.credential} to .gitignore and replace the credential.`,
+      );
+    else if (dataFile)
       emit(
         "local-data-file",
         dataFile.keyStore ? "high" : "medium",
@@ -2109,7 +2208,8 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
         );
     }
     const workflowFindings = workflowReview(reviewed, {
-      checkActionPins: config.rules["unpinned-action"] !== "off", removedChecks: removedChecks.get(file.path),
+      checkActionPins: config.rules["unpinned-action"] !== "off",
+      checkPrivilege: config.rules["workflow-privilege"] !== "off", removedChecks: removedChecks.get(file.path),
     });
     for (const { rule, severity, line, title, reason, action } of workflowFindings)
       emit(rule, severity, file, line, title, reason, action);
@@ -2163,6 +2263,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const sqlSource = nonTestSource && config.rules["sql-injection"] !== "off" && sqlConcatPath(file.path);
     const pythonSource = nonTestSource && config.rules["unsafe-deserialization"] !== "off" && pythonPath(file.path);
     const ruamel = pythonSource && usesRuamel(file);
+    const phpSource = nonTestSource && phpPath(file.path);
     const xxeSource = nonTestSource && config.rules.xxe !== "off" &&
       (jsDynamicCode || pythonPath(file.path) || javaPath(file.path));
     const sqlStatements = sqlFile(file.path) ? readSqlFile(file) : null;
@@ -2391,6 +2492,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "An added line calls pickle or loads YAML without SafeLoader, which can build arbitrary Python objects; context determines whether it is unsafe.",
           "Use yaml.safe_load() for YAML and json.loads() for data exchange, or confirm that the input can only come from a trusted source.",
         );
+      if (phpSource && unserializesPhpObjects(text))
+        addOnce(
+          "unsafe-deserialization",
+          "medium",
+          "Data is unserialized into objects of any class",
+          "An added line calls unserialize() without limiting allowed_classes, so the data can create objects and run their magic methods; context determines whether it is unsafe.",
+          "Use json_decode() for data exchange, or pass ['allowed_classes' => false] when no objects are needed.",
+        );
       if (xxeSource && parsesUnsafeXml(text, file.path))
         addOnce(
           "xxe",
@@ -2415,6 +2524,14 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "A regular expression may backtrack for a very long time",
           "An added pattern repeats a group that can match the same text in many ways, such as (a+)+, so a short input that does not match can block the process; context determines whether untrusted text reaches it.",
           "Rewrite the pattern so that each repeat starts or ends with a character the inner repeat cannot match, or limit the length of the input first.",
+        );
+      if (nonTestSource && jsDynamicCode && legacyCipherJs(text))
+        addOnce(
+          "weak-crypto",
+          "medium",
+          "A deprecated Node.js cipher call was added",
+          "crypto.createCipher() and crypto.createDecipher() derive the key and IV from the password with one iteration of MD5 and no salt, and Node.js 22 removed them.",
+          "Use crypto.createCipheriv() with a new random IV for each message, and derive a key from a password with crypto.scrypt() and a random salt.",
         );
       if (nonTestSource && ((jsDynamicCode && weakCryptoJs(text)) || (pythonPath(file.path) && weakCryptoPython(text))))
         addOnce(

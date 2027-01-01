@@ -126,6 +126,74 @@ test("bound values and fixed parts stay quiet in common client libraries", () =>
     assert.equal(flagged(line, path).length, 0, line);
 });
 
+test("Python f-strings, % and .format() that put a value into SQL are flagged", () => {
+  for (const line of [
+    'cur.execute(f"SELECT * FROM users WHERE id = {user_id}")',
+    `q = F"UPDATE users SET name = '{name}' WHERE id = 1"`,
+    'q = rf"SELECT * FROM users WHERE id = {user.ID}"',
+    'q = f"""SELECT * FROM users WHERE id = {user_id}"""',
+    "q = f'''SELECT * FROM users WHERE id = {user_id}",
+    'cur.execute(f"select name from {table}")',
+    `cur.execute(f"SELECT * FROM users WHERE id = {data['id']}")`,
+    `q = f"SELECT * FROM users WHERE name = '{name!r:>10}'"`,
+    `q = f"SELECT * FROM users WHERE id IN ({','.join(ids)})"`,
+    'q = "SELECT * FROM users " f"WHERE id = {user_id}"',
+    'q = "SELECT * FROM users " + f"WHERE id = {user_id}"',
+    'cur.execute("SELECT * FROM users WHERE id = %s" % user_id)',
+    `cur.execute("SELECT * FROM users WHERE id = '%s'" % (user_id,))`,
+    'q = "SELECT * FROM users WHERE a = %d AND b = %s" % (1, name)',
+    'q = "SELECT * FROM users WHERE id = %(id)s" % {"id": user_id}',
+    'q = "SELECT * FROM users WHERE id IN (%s)" % ",".join(ids)',
+    'q = "SELECT * FROM users WHERE id = {}".format(user_id)',
+    'q = "SELECT * FROM {table} WHERE id = 1".format(table=table)',
+    'q = "SELECT * FROM {0}".format(*names)',
+  ])
+    assert.equal(flagged(line, "src/db.py").length, 1, line);
+});
+
+test("Python statements with bound parameters or fixed parts are not flagged", () => {
+  for (const line of [
+    'cur.execute("SELECT * FROM users WHERE id = %s", (user_id,))',
+    'cur.execute("SELECT * FROM users WHERE id = %(id)s", {"id": user_id})',
+    'cur.execute(f"SELECT * FROM {TABLE} WHERE id = %s", (user_id,))',
+    'cur.execute(f"SELECT * FROM {self.TABLE} WHERE id = ?", (user_id,))',
+    'cur.execute(f"SELECT * FROM {User.__tablename__}")',
+    'cur.execute(f"SELECT * FROM users WHERE id IN ({id_placeholders})", ids)',
+    `cur.execute(f"SELECT * FROM users WHERE id IN ({','.join('?' * len(ids))})", ids)`,
+    `cur.execute(f"SELECT * FROM users WHERE id IN ({', '.join(['%s'] * len(ids))})", ids)`,
+    `cur.execute(f"SELECT * FROM users WHERE id IN ({','.join('?' for _ in ids)})", ids)`,
+    'cur.execute("SELECT * FROM users WHERE id IN (%s)" % ",".join(["%s"] * len(ids)), ids)',
+    'cur.execute("SELECT * FROM users WHERE id IN (%s)" % ",".join(("?",) * len(ids)), ids)',
+    'cur.execute("SELECT * FROM users WHERE id IN ({})".format(",".join("?" * len(ids))), ids)',
+    'q = f"SELECT * FROM users LIMIT {limit:d}"',
+    'q = f"SELECT * FROM users LIMIT {int(limit)}"',
+    'q = "SELECT * FROM %s LIMIT %d" % (TABLE, limit)',
+    'q = "SELECT * FROM users LIMIT {:d}".format(limit)',
+    `q = f"SELECT * FROM users ORDER BY id {'DESC' if newest else 'ASC'}"`,
+    `q = f"SELECT * FROM users WHERE data = '{{}}'"`,
+    `q = "SELECT * FROM users WHERE name LIKE 'a%'"`,
+    'q = sql.SQL("SELECT * FROM {}").format(sql.Identifier(table))',
+    // A template string keeps its values apart, so a driver can bind them.
+    'q = t"SELECT * FROM users WHERE id = {user_id}"',
+    'run()  # f"SELECT * FROM users WHERE id = {user_id}"',
+    'label = f"Select a file from {folder}"',
+    'print("SELECT * FROM users"); print(f"{total} rows")',
+  ])
+    assert.equal(flagged(line, "src/db.py").length, 0, line);
+});
+
+test("long Python lines are checked quickly", () => {
+  const start = performance.now();
+  for (const line of [
+    `q = f"SELECT ${"{".repeat(12000)}"`,
+    `select ${'",".join('.repeat(2500)}`,
+    `select ${'"{}".format('.repeat(2000)}`,
+    `select ${'"%s" % '.repeat(3000)}`,
+  ])
+    flagged(line, "src/db.py");
+  assert.ok(performance.now() - start < 3000);
+});
+
 test("prose, comments and unrelated strings are not flagged", () => {
   for (const line of [
     "const label = `Select a file from ${folder}`;",

@@ -94,7 +94,8 @@
         "private-ip": { "$ref": "#/$defs/severity" },
         "local-data-file": { "$ref": "#/$defs/severity" },
         "security-headers": { "$ref": "#/$defs/severity" },
-        "kubernetes-resource-limits": { "$ref": "#/$defs/severity" }
+        "kubernetes-resource-limits": { "$ref": "#/$defs/severity" },
+        "workflow-script-injection": { "$ref": "#/$defs/severity" }
       }
     },
     "suppressions": {
@@ -194,7 +195,8 @@
         "private-ip",
         "local-data-file",
         "security-headers",
-        "kubernetes-resource-limits"
+        "kubernetes-resource-limits",
+        "workflow-script-injection"
       ]
     },
     "relativePath": {
