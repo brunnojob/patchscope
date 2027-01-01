@@ -103,6 +103,17 @@ test("least-privilege mode literals and comments are not findings", () => {
   assert.equal(findings("docs/examples/uploads.js", "fs.chmodSync(dir, 0o777);").length, 0);
 });
 
+test("reading a mode, setting a restrictive umask and mentioning an octal number stay quiet", () => {
+  for (const [path, line] of [
+    ["src/read.js", "const mode = stat.mode & 0o777;"],
+    ["src/read.js", "process.umask(0o777);"],
+    ["src/read.js", "console.info('mode: 0o777');"],
+    ["src/read.js", "const mode = 0o644; // was 0o777"],
+    ["setup.sh", "echo 'chmod 0777 uploads'"],
+    ["notes.txt", "mode: 0666"],
+  ]) assert.equal(findings(path, line).length, 0, line);
+});
+
 test("the severity can be changed or turned off", () => {
   const diff = added("setup.sh", ["chmod 777 uploads"]);
   const severity = (value) => analyzeDiff(diff, { rules: { "world-writable": value } }).findings.find(({ rule }) => rule === "world-writable")?.severity;

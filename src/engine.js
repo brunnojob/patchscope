@@ -735,7 +735,21 @@ function pipesDownloadToShell(text) {
 const worldWritableMode = /^(?:0*(?:777|666)|(?:a|ugo)[+=]rwx?)$/;
 // Permission bits written as an octal literal in code, such as
 // fs.chmodSync(path, 0o777) or os.chmod(path, 0o666).
-const permissiveModeLiteral = /\b0[oO]0*(?:777|666)\b|(?<![\w.])0(?:777|666)\b/;
+const permissiveModeLiteral = /^(?:0o0*|0)(?:777|666)$/i;
+const modeAssignment = /\b(?:[\w$]*mode|permissions?)\s*[:=]\s*(?:0o0*|0)(?:777|666)\s*(?=[,;}\n]|$)/i;
+const modeCall = /\b(chmod|fchmod|lchmod|mkdir|mkdirAll|mkfifo|openFile|writeFile)(?:Sync)?\s*\(/gi;
+
+function assignsWorldWritableMode(text, path) {
+  if (!/0(?:o0*)?(?:777|666)/i.test(text)) return false;
+  const code = text.replace(pythonPath(path) || rubyPath(path) ? pythonTokens : jsPathTokens, '""');
+  if (modeAssignment.test(code)) return true;
+  for (const match of code.matchAll(modeCall)) {
+    const args = callArguments(code, match.index + match[0].length);
+    const index = /^(openFile|writeFile)$/i.test(match[1]) ? 2 : 1;
+    if (permissiveModeLiteral.test(args[index]?.trim() ?? "")) return true;
+  }
+  return false;
+}
 
 // Inspect simple chmod commands, including those run by find or xargs. A
 // sticky mode such as 1777 is left alone because shared folders like /tmp use it.
@@ -2331,6 +2345,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
     const sqlLiterals = nonTestSource && sqlConcatPath(file.path);
     const htmlSource = nonTestSource && (dynamicCodePath(file.path) || markupPath(file.path));
     const shellCommandFile = shellScriptPath(file.path) && sourceFile;
+    const permissionSource = nonTestSource && (dynamicCodePath(file.path) || pythonPath(file.path) || rubyPath(file.path) || goSource || /\.(?:c|cc|cpp|rs)$/i.test(file.path));
     const commentSyntax = todoSyntax(file.path);
     const devLines = productionConfig ? netlifyDevLines(file) : new Set();
     const privateIpConfig = privateIpConfigPath(file.path);
@@ -2513,7 +2528,7 @@ export function analyzeDiff(input, options = {}, { allowEmpty = false, exclude =
           "Keep verification enabled and fix the trust or certificate configuration.",
         );
       if ((shellCommandFile && makesWorldWritable(text)) ||
-          (nonTestSource && !/^\s*(?:\/\/|#|\*)/.test(text) && permissiveModeLiteral.test(text)))
+          (permissionSource && assignsWorldWritableMode(text, file.path)))
         addOnce(
           "world-writable",
           "medium",
