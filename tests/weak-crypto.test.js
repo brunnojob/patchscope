@@ -18,6 +18,8 @@ test("MD5 and SHA-1 hashes in JavaScript and TypeScript are flagged", () => {
       'const id = createHash("sha1").update(data).digest("hex");',
       "const id = createHash(`MD5`);",
       'const id = createHash( "sha-1", options );',
+      "const digest = await crypto.subtle.digest('SHA-1', data);",
+      'const digest = await subtle.digest({ name: "sha-1" }, data);',
     ]) {
       const findings = found(line, `src/app.${extension}`);
       assert.equal(findings.length, 1, `${extension}: ${line}`);
@@ -82,6 +84,10 @@ test("MD5 and SHA-1 hashes in Python are flagged", () => {
     "digest = hashlib.md5(data).hexdigest()",
     "digest = hashlib.sha1(data).hexdigest()",
     "digest = hashlib.md5(data, usedforsecurity=True)",
+    "digest = hashlib.new('md5', data).hexdigest()",
+    'digest = hashlib.new("sha1").hexdigest()',
+    'digest = hashlib.new("SHA-1", data)',
+    'digest = hashlib.new(name="md5", data=buf)',
   ]) assert.equal(found(line, "app/auth.py").length, 1, line);
 });
 
@@ -89,20 +95,30 @@ test("strong algorithms, unrelated randomness, comments and strings are not flag
   for (const line of [
     "const id = createHash('sha256').update(data).digest('hex');",
     "const id = createHash(algorithm);",
+    "const digest = await crypto.subtle.digest('SHA-256', data);",
+    "const digest = await subtle.digest({ name: 'SHA-256' }, data);",
+    "const digest = await crypto.subtle.digest(algorithm, data);",
     "const token = crypto.randomBytes(32).toString('hex');",
     "const sessionId = crypto.randomUUID();",
     "const angle = Math.random() * 360;",
     "const tokenizer = pick(Math.random());",
     "const label = pick('token', Math.random());",
     "// const token = Math.random();",
+    "// await crypto.subtle.digest('SHA-1', data);",
     "const angle = Math.random(); // not a secret",
     "const help = \"createHash('md5') is weak\";",
+    "const note = \"crypto.subtle.digest('SHA-1', data)\";",
   ]) assert.equal(found(line).length, 0, line);
   for (const line of [
     "digest = hashlib.sha256(data).hexdigest()",
+    "digest = hashlib.new('sha256', data).hexdigest()",
+    "digest = hashlib.new(algorithm, data)",
     "digest = hashlib.md5(data, usedforsecurity=False)",
+    "digest = hashlib.new('md5', data, usedforsecurity=False)",
     "# hashlib.md5(data)",
+    "# hashlib.new('md5', data)",
     'message = "hashlib.md5(data)"',
+    'message = "hashlib.new(\'md5\', data)"',
   ]) assert.equal(found(line, "app/auth.py").length, 0, line);
 });
 
@@ -111,4 +127,13 @@ test("tests, docs and other languages are skipped, and the rule can be configure
   for (const path of ["tests/app.test.js", "docs/example.js", "src/app.txt"]) assert.equal(found(line, path).length, 0, path);
   assert.equal(found(line, "src/app.js", { rules: { "weak-crypto": "off" } }).length, 0);
   assert.equal(found(line, "src/app.js", { rules: { "weak-crypto": "high" } })[0].severity, "high");
+});
+
+test("long weak-crypto lines are read in linear time", () => {
+  const start = performance.now();
+  for (const [path, text] of [
+    ["src/app.js", "crypto.subtle.digest('SHA-256', " + "x + ".repeat(2000) + "y);"],
+    ["app/auth.py", "hashlib.new('sha256', " + "x + ".repeat(2000) + "y)"],
+  ]) found(text, path);
+  assert.ok(performance.now() - start < 3000);
 });
