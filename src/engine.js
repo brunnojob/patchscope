@@ -1517,7 +1517,7 @@ function logsSensitiveValue(text, path) {
 }
 
 function weakCryptoJs(text) {
-  if (!/createHash|Math/.test(text)) return false;
+  if (!/createHash|subtle|Math/.test(text)) return false;
   // Blank comments and strings, except a weak algorithm name and the code inside a template literal.
   const code = text.replace(cookieCodeToken, (token) => {
     if (token.startsWith("/")) return " ";
@@ -1525,6 +1525,7 @@ function weakCryptoJs(text) {
     return token[0] === "`" ? ` ${(token.match(/\$\{[^}]*\}/g) ?? []).join(" ")} ` : '""';
   });
   return /\bcreateHash\s*\(\s*WEAK_HASH\s*[,)]/.test(code) ||
+    /\bsubtle\s*\.\s*digest\s*\(\s*(?:WEAK_HASH|\{\s*name\s*:\s*WEAK_HASH\s*,?\s*\})\s*,/.test(code) ||
     (/(?<![\w$.])Math\s*\.\s*random\s*\(/.test(code) && secretName.test(code));
 }
 
@@ -1542,8 +1543,12 @@ function legacyCipherJs(text) {
 
 function weakCryptoPython(text) {
   if (!text.includes("hashlib")) return false;
-  const code = text.replace(pythonTokens, (token) => (token[0] === "#" ? "" : '""'));
-  return /(?<![\w.])hashlib\s*\.\s*(?:md5|sha1)\s*\(/.test(code) && !/\busedforsecurity\s*=\s*False\b/.test(code);
+  const code = text.replace(pythonTokens, (token) => {
+    if (token[0] === "#") return "";
+    return /^(["'])(?:md5|sha-?1)\1$/i.test(token) ? "WEAK_HASH" : '""';
+  });
+  return /(?<![\w.])hashlib\s*\.\s*(?:(?:md5|sha1)\s*\(|new\s*\(\s*(?:name\s*=\s*)?WEAK_HASH\s*[,)])/.test(code) &&
+    !/\busedforsecurity\s*=\s*False\b/.test(code);
 }
 
 // Outbound HTTP calls. In request and stream calls of Python clients the URL is the second argument.
