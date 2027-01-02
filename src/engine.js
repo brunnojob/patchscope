@@ -1215,16 +1215,25 @@ function insecureCookie(text) {
     if (literals[match[1]]?.toLowerCase() !== "set-cookie") continue;
     if (insecureCookieAttributes(literals, match[2])) return true;
   }
-  for (const match of code.matchAll(/\bres\s*\.\s*cookie\s*\(\s*[^(),;{}]+,\s*[^(),;{}]+,\s*\{([^{};]*)\}\s*\)/g)) {
+  for (const match of code.matchAll(/\bres\s*\.\s*cookie\s*\(/g)) {
+    const start = match.index + match[0].length;
+    const args = callArguments(code, start);
+    if (args.length < 3 || code[start + args.join(",").length] !== ")") continue;
+    const optionArg = args[2].trim();
+    if (!optionArg.startsWith("{") || !optionArg.endsWith("}")) continue;
     const options = new Map();
     let complete = true;
-    for (const field of match[1].split(",").filter(value => value.trim())) {
+    for (const field of callArguments(optionArg.slice(1, -1), 0).filter((value) => value.trim())) {
       const property = /^\s*(?:([\w$]+)|\x00(\d+)\x00)\s*:\s*(.*?)\s*$/.exec(field);
-      if (!property) { complete = false; break; }
+      if (!property) {
+        complete = false;
+        options.clear();
+        continue;
+      }
       options.set(property[1] ?? literals[property[2]], property[3]);
     }
-    if (!complete) continue;
     if (options.get("httpOnly") === "false" || options.get("secure") === "false") return true;
+    if (!complete) continue;
     const sameSite = /^\x00(\d+)\x00$/.exec(options.get("sameSite"));
     if (sameSite && literals[sameSite[1]]?.toLowerCase() === "none" && !options.has("secure")) return true;
   }
@@ -1240,13 +1249,23 @@ function insecurePythonCookie(text) {
       ? token.slice(1, -1) : undefined;
     return "\0" + (literals.push(literal) - 1) + "\0";
   });
-  for (const match of code.matchAll(/\bset_cookie\s*\(([^()]*)\)/g)) {
+  for (const match of code.matchAll(/\bset_cookie\s*\(/g)) {
+    const start = match.index + match[0].length;
+    const args = callArguments(code, start);
+    if (code[start + args.join(",").length] !== ")") continue;
     const options = new Map();
-    for (const field of match[1].split(",").filter(value => value.trim())) {
+    let complete = true;
+    for (const field of args.filter((value) => value.trim())) {
+      if (/^\s*\*\*/.test(field)) {
+        complete = false;
+        options.clear();
+        continue;
+      }
       const keyword = /^\s*([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/.exec(field);
       if (keyword) options.set(keyword[1].toLowerCase(), keyword[2]);
     }
     if (options.get("httponly") === "False" || options.get("secure") === "False") return true;
+    if (!complete) continue;
     const sameSite = /^\x00(\d+)\x00$/.exec(options.get("samesite") ?? "");
     if (sameSite && literals[sameSite[1]]?.toLowerCase() === "none" && options.get("secure") !== "True") return true;
   }

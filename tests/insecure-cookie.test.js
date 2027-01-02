@@ -138,8 +138,41 @@ test("only literal attributes and options belonging to the cookie call count", (
     'res.cookie("sid", token); log({ secure: false });',
     'res.cookie("sid", token, { sameSite: "none", secure: production });',
     'res.setHeader("Set-Cookie", "sid=1"); log("SameSite=None");',
+    'res.cookie("sid", signToken(user), { httpOnly: true, secure: true, sameSite: "strict" });',
+    'res.cookie("sid", token, { ...defaults, sameSite: "none" });',
+    'res.cookie("sid", token, { httpOnly: false, ...overrides });',
   ]) assert.equal(found(line).length, 0, line);
   for (const value of ["Secure", "1; Path=/Secure", "1; Domain=secure.example"]) {
     assert.equal(found(`res.setHeader("Set-Cookie", "sid=${value}; SameSite=None");`).length, 1);
   }
+  for (const line of [
+    'response.set_cookie("sid", create_token(), httponly=True, secure=True)',
+    'response.set_cookie("sid", token, samesite="None", **cookie_opts)',
+    'response.set_cookie("sid", token, httponly=False, **overrides)',
+  ]) assert.equal(found(line, "app/views.py").length, 0, line);
+});
+
+test("cookie calls with nested function calls and option expressions are flagged", () => {
+  for (const line of [
+    'res.cookie("sid", signToken(user), { httpOnly: false });',
+    'res.cookie("sid", String(id), { secure: false });',
+    'res.cookie("sid", token, { expires: new Date(Date.UTC(2027, 0, 1)), httpOnly: false });',
+    'res.cookie("sid", token, { expires: new Date(Date.UTC(2027, 0, 1)), sameSite: "none" });',
+    'res.cookie("sid", token, { ...defaults, httpOnly: false });',
+  ]) assert.equal(found(line).length, 1, line);
+  for (const line of [
+    'response.set_cookie("sid", create_token(), httponly=False)',
+    'response.set_cookie("sid", str(token), secure=False)',
+    'response.set_cookie("sid", token, expires=datetime(2027, 1, 1), samesite="None")',
+    'response.set_cookie("sid", token, **cookie_opts, httponly=False)',
+  ]) assert.equal(found(line, "app/views.py").length, 1, line);
+});
+
+test("long cookie lines are read in linear time", () => {
+  const start = performance.now();
+  for (const [path, text] of [
+    ["src/app.js", `res.cookie("sid", ${"fn(".repeat(1000)}token${")".repeat(1000)}, { httpOnly: true });`],
+    ["app/views.py", `response.set_cookie("sid", ${"fn(".repeat(1000)}token${")".repeat(1000)}, httponly=True)`],
+  ]) found(text, path);
+  assert.ok(performance.now() - start < 3000);
 });
